@@ -1,0 +1,766 @@
+{% extends "sports/base.html" %}
+
+{% block title %}Ops, Logs & Security — Betsy{% endblock %}
+
+{% block extra_head %}
+<style>
+    .ops-wrap {
+        max-width: 1480px;
+        margin: 0 auto;
+        padding: 18px 20px 60px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+    }
+    .ops-banner {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 14px 18px;
+        background: rgba(15, 23, 42, 0.85);
+        border: 1px solid rgba(56, 189, 248, 0.28);
+        border-radius: 12px;
+    }
+    .ops-kpis {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+    }
+    .ops-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 11px;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        background: rgba(30, 41, 59, 0.9);
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        color: #e2e8f0;
+    }
+    .ops-chip.ok {
+        background: rgba(16, 185, 129, 0.16);
+        border-color: rgba(16, 185, 129, 0.45);
+        color: #6ee7b7;
+    }
+    .ops-chip.warn {
+        background: rgba(245, 158, 11, 0.16);
+        border-color: rgba(245, 158, 11, 0.45);
+        color: #fde68a;
+    }
+    .ops-chip.err {
+        background: rgba(239, 68, 68, 0.18);
+        border-color: rgba(239, 68, 68, 0.5);
+        color: #fca5a5;
+    }
+    .ops-grid {
+        display: grid;
+        grid-template-columns: 1.05fr 1.25fr;
+        gap: 18px;
+        align-items: start;
+    }
+    @media (max-width: 1120px) {
+        .ops-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+    .ops-card {
+        background: rgba(15, 23, 42, 0.82);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        border-radius: 12px;
+        overflow: hidden;
+    }
+    .ops-card-head {
+        padding: 12px 16px;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        background: rgba(30, 41, 59, 0.45);
+    }
+    .ops-card-title {
+        margin: 0;
+        font-size: 0.98rem;
+        font-weight: 700;
+        color: #f8fafc;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .ops-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.82rem;
+    }
+    .ops-table th {
+        text-align: left;
+        padding: 9px 12px;
+        color: #94a3b8;
+        font-weight: 600;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+        background: rgba(15, 23, 42, 0.6);
+    }
+    .ops-table td {
+        padding: 9px 12px;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+        color: #e2e8f0;
+        vertical-align: middle;
+    }
+    .ops-table tr:hover td {
+        background: rgba(56, 189, 248, 0.05);
+    }
+    .log-btn {
+        appearance: none;
+        background: rgba(56, 189, 248, 0.14);
+        border: 1px solid rgba(56, 189, 248, 0.4);
+        color: #7dd3fc;
+        border-radius: 6px;
+        padding: 4px 9px;
+        font-size: 0.76rem;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        cursor: pointer;
+        transition: all 0.14s ease;
+        text-align: left;
+    }
+    .log-btn:hover, .log-btn.is-selected {
+        background: rgba(56, 189, 248, 0.32);
+        border-color: #38bdf8;
+        color: #ffffff;
+    }
+    .scraper-pills {
+        padding: 12px 14px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+    }
+    .log-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 10px 14px;
+        background: rgba(15, 23, 42, 0.92);
+        border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+        align-items: center;
+    }
+    .log-input, .log-select {
+        background: #0b1120;
+        color: #f1f5f9;
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        border-radius: 7px;
+        padding: 6px 10px;
+        font-size: 0.82rem;
+    }
+    .log-input {
+        flex: 1;
+        min-width: 190px;
+    }
+    .btn-ops {
+        background: rgba(51, 65, 85, 0.85);
+        color: #e2e8f0;
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        border-radius: 7px;
+        padding: 6px 11px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .btn-ops:hover {
+        background: rgba(71, 85, 105, 0.95);
+    }
+    .btn-ops.active-tail {
+        background: rgba(16, 185, 129, 0.22);
+        border-color: #10b981;
+        color: #6ee7b7;
+    }
+    .btn-danger {
+        background: rgba(239, 68, 68, 0.2);
+        border: 1px solid rgba(239, 68, 68, 0.55);
+        color: #fecaca;
+        border-radius: 7px;
+        padding: 6px 12px;
+        font-size: 0.8rem;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .btn-danger:hover {
+        background: rgba(239, 68, 68, 0.35);
+    }
+    .log-meta-bar {
+        padding: 6px 14px;
+        font-size: 0.76rem;
+        color: #94a3b8;
+        background: rgba(2, 6, 23, 0.75);
+        border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .log-viewer {
+        margin: 0;
+        padding: 14px;
+        height: 600px;
+        overflow: auto;
+        background: #050811;
+        color: #cbd5e1;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.78rem;
+        line-height: 1.48;
+        white-space: pre-wrap;
+        word-break: break-word;
+        user-select: text;
+    }
+    .log-viewer mark {
+        background: rgba(250, 204, 21, 0.35);
+        color: #fef08a;
+        border-radius: 2px;
+        padding: 0 2px;
+    }
+    .log-line-err {
+        color: #fca5a5;
+    }
+    .log-line-ok {
+        color: #86efac;
+    }
+    /* Highlight -> Ask Antigravity floating bar */
+    .agy-popover {
+        position: fixed;
+        z-index: 9999;
+        display: none;
+        flex-direction: column;
+        gap: 8px;
+        width: min(460px, 92vw);
+        padding: 11px 13px;
+        background: #0f172a;
+        border: 1px solid #38bdf8;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+        border-radius: 10px;
+    }
+    .agy-popover-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 0.8rem;
+        font-weight: 700;
+        color: #7dd3fc;
+    }
+    .agy-popover-actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+    .btn-agy-primary {
+        background: rgba(56, 189, 248, 0.24);
+        border: 1px solid #38bdf8;
+        color: #e0f2fe;
+        border-radius: 6px;
+        padding: 5px 10px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .btn-agy-secondary {
+        background: rgba(168, 85, 247, 0.22);
+        border: 1px solid #a855f7;
+        color: #f3e8ff;
+        border-radius: 6px;
+        padding: 5px 10px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        cursor: pointer;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="ops-wrap">
+    {% if messages %}
+        <div>
+            {% for message in messages %}
+                <div class="ops-chip ok" style="margin-bottom: 6px; padding: 8px 14px; font-size: 0.85rem;">{{ message }}</div>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    <!-- Top Security & Runtime Banner -->
+    <div class="ops-banner">
+        <div class="ops-kpis">
+            <span class="ops-chip ok">🛡️ Django {{ security.django_version }} (Latest Patched)</span>
+            <span class="ops-chip ok">📍 Your IP: <code>{{ security.client_ip }}</code></span>
+            {% if studio.ok %}
+                <span class="ops-chip ok">🖥️ Mac Studio: Connected ({{ studio.playwright_ports|length }}/6 Playwright Ports)</span>
+            {% else %}
+                <span class="ops-chip warn">⚠️ Mac Studio Tunnel Connecting…</span>
+            {% endif %}
+            <span class="ops-chip">🔑 Active Sessions: {{ security.active_sessions|length }}</span>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center;">
+            <form method="post" style="margin: 0;" onsubmit="return confirm('Sign out all other browser sessions for {{ request.user.username }} except this window?');">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="revoke_other_sessions">
+                <button type="submit" class="btn-danger">🔒 Lock Down: Revoke Other Sessions</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Main Split Grid: Left = Status Tables, Right = Interactive Log Tail & Search -->
+    <div class="ops-grid">
+        <div style="display: flex; flex-direction: column; gap: 18px;">
+            <!-- 1. Mac Studio LaunchAgents Table -->
+            <section class="ops-card">
+                <div class="ops-card-head">
+                    <h2 class="ops-card-title">🚀 Mac Studio Primary LaunchAgents &amp; Crons</h2>
+                    <span style="font-size: 0.76rem; color: #94a3b8;">Click any log to tail &amp; search →</span>
+                </div>
+                <div style="overflow-x: auto;">
+                    <table class="ops-table">
+                        <thead>
+                            <tr>
+                                <th>LaunchAgent</th>
+                                <th>Schedule</th>
+                                <th>Status</th>
+                                <th>Log (Click to Tail)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for ag in studio.agents %}
+                            <tr>
+                                <td>
+                                    <div style="font-weight: 700; color: #f8fafc;">{{ ag.label }}</div>
+                                    <div style="font-size: 0.74rem; color: #94a3b8;">{{ ag.title }}</div>
+                                </td>
+                                <td style="color: #cbd5e1; white-space: nowrap;">{{ ag.schedule }}</td>
+                                <td style="white-space: nowrap;">
+                                    {% if ag.state == 'active' or ag.state == 'loaded' %}
+                                        <span class="ops-chip ok" style="padding: 2px 8px; font-size: 0.74rem;">{{ ag.badge }}</span>
+                                    {% elif ag.state == 'error' %}
+                                        <span class="ops-chip err" style="padding: 2px 8px; font-size: 0.74rem;">{{ ag.badge }}</span>
+                                    {% else %}
+                                        <span class="ops-chip warn" style="padding: 2px 8px; font-size: 0.74rem;">{{ ag.badge }}</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <button type="button" class="log-btn js-select-log" data-log-key="{{ ag.log_key }}">
+                                        📄 {{ ag.log_name }} <span style="opacity: 0.7;">({{ ag.log_age }})</span>
+                                    </button>
+                                </td>
+                            </tr>
+                            {% empty %}
+                            <tr>
+                                <td colspan="4" style="color: #94a3b8;">Mac Studio LaunchAgent telemetry unavailable (check reverse tunnel 18001).</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- 2. Per-Scraper 15m Task Logs -->
+            <section class="ops-card">
+                <div class="ops-card-head">
+                    <h2 class="ops-card-title">📡 15-Minute Scraper &amp; Lightsail Logs</h2>
+                </div>
+                <div class="scraper-pills">
+                    {% for sl in studio.scraper_logs %}
+                        <button type="button" class="log-btn js-select-log" data-log-key="{{ sl.log_key }}" title="{{ sl.path }} ({{ sl.size }})">
+                            {{ sl.title }} <span style="opacity: 0.68;">· {{ sl.age }}</span>
+                        </button>
+                    {% endfor %}
+                    <button type="button" class="log-btn js-select-log" data-log-key="lightsail_web_journal">
+                        ☁️ Lightsail Gunicorn Journal
+                    </button>
+                    <button type="button" class="log-btn js-select-log" data-log-key="lightsail_watchdog">
+                        ☁️ Lightsail Watchdog Log
+                    </button>
+                </div>
+            </section>
+
+            <!-- 3. Lightsail Web Replica & PG Replication Services -->
+            <section class="ops-card">
+                <div class="ops-card-head">
+                    <h2 class="ops-card-title">☁️ Web Node &amp; PostgreSQL Replication</h2>
+                </div>
+                <table class="ops-table">
+                    <thead>
+                        <tr>
+                            <th>Service / Stream</th>
+                            <th>Role</th>
+                            <th>State</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for svc in lightsail_services %}
+                        <tr>
+                            <td style="font-family: ui-monospace, monospace; font-weight: 700;">{{ svc.unit }}</td>
+                            <td style="color: #94a3b8;">{{ svc.desc }}</td>
+                            <td>
+                                {% if svc.state == 'active' %}
+                                    <span class="ops-chip ok" style="padding: 2px 8px; font-size: 0.74rem;">active</span>
+                                {% else %}
+                                    <span class="ops-chip warn" style="padding: 2px 8px; font-size: 0.74rem;">{{ svc.state }}</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </section>
+        </div>
+
+        <!-- RIGHT COLUMN: Live Log Viewer, Search & Highlight-to-Antigravity -->
+        <section class="ops-card" style="position: sticky; top: 14px;">
+            <div class="ops-card-head">
+                <h2 class="ops-card-title">📜 Live Log Viewer <span style="font-size: 0.75rem; font-weight: 500; color: #7dd3fc;">(Highlight any lines to ask Antigravity)</span></h2>
+                <div style="display: flex; gap: 6px; align-items: center;">
+                    <button type="button" id="btnToggleTail" class="btn-ops active-tail">🟢 Live Tail: ON</button>
+                    <button type="button" id="btnRefreshNow" class="btn-ops">↻ Refresh</button>
+                    <button type="button" id="btnScrollBottom" class="btn-ops">↓ Bottom</button>
+                </div>
+            </div>
+            <div class="log-toolbar">
+                <select id="selLogKey" class="log-select">
+                    {% for choice in all_log_choices %}
+                        <option value="{{ choice.key }}" {% if choice.key == initial_log_key %}selected{% endif %}>[{{ choice.node|upper }}] {{ choice.title }}</option>
+                    {% endfor %}
+                </select>
+                <input type="search" id="inpLogSearch" class="log-input" placeholder="Search / grep log (substring or regex)…" autocomplete="off">
+                <select id="selLogLines" class="log-select" title="Max lines">
+                    <option value="150">150 lines</option>
+                    <option value="300" selected>300 lines</option>
+                    <option value="800">800 lines</option>
+                    <option value="2000">2000 lines</option>
+                </select>
+            </div>
+            <div class="log-meta-bar">
+                <span id="lblLogPath">Loading…</span>
+                <span id="lblLogStats">—</span>
+            </div>
+            <pre id="preLogViewer" class="log-viewer">Loading log output…</pre>
+        </section>
+    </div>
+
+    <!-- Security & Audit Section: Active Sessions, Login IPs & Recent Analysis Triggers -->
+    <div class="ops-grid">
+        <section class="ops-card">
+            <div class="ops-card-head">
+                <h2 class="ops-card-title">🔐 Active Logged-In Sessions &amp; Login IP History</h2>
+            </div>
+            <div style="overflow-x: auto;">
+                <table class="ops-table">
+                    <thead>
+                        <tr>
+                            <th>Session</th>
+                            <th>User</th>
+                            <th>Signed In (Est.)</th>
+                            <th>Expires</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for s in security.active_sessions %}
+                        <tr>
+                            <td style="font-family: ui-monospace, monospace;">
+                                {{ s.key_prefix }}…
+                                {% if s.is_current %}
+                                    <span class="ops-chip ok" style="padding: 1px 6px; font-size: 0.7rem;">THIS BROWSER</span>
+                                {% endif %}
+                            </td>
+                            <td style="font-weight: 700;">{{ s.username }}</td>
+                            <td style="color: #94a3b8;">{{ s.created_est }}</td>
+                            <td style="color: #94a3b8;">{{ s.expires_est }}</td>
+                            <td>
+                                {% if not s.is_current and request.user.is_superuser %}
+                                <form method="post" style="margin: 0;">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="revoke_single_session">
+                                    <input type="hidden" name="key_prefix" value="{{ s.key_prefix }}">
+                                    <button type="submit" class="btn-danger" style="padding: 2px 8px; font-size: 0.72rem;">Revoke</button>
+                                </form>
+                                {% else %}
+                                <span style="color: #64748b; font-size: 0.75rem;">Current</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div style="padding: 10px 14px; font-size: 0.8rem; font-weight: 700; color: #94a3b8; border-top: 1px solid rgba(148,163,184,0.15);">
+                Recent Sign-In IP Audit (`django-axes` via `CF-Connecting-IP`)
+            </div>
+            <div style="overflow-x: auto;">
+                <table class="ops-table">
+                    <thead>
+                        <tr>
+                            <th>User</th>
+                            <th>IP Address</th>
+                            <th>Login Time</th>
+                            <th>Device / Browser</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for ax in security.axes_logs %}
+                        <tr>
+                            <td style="font-weight: 700;">{{ ax.username }}</td>
+                            <td style="font-family: ui-monospace, monospace; color: #7dd3fc;">{{ ax.ip_address }}</td>
+                            <td style="color: #cbd5e1; white-space: nowrap;">{{ ax.login_est }}</td>
+                            <td style="color: #94a3b8;" title="{{ ax.ua_short }}">{{ ax.browser }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="ops-card">
+            <div class="ops-card-head">
+                <h2 class="ops-card-title">🧠 Recent Game Analysis Triggers (`Who Clicked Analysis?`)</h2>
+            </div>
+            <div style="overflow-x: auto;">
+                <table class="ops-table">
+                    <thead>
+                        <tr>
+                            <th>Time (EST)</th>
+                            <th>Matchup / Selection</th>
+                            <th>Triggered By</th>
+                            <th>Snapshot</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for ga in security.recent_analyses %}
+                        <tr>
+                            <td style="white-space: nowrap; color: #94a3b8;">{{ ga.created_est }}</td>
+                            <td style="font-weight: 600;">{{ ga.selection_text }}</td>
+                            <td>
+                                {% if ga.is_automated %}
+                                    <span class="ops-chip" style="padding: 2px 8px; font-size: 0.73rem;">🤖 Automated Cron</span>
+                                {% else %}
+                                    <span class="ops-chip ok" style="padding: 2px 8px; font-size: 0.73rem;">👤 {{ ga.actor }}</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <a href="/betsy/analysis/{{ ga.id }}/" style="color: #38bdf8; font-family: ui-monospace, monospace; font-size: 0.76rem;">{{ ga.id_short }}…</a>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+</div>
+
+<!-- Highlight -> Ask Antigravity Popover -->
+<div id="agyPopover" class="agy-popover">
+    <div class="agy-popover-head">
+        <span>🤖 Bring Antigravity Into Selected Log Lines</span>
+        <button type="button" id="btnCloseAgy" style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:0.95rem;">✕</button>
+    </div>
+    <input type="text" id="inpAgyQuestion" class="log-input" placeholder="Ask a question about these highlighted lines…" value="Explain what happened in this log snippet and flag any issue.">
+    <div class="agy-popover-actions">
+        <button type="button" id="btnCopyAgyPrompt" class="btn-agy-primary">📋 Copy Prompt for Antigravity</button>
+        <button type="button" id="btnSendAgySlack" class="btn-agy-secondary">🚀 Send to #betsy-knn</button>
+        <span id="lblAgyFeedback" style="font-size: 0.75rem; color: #6ee7b7; align-self: center;"></span>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function() {
+    const tailUrl = "{% url 'ops_log_tail_api' %}";
+    const askUrl = "{% url 'ops_ask_antigravity_api' %}";
+    const csrfToken = "{{ csrf_token }}";
+
+    const selLogKey = document.getElementById("selLogKey");
+    const inpLogSearch = document.getElementById("inpLogSearch");
+    const selLogLines = document.getElementById("selLogLines");
+    const btnToggleTail = document.getElementById("btnToggleTail");
+    const btnRefreshNow = document.getElementById("btnRefreshNow");
+    const btnScrollBottom = document.getElementById("btnScrollBottom");
+    const lblLogPath = document.getElementById("lblLogPath");
+    const lblLogStats = document.getElementById("lblLogStats");
+    const preLogViewer = document.getElementById("preLogViewer");
+
+    const agyPopover = document.getElementById("agyPopover");
+    const inpAgyQuestion = document.getElementById("inpAgyQuestion");
+    const btnCopyAgyPrompt = document.getElementById("btnCopyAgyPrompt");
+    const btnSendAgySlack = document.getElementById("btnSendAgySlack");
+    const btnCloseAgy = document.getElementById("btnCloseAgy");
+    const lblAgyFeedback = document.getElementById("lblAgyFeedback");
+
+    let liveTail = true;
+    let pollTimer = null;
+    let currentMeta = { title: "", path: "" };
+    let selectedSnippet = "";
+    let searchDebounce = null;
+
+    function escapeHtml(s) {
+        return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function formatLinesHtml(lines, query) {
+        let rx = null;
+        if (query) {
+            try {
+                rx = new RegExp("(" + query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi");
+            } catch (e) {}
+        }
+        return lines.map(line => {
+            let safe = escapeHtml(line);
+            if (rx) {
+                safe = safe.replace(rx, "<mark>$1</mark>");
+            }
+            const low = line.toLowerCase();
+            if (low.includes("traceback") || low.includes("error") || low.includes("critical") || low.includes("exception")) {
+                return '<span class="log-line-err">' + safe + '</span>';
+            }
+            if (low.includes("✅") || low.includes("completed") || low.includes("listening on")) {
+                return '<span class="log-line-ok">' + safe + '</span>';
+            }
+            return safe;
+        }).join("\n");
+    }
+
+    function isNearBottom(el) {
+        return (el.scrollHeight - el.scrollTop - el.clientHeight) < 80;
+    }
+
+    async function fetchLog(forceScrollBottom) {
+        // Pause auto-refresh while user is actively highlighting text inside the log viewer
+        const sel = window.getSelection();
+        if (!forceScrollBottom && sel && sel.toString().trim().length > 0 && preLogViewer.contains(sel.anchorNode)) {
+            return;
+        }
+        const stickBottom = forceScrollBottom || isNearBottom(preLogViewer);
+        const logKey = selLogKey.value;
+        const q = inpLogSearch.value.trim();
+        const lines = selLogLines.value;
+
+        document.querySelectorAll(".js-select-log").forEach(btn => {
+            btn.classList.toggle("is-selected", btn.dataset.logKey === logKey);
+        });
+
+        const params = new URLSearchParams({ log: logKey, lines: lines, q: q });
+        try {
+            const resp = await fetch(tailUrl + "?" + params.toString(), { credentials: "same-origin" });
+            const data = await resp.json();
+            if (!data.ok) {
+                lblLogPath.textContent = "Error loading log";
+                preLogViewer.textContent = data.error || "Unknown error";
+                return;
+            }
+            currentMeta = { title: data.title || logKey, path: data.path || "" };
+            lblLogPath.textContent = data.path + " (" + (data.size || "—") + ")";
+            lblLogStats.textContent = "Updated " + (data.age || "now") + " · Showing " + (data.lines || []).length + (q ? (" of " + data.total_matched + " matches") : " lines");
+            preLogViewer.innerHTML = formatLinesHtml(data.lines || [], q);
+            if (stickBottom) {
+                preLogViewer.scrollTop = preLogViewer.scrollHeight;
+            }
+        } catch (err) {
+            lblLogStats.textContent = "Fetch error: " + err;
+        }
+    }
+
+    function schedulePoll() {
+        if (pollTimer) clearInterval(pollTimer);
+        if (liveTail) {
+            pollTimer = setInterval(() => fetchLog(false), 2500);
+        }
+    }
+
+    document.querySelectorAll(".js-select-log").forEach(btn => {
+        btn.addEventListener("click", () => {
+            selLogKey.value = btn.dataset.logKey;
+            history.replaceState(null, "", "?log=" + encodeURIComponent(btn.dataset.logKey));
+            fetchLog(true);
+        });
+    });
+
+    selLogKey.addEventListener("change", () => {
+        history.replaceState(null, "", "?log=" + encodeURIComponent(selLogKey.value));
+        fetchLog(true);
+    });
+    selLogLines.addEventListener("change", () => fetchLog(false));
+    inpLogSearch.addEventListener("input", () => {
+        clearTimeout(searchDebounce);
+        searchDebounce = setTimeout(() => fetchLog(false), 260);
+    });
+    btnRefreshNow.addEventListener("click", () => fetchLog(false));
+    btnScrollBottom.addEventListener("click", () => {
+        preLogViewer.scrollTop = preLogViewer.scrollHeight;
+    });
+    btnToggleTail.addEventListener("click", () => {
+        liveTail = !liveTail;
+        btnToggleTail.textContent = liveTail ? "🟢 Live Tail: ON" : "⏸️ Live Tail: PAUSED";
+        btnToggleTail.classList.toggle("active-tail", liveTail);
+        schedulePoll();
+    });
+
+    // Highlight detection inside log viewer -> show Ask Antigravity popover
+    preLogViewer.addEventListener("mouseup", (ev) => {
+        setTimeout(() => {
+            const sel = window.getSelection();
+            const txt = sel ? sel.toString().trim() : "";
+            if (txt.length >= 4) {
+                selectedSnippet = txt;
+                lblAgyFeedback.textContent = "";
+                const x = Math.min(window.innerWidth - 480, Math.max(16, ev.clientX - 120));
+                const y = Math.max(16, ev.clientY - 125);
+                agyPopover.style.left = x + "px";
+                agyPopover.style.top = y + "px";
+                agyPopover.style.display = "flex";
+            }
+        }, 20);
+    });
+
+    btnCloseAgy.addEventListener("click", () => {
+        agyPopover.style.display = "none";
+    });
+
+    btnCopyAgyPrompt.addEventListener("click", async () => {
+        const q = inpAgyQuestion.value.trim() || "Investigate these log lines.";
+        const prompt = `In \`${currentMeta.path}\` (${currentMeta.title}):\n${q}\n\n\`\`\`\n${selectedSnippet}\n\`\`\``;
+        try {
+            await navigator.clipboard.writeText(prompt);
+            lblAgyFeedback.textContent = "✅ Copied! Paste into Antigravity.";
+        } catch (e) {
+            lblAgyFeedback.textContent = "Copy failed: " + e;
+        }
+    });
+
+    btnSendAgySlack.addEventListener("click", async () => {
+        lblAgyFeedback.textContent = "Sending…";
+        try {
+            const resp = await fetch(askUrl, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": csrfToken,
+                },
+                body: JSON.stringify({
+                    log_title: currentMeta.title,
+                    log_path: currentMeta.path,
+                    snippet: selectedSnippet,
+                    question: inpAgyQuestion.value.trim(),
+                }),
+            });
+            const data = await resp.json();
+            lblAgyFeedback.textContent = data.ok ? "✅ Sent to #betsy-knn!" : ("❌ " + (data.error || "Failed"));
+        } catch (err) {
+            lblAgyFeedback.textContent = "❌ " + err;
+        }
+    });
+
+    fetchLog(true);
+    schedulePoll();
+})();
+</script>
+{% endblock %}

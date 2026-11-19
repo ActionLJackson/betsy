@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 from django.urls import path
 from django.views.generic import RedirectView
-from . import views
+from . import views, ops_console
 
 urlpatterns = [
     path('', views.board, name='board'),
@@ -165,4 +165,8 @@ urlpatterns = [
         views.ops_health_summary,
         name='ops_health_summary',
     ),
+    path('ops/', ops_console.ops_dashboard, name='ops_dashboard'),
+    path('api/ops/logs/', ops_console.ops_log_tail_api, name='ops_log_tail_api'),
+    path('api/ops/ask-antigravity/', ops_console.ops_ask_antigravity_api, name='ops_ask_antigravity_api'),
+    path('api/ops/studio-node/', ops_console.ops_studio_node_api, name='ops_studio_node_api'),
 ]

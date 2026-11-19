@@ -1,0 +1,670 @@
+import hashlib
+import hmac
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import django
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth import get_user_model
+from django.contrib.auth.decorators import login_required
+from django.contrib.sessions.models import Session
+from django.db import connection
+from django.http import HttpResponseForbidden, JsonResponse
+from django.shortcuts import redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from .middleware import get_axes_client_ip, parse_browser_type
+from .views import is_admin_user, is_betsy_picks_visible
+
+EASTERN_TZ = ZoneInfo("America/New_York")
+STUDIO_TUNNEL_PORT = int(os.environ.get("STUDIO_OPS_TUNNEL_PORT", "18001"))
+
+STUDIO_AGENTS_CATALOG = [
+    {
+        "label": "com.betsy.web",
+        "title": "Gunicorn + 15m VSiN / run_all Scheduler",
+        "schedule": "KeepAlive + 15m cron",
+        "log_key": "web_stdout",
+        "log_name": "/tmp/betsy_web_stdout.log",
+    },
+    {
+        "label": "com.betsy.playwright",
+        "title": "Metal-GPU Playwright Cluster (8931, 8932, 8935, 8936, 8937)",
+        "schedule": "KeepAlive (5 servers)",
+        "log_key": "playwright",
+        "log_name": "/tmp/betsy_playwright.log",
+    },
+    {
+        "label": "com.betsy.bovada-playwright",
+        "title": "Joe Bovada Playwright MCP (8938)",
+        "schedule": "KeepAlive",
+        "log_key": "bovada_playwright",
+        "log_name": "/tmp/betsy_bovada_playwright.log",
+    },
+    {
+        "label": "com.betsy.db-tunnel",
+        "title": "Reverse SSH Tunnel (Mac PG:5432 -> Lightsail:15432)",
+        "schedule": "KeepAlive",
+        "log_key": "db_tunnel",
+        "log_name": "/tmp/mac_to_betsy_db_tunnel.log",
+    },
+    {
+        "label": "com.betsy.slack-listener",
+        "title": "Slack Socket Mode Listener",
+        "schedule": "KeepAlive",
+        "log_key": "slack_listener",
+        "log_name": "/tmp/betsy_slack_listener.log",
+    },
+    {
+        "label": "com.betsy.prop-snipers",
+        "title": "Pre-Tipoff Prop Snipers Guard (#goldmine / #propawinnabaego)",
+        "schedule": "Every 10m (600s)",
+        "log_key": "prop_snipers",
+        "log_name": "/tmp/betsy_prop_snipers.log",
+    },
+    {
+        "label": "com.betsy.watchdog",
+        "title": "Pipeline & Scraper Health Watchdog",
+        "schedule": "Every 15m (900s)",
+        "log_key": "watchdog",
+        "log_name": "betsy_watchdog.log",
+    },
+    {
+        "label": "com.betsy.web-watchdog",
+        "title": "Web, SQL Latency & 7 AM Morning Reports Watchdog",
+        "schedule": "Every 15m (900s)",
+        "log_key": "web_watchdog",
+        "log_name": "betsy_web_watchdog.log",
+    },
+    {
+        "label": "com.betsy.covers-backfill",
+        "title": "Missing Covers Backfill (--days 14)",
+        "schedule": "Daily 08:30 EST",
+        "log_key": "covers_backfill",
+        "log_name": "backfill_missing_covers.log",
+    },
+    {
+        "label": "com.betsy.weekly-nfl",
+        "title": "Weekly NFL Cycle",
+        "schedule": "Tuesdays 09:00 EST",
+        "log_key": "weekly_nfl",
+        "log_name": "weekly_nfl.log",
+    },
+]
+
+SCRAPER_LOGS_CATALOG = [
+    ("web_stdout", "Master 15m Scheduler (betsy_web_stdout.log)", "/tmp/betsy_web_stdout.log", "studio"),
+    ("web_error", "Gunicorn Error Log (betsy_web_error.log)", "/tmp/betsy_web_error.log", "studio"),
+    ("bootstrap_tabs", "7 AM DK/Circa Tab Bootstrap (view=all)", "{repo}/bootstrap_dk_circa_tabs.log", "studio"),
+    ("dk_circa", "DK & Circa Browser Splits", "{repo}/update_dk_circa_browser.log", "studio"),
+    ("dk_props", "DK Prop Differentials", "{repo}/update_dk_prop_splits.log", "studio"),
+    ("pikkit_refresh", "Pikkit Event Refresher", "{repo}/pikkit_refresh_event.log", "studio"),
+    ("playerprops", "PlayerProps Splits & 12 AM Resolver", "{repo}/update_playerprops_splits.log", "studio"),
+    ("sbd_all", "SportsBettingDime Consensus Splits", "{repo}/monitor_sbd_all.log", "studio"),
+    ("live_scores", "Live Scores & In-Play Grading", "{repo}/update_live_scores.log", "studio"),
+    ("nba_live", "NBA Live Shot Quality Scanner", "{repo}/betsy_nba_live_scanner.log", "studio"),
+    ("nhl_live", "NHL Live Intermission Scanner", "{repo}/betsy_nhl_live_scanner.log", "studio"),
+    ("monitor_chao", "Dr. Chao / SICScore Monitor", "{repo}/monitor_chao.log", "studio"),
+    ("sicscore_gt", "SICScore Gametime Health Grades", "{repo}/update_sicscore_gametime.log", "studio"),
+    ("monitor_jd", "JD NHL Consensus Monitor", "{repo}/monitor_jd.log", "studio"),
+    ("start_times", "Game Start Times Sync", "{repo}/update_game_start_times.log", "studio"),
+    ("playwright", "Playwright Metal Cluster", "/tmp/betsy_playwright.log", "studio"),
+    ("bovada_playwright", "Bovada Playwright (8938)", "/tmp/betsy_bovada_playwright.log", "studio"),
+    ("db_tunnel", "Mac -> Lightsail Reverse DB Tunnel", "/tmp/mac_to_betsy_db_tunnel.log", "studio"),
+    ("slack_listener", "Slack Socket Mode Listener", "/tmp/betsy_slack_listener.log", "studio"),
+    ("prop_snipers", "10m Prop Snipers Guard", "/tmp/betsy_prop_snipers.log", "studio"),
+    ("watchdog", "Mac Studio Pipeline Watchdog", "{repo}/betsy_watchdog.log", "studio"),
+    ("web_watchdog", "Mac Studio Web Watchdog", "{repo}/betsy_web_watchdog.log", "studio"),
+    ("covers_backfill", "Daily Covers Backfill", "{repo}/backfill_missing_covers.log", "studio"),
+    ("weekly_nfl", "Weekly NFL Cycle", "{repo}/weekly_nfl.log", "studio"),
+    ("lightsail_web_journal", "Lightsail Gunicorn Journal (betsy-web)", "@journal:betsy-web", "lightsail"),
+    ("lightsail_watchdog", "Lightsail 5m Watchdog (watchdog.log)", "{repo}/watchdog.log", "lightsail"),
+]
+
+
+def _repo_dir() -> Path:
+    return Path(settings.BASE_DIR).resolve().parent
+
+
+def _is_mac_studio() -> bool:
+    return sys.platform == "darwin"
+
+
+def _make_node_sig(ts_str: str) -> str:
+    secret = (settings.SECRET_KEY or "betsy-ops").encode("utf-8")
+    return hmac.new(secret, f"betsy-ops-node:{ts_str}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _verify_node_sig(request) -> bool:
+    remote = (request.META.get("REMOTE_ADDR") or "").strip()
+    if remote not in ("127.0.0.1", "::1"):
+        return False
+    ts_str = (request.headers.get("X-Betsy-Ops-Ts") or "").strip()
+    sig = (request.headers.get("X-Betsy-Ops-Sig") or "").strip()
+    if not ts_str or not sig or not ts_str.isdigit():
+        return False
+    if abs(int(time.time()) - int(ts_str)) > 90:
+        return False
+    expected = _make_node_sig(ts_str)
+    return hmac.compare_digest(sig, expected)
+
+
+def _fetch_from_studio_tunnel(params: dict, timeout: float = 4.5) -> dict | None:
+    ts_str = str(int(time.time()))
+    sig = _make_node_sig(ts_str)
+    qs = urllib.parse.urlencode(params)
+    url = f"http://127.0.0.1:{STUDIO_TUNNEL_PORT}/betsy/api/ops/studio-node/?{qs}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "X-Betsy-Ops-Ts": ts_str,
+            "X-Betsy-Ops-Sig": sig,
+            "Host": "127.0.0.1",
+            "User-Agent": "betsy-ops-proxy/1.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        return {"ok": False, "tunnel_error": str(exc)}
+
+
+def _format_age(mtime: float | None) -> str:
+    if not mtime:
+        return "—"
+    delta = max(0.0, time.time() - mtime)
+    if delta < 60:
+        return f"{int(delta)}s ago"
+    if delta < 3600:
+        return f"{int(delta // 60)}m ago"
+    if delta < 86400:
+        return f"{delta / 3600:.1f}h ago"
+    return f"{delta / 86400:.1f}d ago"
+
+
+def _format_bytes(size: int | None) -> str:
+    if size is None:
+        return "—"
+    if size < 1024:
+        return f"{size} B"
+    if size < 1024 * 1024:
+        return f"{size / 1024:.1f} KB"
+    return f"{size / (1024 * 1024):.2f} MB"
+
+
+def _collect_local_studio_status() -> dict:
+    repo = _repo_dir()
+    launchctl_map = {}
+    if shutil.which("launchctl"):
+        try:
+            out = subprocess.check_output(["launchctl", "list"], text=True, timeout=3)
+            for line in out.splitlines():
+                parts = line.split("\t")
+                if len(parts) >= 3:
+                    pid_s, rc_s, lbl = parts[0].strip(), parts[1].strip(), parts[2].strip()
+                    launchctl_map[lbl] = {"pid": pid_s, "rc": rc_s}
+        except Exception:
+            pass
+
+    # Check active Playwright ports
+    pw_ports = []
+    if shutil.which("lsof"):
+        try:
+            l_out = subprocess.check_output(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN"], text=True, timeout=3)
+            for p in (8931, 8932, 8935, 8936, 8937, 8938):
+                if f":{p} (LISTEN)" in l_out:
+                    pw_ports.append(p)
+        except Exception:
+            pass
+
+    agents = []
+    for item in STUDIO_AGENTS_CATALOG:
+        lbl = item["label"]
+        info = launchctl_map.get(lbl)
+        raw_log = item["log_name"]
+        log_path = Path(raw_log) if raw_log.startswith("/") else (repo / raw_log)
+        mtime = log_path.stat().st_mtime if log_path.is_file() else None
+        size = log_path.stat().st_size if log_path.is_file() else None
+
+        if info:
+            pid_s, rc_s = info["pid"], info["rc"]
+            if pid_s != "-":
+                state = "active"
+                badge = f"Active (PID {pid_s})"
+            elif rc_s == "0":
+                state = "loaded"
+                badge = "Loaded (rc=0)"
+            else:
+                state = "error"
+                badge = f"Exited (rc={rc_s})"
+        else:
+            state = "inactive"
+            badge = "Unloaded"
+
+        agents.append({
+            **item,
+            "state": state,
+            "badge": badge,
+            "log_age": _format_age(mtime),
+            "log_size": _format_bytes(size),
+            "full_path": str(log_path),
+        })
+
+    # Also gather scraper log freshness
+    scraper_logs = []
+    for key, title, path_tpl, node in SCRAPER_LOGS_CATALOG:
+        if node != "studio":
+            continue
+        p = Path(path_tpl.format(repo=str(repo)))
+        exists = p.is_file()
+        mtime = p.stat().st_mtime if exists else None
+        size = p.stat().st_size if exists else None
+        scraper_logs.append({
+            "log_key": key,
+            "title": title,
+            "path": str(p),
+            "exists": exists,
+            "age": _format_age(mtime),
+            "size": _format_bytes(size),
+            "mtime": mtime or 0,
+        })
+
+    return {
+        "ok": True,
+        "host": os.uname().nodename,
+        "django_version": django.get_version(),
+        "playwright_ports": pw_ports,
+        "agents": agents,
+        "scraper_logs": scraper_logs,
+    }
+
+
+def _read_local_log(log_key: str, max_lines: int = 250, query: str = "") -> dict:
+    repo = _repo_dir()
+    entry = next((x for x in SCRAPER_LOGS_CATALOG if x[0] == log_key), None)
+    if not entry:
+        return {"ok": False, "error": f"Unknown log key: {log_key}"}
+
+    key, title, path_tpl, node = entry
+    max_lines = max(20, min(int(max_lines or 250), 3000))
+    query = (query or "").strip()
+
+    if path_tpl.startswith("@journal:"):
+        unit = path_tpl.split(":", 1)[1]
+        if not shutil.which("journalctl"):
+            return {"ok": False, "error": "journalctl is only available on Lightsail Linux host."}
+        try:
+            n_fetch = "2000" if query else str(max_lines)
+            out = subprocess.check_output(
+                ["journalctl", "-u", unit, "-n", n_fetch, "--no-pager"],
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=5,
+            )
+            all_lines = out.splitlines()
+            if query:
+                q_low = query.lower()
+                matched = [ln for ln in all_lines if q_low in ln.lower()]
+                lines = matched[-max_lines:]
+                total_matched = len(matched)
+            else:
+                lines = all_lines[-max_lines:]
+                total_matched = len(lines)
+            return {
+                "ok": True,
+                "log_key": key,
+                "title": title,
+                "path": f"journalctl -u {unit}",
+                "node": node,
+                "size": f"{len(out):,} chars",
+                "age": "live",
+                "lines": lines,
+                "total_matched": total_matched,
+            }
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    fpath = Path(path_tpl.format(repo=str(repo)))
+    if not fpath.is_file():
+        return {
+            "ok": True,
+            "log_key": key,
+            "title": title,
+            "path": str(fpath),
+            "node": node,
+            "size": "0 B",
+            "age": "not created yet",
+            "lines": [f"[Log file {fpath} is currently empty or has not been written yet.]"],
+            "total_matched": 0,
+        }
+
+    stat = fpath.stat()
+    # Read up to last 2.5 MB for fast searching/tailing without memory spikes
+    max_bytes = 2_500_000 if query else min(stat.st_size, max(262_144, max_lines * 500))
+    with open(fpath, "rb") as f:
+        if stat.st_size > max_bytes:
+            f.seek(stat.st_size - max_bytes)
+            raw = f.read().decode("utf-8", errors="replace")
+            all_lines = raw.splitlines()[1:]
+        else:
+            raw = f.read().decode("utf-8", errors="replace")
+            all_lines = raw.splitlines()
+
+    if query:
+        try:
+            rx = re.compile(query, re.IGNORECASE)
+            matched = [ln for ln in all_lines if rx.search(ln)]
+        except re.error:
+            q_low = query.lower()
+            matched = [ln for ln in all_lines if q_low in ln.lower()]
+        lines = matched[-max_lines:]
+        total_matched = len(matched)
+    else:
+        lines = all_lines[-max_lines:]
+        total_matched = len(lines)
+
+    return {
+        "ok": True,
+        "log_key": key,
+        "title": title,
+        "path": str(fpath),
+        "node": node,
+        "size": _format_bytes(stat.st_size),
+        "age": _format_age(stat.st_mtime),
+        "mtime": stat.st_mtime,
+        "lines": lines,
+        "total_matched": total_matched,
+    }
+
+
+def _collect_lightsail_or_local_services() -> list[dict]:
+    items = []
+    if shutil.which("systemctl"):
+        for unit, desc in (
+            ("betsy-web", "Lightsail Gunicorn WSGI (betsy.gpt-bet.com)"),
+            ("betsy-tunnel", "Cloudflare Tunnel (betsy-app)"),
+            ("postgresql", "PostgreSQL 16 Logical Replica"),
+            ("cron", "Lightsail Cron Daemon (5m Watchdog)"),
+        ):
+            try:
+                st = subprocess.check_output(
+                    ["systemctl", "is-active", unit], stderr=subprocess.STDOUT, text=True, timeout=2
+                ).strip()
+            except Exception:
+                st = "unknown"
+            items.append({"unit": unit, "desc": desc, "state": st})
+    try:
+        with connection.cursor() as cur:
+            cur.execute(
+                "SELECT subname, pid, received_lsn::text, latest_end_time FROM pg_stat_subscription LIMIT 1;"
+            )
+            row = cur.fetchone()
+            if row:
+                subname, pid, lsn, end_ts = row
+                items.append({
+                    "unit": f"pg_sub:{subname}",
+                    "desc": f"PG Logical Subscription (LSN {lsn})",
+                    "state": "active" if pid else "disconnected",
+                })
+            else:
+                cur.execute("SELECT client_addr::text, state, sent_lsn::text FROM pg_stat_replication LIMIT 1;")
+                rep = cur.fetchone()
+                if rep:
+                    items.append({
+                        "unit": "pg_pub:betsy_data_pub",
+                        "desc": f"PG Logical Publisher ({rep[1]}, LSN {rep[2]})",
+                        "state": "active" if rep[1] == "streaming" else rep[1],
+                    })
+    except Exception:
+        pass
+    return items
+
+
+def _collect_security_and_audit(request) -> dict:
+    User = get_user_model()
+    now = timezone.now()
+    current_key = request.session.session_key or ""
+    client_ip = get_axes_client_ip(request) or request.META.get("REMOTE_ADDR") or "unknown"
+
+    # Load recent axes_accesslog entries for IP/UA correlation
+    axes_logs = []
+    try:
+        with connection.cursor() as cur:
+            cur.execute(
+                """
+                SELECT username, ip_address, attempt_time, logout_time, COALESCE(user_agent, '')
+                FROM public.axes_accesslog
+                ORDER BY attempt_time DESC
+                LIMIT 20
+                """
+            )
+            for uname, ip_addr, att_ts, out_ts, ua in cur.fetchall():
+                axes_logs.append({
+                    "username": uname,
+                    "ip_address": ip_addr or "local/cli",
+                    "login_est": att_ts.astimezone(EASTERN_TZ).strftime("%Y-%m-%d %I:%M:%S %p EST") if att_ts else "—",
+                    "logout_est": out_ts.astimezone(EASTERN_TZ).strftime("%Y-%m-%d %I:%M:%S %p EST") if out_ts else None,
+                    "browser": parse_browser_type(ua) or "Browser",
+                    "ua_short": (ua or "")[:72],
+                })
+    except Exception:
+        pass
+
+    active_sessions = []
+    try:
+        for s in Session.objects.filter(expire_date__gt=now).order_by("-expire_date")[:30]:
+            decoded = s.get_decoded()
+            uid = decoded.get("_auth_user_id")
+            if not uid:
+                continue
+            u = User.objects.filter(pk=uid).first()
+            uname = u.username if u else f"uid:{uid}"
+            # Estimate session login time assuming 14-day SESSION_COOKIE_AGE
+            age_sec = getattr(settings, "SESSION_COOKIE_AGE", 1209600)
+            est_created = s.expire_date - timezone.timedelta(seconds=age_sec)
+            active_sessions.append({
+                "key_prefix": s.session_key[:8],
+                "session_key": s.session_key,
+                "is_current": s.session_key == current_key,
+                "username": uname,
+                "is_superuser": bool(u and u.is_superuser),
+                "created_est": est_created.astimezone(EASTERN_TZ).strftime("%b %d, %I:%M %p EST"),
+                "expires_est": s.expire_date.astimezone(EASTERN_TZ).strftime("%b %d, %I:%M %p"),
+            })
+    except Exception:
+        pass
+
+    recent_analyses = []
+    try:
+        with connection.cursor() as cur:
+            cur.execute(
+                """
+                SELECT s.id::text, s.sports_data_id, s.selection_text, s.created_at, u.username
+                FROM public.sports_gameanalysissnapshot s
+                LEFT JOIN public.auth_user u ON u.id = s.requested_by_id
+                ORDER BY s.created_at DESC
+                LIMIT 12
+                """
+            )
+            for sid, gid, sel_txt, created_at, uname in cur.fetchall():
+                recent_analyses.append({
+                    "id": sid,
+                    "id_short": sid[:8],
+                    "sports_data_id": gid,
+                    "selection_text": sel_txt or f"Game #{gid}",
+                    "created_est": created_at.astimezone(EASTERN_TZ).strftime("%b %d, %I:%M:%S %p EST") if created_at else "—",
+                    "actor": uname if uname else "Automated Cron (check_starting_soon_alerts.py)",
+                    "is_automated": not bool(uname),
+                })
+    except Exception:
+        pass
+
+    return {
+        "client_ip": client_ip,
+        "django_version": django.get_version(),
+        "active_sessions": active_sessions,
+        "axes_logs": axes_logs[:12],
+        "recent_analyses": recent_analyses,
+    }
+
+
+def ops_studio_node_api(request):
+    """Loopback HMAC-verified endpoint on Mac Studio serving live LaunchAgent & log data to Lightsail."""
+    if not _verify_node_sig(request):
+        return HttpResponseForbidden("Invalid studio node signature.")
+
+    mode = (request.GET.get("mode") or "status").strip()
+    if mode == "log":
+        log_key = (request.GET.get("log") or "web_stdout").strip()
+        lines = int(request.GET.get("lines") or 250)
+        query = request.GET.get("q") or ""
+        return JsonResponse(_read_local_log(log_key=log_key, max_lines=lines, query=query))
+
+    return JsonResponse(_collect_local_studio_status())
+
+
+@login_required
+def ops_dashboard(request):
+    if not is_admin_user(request.user):
+        messages.error(request, "Admin privileges required.")
+        return redirect("board")
+
+    if request.method == "POST":
+        action = (request.POST.get("action") or "").strip()
+        if action == "revoke_other_sessions" and request.user.is_superuser:
+            current_key = request.session.session_key
+            revoked = 0
+            for s in Session.objects.filter(expire_date__gt=timezone.now()):
+                if s.session_key == current_key:
+                    continue
+                data = s.get_decoded()
+                if str(data.get("_auth_user_id")) == str(request.user.pk):
+                    s.delete()
+                    revoked += 1
+            messages.success(
+                request,
+                f"Account locked down: revoked {revoked} other session(s). Only your current session ({get_axes_client_ip(request)}) remains active.",
+            )
+            return redirect("ops_dashboard")
+        elif action == "revoke_single_session" and request.user.is_superuser:
+            target_prefix = (request.POST.get("key_prefix") or "").strip()
+            current_key = request.session.session_key
+            if target_prefix:
+                for s in Session.objects.filter(session_key__startswith=target_prefix):
+                    if s.session_key != current_key:
+                        s.delete()
+                messages.success(request, f"Revoked session {target_prefix}…")
+            return redirect("ops_dashboard")
+
+    if _is_mac_studio():
+        studio_data = _collect_local_studio_status()
+    else:
+        studio_data = _fetch_from_studio_tunnel({"mode": "status"}) or {"ok": False, "agents": [], "scraper_logs": []}
+
+    lightsail_services = _collect_lightsail_or_local_services()
+    sec_data = _collect_security_and_audit(request)
+
+    all_log_choices = [
+        {"key": k, "title": t, "node": n}
+        for k, t, _, n in SCRAPER_LOGS_CATALOG
+    ]
+
+    context = {
+        "raw_is_admin": True,
+        "show_betsy_picks": is_betsy_picks_visible(),
+        "user_role": "Admin",
+        "is_mac_local": _is_mac_studio(),
+        "studio": studio_data,
+        "lightsail_services": lightsail_services,
+        "security": sec_data,
+        "all_log_choices": all_log_choices,
+        "initial_log_key": request.GET.get("log") or "web_stdout",
+    }
+    return render(request, "sports/ops_console.html", context)
+
+
+@login_required
+def ops_log_tail_api(request):
+    if not is_admin_user(request.user):
+        return HttpResponseForbidden("Admin access required.")
+
+    log_key = (request.GET.get("log") or "web_stdout").strip()
+    try:
+        max_lines = int(request.GET.get("lines") or 250)
+    except ValueError:
+        max_lines = 250
+    query = request.GET.get("q") or ""
+
+    entry = next((x for x in SCRAPER_LOGS_CATALOG if x[0] == log_key), None)
+    if not entry:
+        return JsonResponse({"ok": False, "error": f"Unknown log key: {log_key}"}, status=404)
+
+    _, _, _, node = entry
+    if node == "studio" and not _is_mac_studio():
+        proxied = _fetch_from_studio_tunnel({"mode": "log", "log": log_key, "lines": max_lines, "q": query}, timeout=6.0)
+        if proxied and proxied.get("ok"):
+            return JsonResponse(proxied)
+        return JsonResponse({
+            "ok": False,
+            "error": f"Mac Studio tunnel (127.0.0.1:{STUDIO_TUNNEL_PORT}) unreachable: {(proxied or {}).get('tunnel_error', 'disconnected')}",
+        })
+
+    return JsonResponse(_read_local_log(log_key=log_key, max_lines=max_lines, query=query))
+
+
+@login_required
+@require_POST
+def ops_ask_antigravity_api(request):
+    """Posts a highlighted log snippet + question to #betsy-knn for Antigravity / team triage."""
+    if not is_admin_user(request.user):
+        return HttpResponseForbidden("Admin access required.")
+
+    try:
+        payload = json.loads(request.body.decode("utf-8"))
+    except Exception:
+        return JsonResponse({"ok": False, "error": "Invalid JSON body"}, status=400)
+
+    log_title = (payload.get("log_title") or "Log").strip()
+    log_path = (payload.get("log_path") or "").strip()
+    snippet = (payload.get("snippet") or "").strip()
+    question = (payload.get("question") or "Investigate this log snippet and explain what happened.").strip()
+
+    if not snippet:
+        return JsonResponse({"ok": False, "error": "No highlighted log text provided."}, status=400)
+
+    clipped = snippet[:2800]
+    slack_msg = (
+        f"🤖 *Antigravity Log Triage Request* (from `{request.user.username}` via `/betsy/ops/`)\n"
+        f"• *Log*: `{log_title}` (`{log_path}`)\n"
+        f"• *Question*: {question}\n"
+        f"```\n{clipped}\n```"
+    )
+
+    repo = _repo_dir()
+    post_slack_py = repo / "post_slack.py"
+    try:
+        res = subprocess.run(
+            [sys.executable, str(post_slack_py), "--channel", "betsy-knn", "--message", slack_msg],
+            cwd=str(repo),
+            capture_output=True,
+            text=True,
+            timeout=12,
+        )
+        if res.returncode == 0:
+            return JsonResponse({"ok": True, "message": "Sent highlighted log & question to #betsy-knn."})
+        return JsonResponse({"ok": False, "error": (res.stderr or res.stdout or "post_slack failed")[:300]}, status=500)
+    except Exception as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=500)

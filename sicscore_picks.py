@@ -190,9 +190,10 @@ def fetch_sicscore_picks_html(port: int = 9222, wait_secs: float = 5.0) -> tuple
                 with open(COOKIES_FILE, "r", encoding="utf-8") as f:
                     cookie_list = json.load(f)
                 for c in cookie_list:
-                    cookie_dict = {"name": c["name"], "value": c["value"]}
-                    if "domain" in c and "sicscore.com" in c["domain"]:
-                        cookie_dict["domain"] = ".sicscore.com"
+                    dom = str(c.get("domain") or "").lower()
+                    if dom and "sicscore.com" not in dom:
+                        continue
+                    cookie_dict = {"name": c["name"], "value": c["value"], "domain": ".sicscore.com"}
                     if "path" in c:
                         cookie_dict["path"] = c["path"]
                     try:
@@ -200,7 +201,7 @@ def fetch_sicscore_picks_html(port: int = 9222, wait_secs: float = 5.0) -> tuple
                     except Exception:
                         pass
             except Exception as e:
-                print(f"[sicscore] Warning injecting cookies: {e}")
+                print(f"[sicscore] Warning injecting cookies: {e}", flush=True)
 
         picks_url = "https://sicscore.com/dashboard/picks?tab=my-picks"
         print(f"[sicscore] Navigating to {picks_url}...")
@@ -241,12 +242,15 @@ def fetch_sicscore_picks_html(port: int = 9222, wait_secs: float = 5.0) -> tuple
         is_authenticated = "/dashboard" in driver.current_url and "Authentication Required" not in html
         if is_authenticated:
             try:
-                fresh_cookies = driver.get_cookies()
+                fresh_cookies = [
+                    c for c in (driver.get_cookies() or [])
+                    if "sicscore.com" in str(c.get("domain") or "").lower()
+                ]
                 if fresh_cookies:
                     with open(COOKIES_FILE, "w", encoding="utf-8") as f:
                         json.dump(fresh_cookies, f, indent=2)
             except Exception as save_err:
-                print(f"[sicscore] Warning updating cookies file: {save_err}")
+                print(f"[sicscore] Warning updating cookies file: {save_err}", flush=True)
 
         # Archive to todays_splits only when authenticated
         todays_splits = REPO_DIR / "todays_splits"
@@ -864,13 +868,18 @@ def resolve_game_link(
                 matched_sides.append(hm or "")
             if cand.lower() in (aw or "").lower():
                 matched_sides.append(aw or "")
-            if not want_state and sport in ("CFB", "CBB"):
-                # Reject if the matched side is actually a "State" / "ST" school (e.g. "Ohio" should not match "Ohio ST Buckeyes")
+            if sport in ("CFB", "CBB"):
                 valid_side = False
+                cand_low = cand.lower()
+                extra_quals = ("southern", "northern", "eastern", "western", "central", "tech", "christian", "a&m", "intl", "international")
                 for side_name in matched_sides:
-                    if not re.search(r"\b(?:ST|State)\b", side_name, re.IGNORECASE):
-                        valid_side = True
-                        break
+                    s_low = side_name.lower()
+                    if not want_state and re.search(r"\b(?:ST|State)\b", side_name, re.IGNORECASE):
+                        continue
+                    if any(re.search(rf"\b{re.escape(q)}\b", s_low) and q not in cand_low for q in extra_quals):
+                        continue
+                    valid_side = True
+                    break
                 if not valid_side:
                     continue
             return r_id

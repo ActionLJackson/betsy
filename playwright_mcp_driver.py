@@ -11,6 +11,7 @@ Chrome session over Playwright MCP without Chrome remote debugging (--remote-deb
 or chromedriver version mismatches.
 """
 
+import fcntl
 import json
 import os
 import pickle
@@ -27,6 +28,57 @@ import requests
 REPO_DIR = Path(__file__).resolve().parent
 COOKIE_PKL_PATH = REPO_DIR / "vsin_cookies.pkl"
 COOKIE_JSON_PATH = REPO_DIR / "vsin_cookies.json"
+SESSION_CACHE_PATH = Path("/tmp/betsy_playwright_mcp_sessions.json")
+SESSION_LOCK_PATH = Path("/tmp/betsy_playwright_mcp_sessions.lock")
+
+
+def _load_cached_session_id(url: str) -> str | None:
+    if not SESSION_CACHE_PATH.is_file():
+        return None
+    try:
+        data = json.loads(SESSION_CACHE_PATH.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            val = data.get(url)
+            return str(val) if val else None
+    except Exception:
+        pass
+    return None
+
+
+def _save_cached_session_id(url: str, sid: str) -> None:
+    try:
+        with open(SESSION_LOCK_PATH, "w") as lf:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+            data: dict[str, str] = {}
+            if SESSION_CACHE_PATH.is_file():
+                try:
+                    loaded = json.loads(SESSION_CACHE_PATH.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        data = {str(k): str(v) for k, v in loaded.items() if v}
+                except Exception:
+                    data = {}
+            data[url] = sid
+            tmp = SESSION_CACHE_PATH.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            tmp.replace(SESSION_CACHE_PATH)
+    except Exception:
+        pass
+
+
+def _clear_cached_session_id(url: str) -> None:
+    try:
+        with open(SESSION_LOCK_PATH, "w") as lf:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+            if not SESSION_CACHE_PATH.is_file():
+                return
+            loaded = json.loads(SESSION_CACHE_PATH.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and url in loaded:
+                loaded.pop(url, None)
+                tmp = SESSION_CACHE_PATH.with_suffix(".tmp")
+                tmp.write_text(json.dumps(loaded, indent=2), encoding="utf-8")
+                tmp.replace(SESSION_CACHE_PATH)
+    except Exception:
+        pass
 
 VSIN_PRIMARY_PORT = int(os.environ.get("PLAYWRIGHT_VSIN_PRIMARY_PORT", "8932"))
 VSIN_WORKER_PORT = int(os.environ.get("PLAYWRIGHT_VSIN_WORKER_PORT", "8935"))
@@ -218,6 +270,7 @@ class PlaywrightMCPDriver:
         self.switch_to = _SwitchToAdapter(self)
         self._ensure_session()
         self.select_wallst_profile_if_picker_shown()
+        self.prune_blank_tabs()
         # Initialize handles and select first available tab
         handles = self.window_handles
         if handles and not self._current_handle:
@@ -391,8 +444,20 @@ class PlaywrightMCPDriver:
     def _ensure_session(self, force_reinit: bool = False) -> None:
         if self._session_id and not force_reinit:
             return
+        if force_reinit and self.mcp_url:
+            _clear_cached_session_id(self.mcp_url)
         self._session_id = None
         candidate_urls = list(self._candidate_urls) if getattr(self, "_candidate_urls", None) else [self.mcp_url]
+
+        # Reuse persistent cached MCP session ID if available so @playwright/mcp clientCount stays >= 1
+        # and Chrome never closes/relaunches (which otherwise triggers session-restore +1 about:blank tab).
+        if not force_reinit:
+            for cand_url in candidate_urls:
+                cached_sid = _load_cached_session_id(cand_url)
+                if cached_sid:
+                    self.mcp_url = cand_url
+                    self._session_id = cached_sid
+                    return
 
         rpc_id = self._next_id()
         init_payload = {
@@ -437,6 +502,7 @@ class PlaywrightMCPDriver:
             raise last_exc or RuntimeError(f"Playwright MCP pool unreachable across {candidate_urls}")
 
         self._session_id = sid
+        _save_cached_session_id(self.mcp_url, sid)
 
         notif_payload = {
             "jsonrpc": "2.0",
@@ -596,6 +662,7 @@ class PlaywrightMCPDriver:
             """
             const np = await ctx.newPage();
             np._betsyHandle = 'mcp-tab-' + (ctx._betsySeq++) + '-' + Math.random().toString(36).slice(2, 8);
+            np._betsyCreatedAt = Date.now();
             target = np;
             return np._betsyHandle;
             """
@@ -603,6 +670,57 @@ class PlaywrightMCPDriver:
         if new_handle:
             self._current_handle = str(new_handle)
         return self._current_handle or ""
+
+    def prune_blank_tabs(self) -> int:
+        """
+        Closes accumulated excess `about:blank` / `chrome://newtab` tabs while:
+        - Keeping 0 blank tabs if real http(s) tabs are open, or 1 blank tab if all tabs are blank.
+        - Never touching a blank tab created < 15s ago via `_open_new_tab()`.
+        """
+        try:
+            closed = self._run_playwright_js(
+                """
+                const now = Date.now();
+                const isBlank = (u) => {
+                  const s = String(u || '').trim().toLowerCase();
+                  return !s || s === 'about:blank' || s.startsWith('chrome://newtab') || s.startsWith('chrome://new-tab-page');
+                };
+                const nonBlank = pages.filter(p => !isBlank(p.url()));
+                const blanks = pages.filter(p => isBlank(p.url()));
+                const keepCount = nonBlank.length > 0 ? 0 : 1;
+                if (blanks.length <= keepCount) return 0;
+
+                if (nonBlank.length > 0 && blanks.includes(target)) {
+                  target = nonBlank[0];
+                  try { await target.bringToFront(); } catch (e) {}
+                }
+
+                let closedCount = 0;
+                let closeActiveDeferred = false;
+                for (let i = keepCount; i < blanks.length; i++) {
+                  const bp = blanks[i];
+                  if (bp._betsyCreatedAt && (now - bp._betsyCreatedAt) < 15000) continue;
+                  if (bp === page) {
+                    closeActiveDeferred = true;
+                    closedCount++;
+                  } else {
+                    try { await bp.close(); closedCount++; } catch (e) {}
+                  }
+                }
+                if (closeActiveDeferred) {
+                  setTimeout(() => {
+                    try { page.close().catch(() => {}); } catch (e) {}
+                  }, 60);
+                }
+                return closedCount;
+                """
+            )
+            if closed and int(closed) > 0:
+                time.sleep(0.12)
+                return int(closed)
+        except Exception:
+            pass
+        return 0
 
     def list_tabs_metadata(self) -> list[dict[str, str]]:
         """
@@ -656,13 +774,12 @@ class PlaywrightMCPDriver:
             pass
 
     def quit(self) -> None:
-        """Closes the MCP HTTP session cleanly without closing Chrome or any shared browser tabs."""
-        if self._session_id:
-            try:
-                r = self._session.delete(self.mcp_url, headers=self._headers(), timeout=2.0)
-                r.close()
-            except Exception:
-                pass
+        """
+        Closes the local HTTP client socket cleanly WITHOUT sending `DELETE /mcp`.
+        Sending `DELETE /mcp` decrements `@playwright/mcp`'s `clientCount` to 0, which kills
+        the shared Chrome instance and causes Chrome session-restore to accumulate +1 `about:blank`
+        tab on every subsequent launch.
+        """
         try:
             self._session.close()
         except Exception:
@@ -1215,14 +1332,36 @@ def sync_vsin_cookies_to_driver(driver: PlaywrightMCPDriver) -> int:
 
 
 def is_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int | None = None, mcp_url: str | None = None, timeout: float = 3.0) -> bool:
-    """Checks whether a Playwright MCP server endpoint is reachable and responding without leaking sessions."""
+    """
+    Checks whether a Playwright MCP server endpoint is reachable WITHOUT calling `DELETE /mcp`
+    (which would drop `clientCount` to 0, close Chrome, and leak `about:blank` tabs on session restore).
+    Reuses or warms the persistent cached `mcp-session-id` in `/tmp/betsy_playwright_mcp_sessions.json`.
+    """
     eff_port = port if port is not None else get_configured_playwright_port(VSIN_PRIMARY_PORT)
     url = resolve_mcp_url(host=host, port=eff_port, mcp_url=mcp_url)
     candidate_urls = [url] if mcp_url or port is not None else build_candidate_mcp_urls(url)
     for cand_url in candidate_urls:
         sess = requests.Session()
-        sid: str | None = None
         try:
+            cached_sid = _load_cached_session_id(cand_url)
+            if cached_sid:
+                probe_resp = sess.post(
+                    cand_url,
+                    headers={
+                        "Content-Type": "application/json",
+                        "Accept": "application/json, text/event-stream",
+                        "mcp-session-id": cached_sid,
+                    },
+                    json={"jsonrpc": "2.0", "id": random.randint(10000, 99999), "method": "tools/list", "params": {}},
+                    timeout=(min(2.0, timeout), timeout),
+                    stream=True,
+                )
+                st = probe_resp.status_code
+                probe_resp.close()
+                if st == 200:
+                    return True
+                _clear_cached_session_id(cand_url)
+
             resp = sess.post(
                 cand_url,
                 headers={
@@ -1236,7 +1375,7 @@ def is_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int | None =
                     "params": {
                         "protocolVersion": "2024-11-05",
                         "capabilities": {},
-                        "clientInfo": {"name": "betsy-probe", "version": "2.0"},
+                        "clientInfo": {"name": "betsy-anchor", "version": "2.0"},
                     },
                 },
                 timeout=(min(2.0, timeout), timeout),
@@ -1245,16 +1384,25 @@ def is_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int | None =
             sid = resp.headers.get("mcp-session-id") or resp.headers.get("Mcp-Session-Id")
             ok = resp.status_code == 200 and bool(sid)
             resp.close()
-            if ok:
+            if ok and sid:
+                try:
+                    sess.post(
+                        cand_url,
+                        headers={
+                            "Content-Type": "application/json",
+                            "Accept": "application/json, text/event-stream",
+                            "mcp-session-id": sid,
+                        },
+                        json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+                        timeout=(1.5, 2.0),
+                    ).close()
+                except Exception:
+                    pass
+                _save_cached_session_id(cand_url, sid)
                 return True
         except Exception:
             pass
         finally:
-            if sid:
-                try:
-                    sess.delete(cand_url, headers={"mcp-session-id": sid}, timeout=1.0).close()
-                except Exception:
-                    pass
             try:
                 sess.close()
             except Exception:

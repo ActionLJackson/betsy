@@ -245,6 +245,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                         "name": "DraftKings & Circa 7:00 AM Tab Bootstrap & Other/Soccer/Tennis Seeding",
                         "cmd": bt_cmd,
                         "log": "bootstrap_dk_circa_tabs.log",
+                        "timeout": 1800,
                     })
                     just_bootstrapped_dk_circa = True
         pk_today_cmd = [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py")]
@@ -589,6 +590,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                     "name": "DraftKings & Circa Browser Splits Monitor",
                     "cmd": bs_cmd,
                     "log": "update_dk_circa_browser.log",
+                    "timeout": 480,
                 })
     else:
         print("⏸️ [VSiN Pause / CAPTCHA Guard] Skipping update_dk_circa_browser.py.")

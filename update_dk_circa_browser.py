@@ -197,6 +197,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
     found_dates = []
     games_by_date = {}
     games_by_sport = {}
+    seen_gameids = set()
 
     _circa_ko = kicked_off_sql(alias="sports.data")
     circa_query = f"""
@@ -331,6 +332,8 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                         continue
 
                     gameid = parse_dkid(away_row) or parse_dkid(home_row)
+                    if gameid and str(gameid).strip() and str(gameid).strip() != "n/a":
+                        seen_gameids.add(str(gameid).strip())
 
                     away_team_raw = extract_team_name(away_row)
                     home_team_raw = extract_team_name(home_row)
@@ -429,6 +432,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
         "dates": [d.isoformat() if hasattr(d, "isoformat") else str(d) for d in found_dates],
         "games_by_date": games_by_date,
         "games_by_sport": games_by_sport,
+        "gameids": seen_gameids,
     }
 
 
@@ -634,7 +638,7 @@ def fetch_splits_history_via_chrome(driver, gamecode: str, source: str) -> str:
     return ""
 
 
-def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.datetime, dry_run: bool = False, quiet: bool = False, max_grabs_per_game: int = 2):
+def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.datetime, dry_run: bool = False, quiet: bool = False, max_grabs_per_game: int = 2, covered_codes: set | None = None):
     """
     Polls single-game line history (splits_history.php) for "Other" games (and any game with
     dk_id / circa_id not on the main overview tabs) at most ONCE or TWICE prior to kickoff:
@@ -721,7 +725,10 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
         if dk_id and str(dk_id).strip() and str(dk_id).strip() != "n/a":
             dk_code = str(dk_id).strip()
             dk_gz = os.path.join(output_dir, f"dk-{dk_code}.html.gz")
-            if os.path.exists(dk_gz) and os.path.getsize(dk_gz) > 0:
+            if covered_codes and ("DK", dk_code) in covered_codes:
+                if not quiet:
+                    print(f"  ⏭️ [DK Open-Tab Skip] {sport}: {away_team} @ {home_team} ({dk_code}) — already updated from open tab.")
+            elif os.path.exists(dk_gz) and os.path.getsize(dk_gz) > 0:
                 if not quiet:
                     print(f"  ⏭️ [DK Skip] {sport}: {away_team} @ {home_team} ({dk_code}) — final {os.path.basename(dk_gz)} already exists.")
             else:
@@ -735,7 +742,10 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
         if c_code:
             circa_gz = os.path.join(output_dir, f"circa-{c_code}.html.gz")
             alt_circa_gz = os.path.join(output_dir, f"circa-{dk_id}.html.gz") if dk_id else None
-            if (os.path.exists(circa_gz) and os.path.getsize(circa_gz) > 0) or (
+            if covered_codes and ("CIRCA", c_code) in covered_codes:
+                if not quiet:
+                    print(f"  ⏭️ [Circa Open-Tab Skip] {sport}: {away_team} @ {home_team} ({c_code}) — already updated from open tab.")
+            elif (os.path.exists(circa_gz) and os.path.getsize(circa_gz) > 0) or (
                 alt_circa_gz and os.path.exists(alt_circa_gz) and os.path.getsize(alt_circa_gz) > 0
             ):
                 if not quiet:
@@ -922,6 +932,7 @@ def poll_splits_via_cookie_or_test5_fallback(output_dir="selenium", dry_run=Fals
     total_updated_circa = 0
     tabs_processed = 0
     all_dates_seen = set()
+    covered_by_open_tabs = set()
 
     for source in ("DK", "CIRCA"):
         src_prefix = source.lower()
@@ -996,6 +1007,15 @@ def poll_browser_splits(host="127.0.0.1", port=8932, mcp_url=None, output_dir="s
         print(f"⏰ [browser-splits] Overnight break window (2:00 AM - 7:00 AM EST). Current time {now_est.strftime('%I:%M %p %Z')} is on break. update_dk_circa_browser.py is taking a break. Exiting cleanly.")
         return 0
 
+    import fcntl
+    try:
+        with open("/tmp/betsy_bootstrap_tabs_running.lock", "a+") as b_lock:
+            fcntl.flock(b_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(b_lock.fileno(), fcntl.LOCK_UN)
+    except BlockingIOError:
+        print("⏭️ [browser-splits] bootstrap_dk_circa_tabs.py is actively bootstrapping view=all tabs; skipping overlapping 15m poll.")
+        return 0
+
     import time
     from playwright_mcp_driver import connect_playwright_mcp, resolve_mcp_url
     from vsin_chrome_manager import (
@@ -1059,6 +1079,7 @@ def poll_browser_splits(host="127.0.0.1", port=8932, mcp_url=None, output_dir="s
     total_updated_circa = 0
     tabs_processed = 0
     all_dates_seen = set()
+    covered_by_open_tabs = set()
     vsin_tab_handle = None
     captcha_aborted = False
     cookies_saved_this_run = False
@@ -1076,15 +1097,28 @@ def poll_browser_splits(host="127.0.0.1", port=8932, mcp_url=None, output_dir="s
             conn.close()
         return 0
 
-    # Discover existing main DK / CIRCA tabs and any extra league tabs
+    # Discover existing main DK / CIRCA tabs and any extra league tabs in a single MCP call
+    if hasattr(driver, "prune_blank_tabs"):
+        pruned_n = driver.prune_blank_tabs()
+        if pruned_n:
+            print(f"🧹 [browser-splits] Pruned {pruned_n} stray about:blank tab(s).")
+            handles = list(driver.window_handles)
+
     main_tabs_by_source = {}  # "DK" -> handle, "CIRCA" -> handle
     extra_vsin_handles = []
-    for h in handles:
-        try:
-            driver.switch_to.window(h)
-            u = driver.current_url or ""
-        except Exception:
-            continue
+    if hasattr(driver, "list_tabs_metadata"):
+        tabs_meta = driver.list_tabs_metadata()
+        tab_pairs = [(t.get("handle"), t.get("url") or "") for t in tabs_meta if t.get("handle")]
+    else:
+        tab_pairs = []
+        for h in handles:
+            try:
+                driver.switch_to.window(h)
+                tab_pairs.append((h, driver.current_url or ""))
+            except Exception:
+                continue
+
+    for h, u in tab_pairs:
         if not u.startswith("http") or "betting-splits" not in u:
             continue
         parsed_u = urllib.parse.urlparse(u)
@@ -1294,15 +1328,25 @@ def poll_browser_splits(host="127.0.0.1", port=8932, mcp_url=None, output_dir="s
         for d in stats.get("dates", []):
             all_dates_seen.add(d)
 
-        if sport_tag != "all" and not dry_run:
-            try:
-                if len(driver.window_handles) > 2:
-                    print(f"   🔒 Closing extra league tab ({sport_tag.upper()}) to conserve RAM: {url}")
-                    driver.close()
-            except Exception as close_exc:
-                print(f"   ⚠️ Warning closing extra league tab: {close_exc}")
+        if sport_tag == "all":
+            for gcode in stats.get("gameids", set()):
+                covered_by_open_tabs.add((source, gcode))
+        else:
+            today_tab_games = stats.get("games_by_date", {}).get(today_str, 0)
+            keep_soc_ten_tab = raw_sport in ("SOC", "SOCCER", "EPL", "UCL", "MLS", "TEN", "TENNIS") and today_tab_games > 5
+            if keep_soc_ten_tab:
+                for gcode in stats.get("gameids", set()):
+                    covered_by_open_tabs.add((source, gcode))
+                print(f"   📌 Keeping {source} {sport_tag.upper()} tab open ({today_tab_games} games today > 5): {url}")
+            elif not dry_run:
+                try:
+                    if len(driver.window_handles) > 2:
+                        print(f"   🔒 Closing extra league tab ({sport_tag.upper()}, {today_tab_games} games today <= 5 -> line history): {url}")
+                        driver.close()
+                except Exception as close_exc:
+                    print(f"   ⚠️ Warning closing extra league tab: {close_exc}")
 
-    # Poll per-game line history (splits_history.php) for upcoming/just-started "Other" games
+    # Poll per-game line history (splits_history.php) for upcoming/just-started "Other" games (and <=5 Soccer/Tennis tabs)
     if not captcha_aborted and not is_vsin_captcha_tripped():
         try:
             if vsin_tab_handle and vsin_tab_handle in driver.window_handles:
@@ -1310,7 +1354,13 @@ def poll_browser_splits(host="127.0.0.1", port=8932, mcp_url=None, output_dir="s
             elif driver.window_handles:
                 driver.switch_to.window(driver.window_handles[0])
             hist_stats = poll_upcoming_game_line_histories(
-                driver, cur, output_dir=output_dir, now_ny=now_ny, dry_run=dry_run, quiet=quiet
+                driver,
+                cur,
+                output_dir=output_dir,
+                now_ny=now_ny,
+                dry_run=dry_run,
+                quiet=quiet,
+                covered_codes=covered_by_open_tabs,
             )
             total_updated_dk += hist_stats.get("dk_updated", 0)
             total_updated_circa += hist_stats.get("circa_updated", 0)
