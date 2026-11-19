@@ -80,9 +80,11 @@ MARKET_SPECS = [
             ("dk", "DK", "tickets_dk", "cash_dk", False),
             ("circa", "Circa", "tickets_circa", "cash_circa", False),
             ("pikkit", "Pikkit", "tickets_pk", "cash_pk", True),
+            ("mgm", "MGM", "tickets_mgm", "cash_mgm", False),
             ("jc", "Syndicate 2", "tickets_jc", "cash_jc", True),
             ("sbd", "SBD", "tickets_sbd", "cash_sbd", False),
             ("pp", "PlayerProps", "tickets_pp", "cash_pp", False),
+            ("covers", "Covers", "tickets_covers", "top10_covers", False),
         ],
     },
     {
@@ -96,9 +98,11 @@ MARKET_SPECS = [
             ("dk", "DK", "tickets_dk_ml", "cash_dk_ml", False),
             ("circa", "Circa", "tickets_circa_ml", "cash_circa_ml", False),
             ("pikkit", "Pikkit", "tickets_pk_ml", "cash_pk_ml", True),
+            ("mgm", "MGM", "tickets_mgm_ml", "cash_mgm_ml", False),
             ("jc", "Syndicate 2", "tickets_jc_ml", "cash_jc_ml", True),
             ("sbd", "SBD", "tickets_sbd_ml", "cash_sbd_ml", False),
             ("pp", "PlayerProps", "tickets_pp_ml", "cash_pp_ml", False),
+            ("covers", "Covers", "tickets_covers_ml", "top10_covers_ml", False),
         ],
     },
     {
@@ -113,9 +117,11 @@ MARKET_SPECS = [
             ("dk", "DK", "tickets_dk_t", "cash_dk_t", False),
             ("circa", "Circa", "tickets_circa_t", "cash_circa_t", False),
             ("pikkit", "Pikkit", "tickets_pk_t", "cash_pk_t", False),
+            ("mgm", "MGM", "tickets_mgm_t", "cash_mgm_t", False),
             ("jc", "Syndicate 2", "tickets_jc_t", "cash_jc_t", False),
             ("sbd", "SBD", "tickets_sbd_t", "cash_sbd_t", False),
             ("pp", "PlayerProps", "tickets_pp_t", "cash_pp_t", False),
+            ("covers", "Covers", "tickets_covers_t", "top10_covers_t", False),
         ],
     },
 ]
@@ -218,6 +224,18 @@ BOARD_SQL = """
         d.cash_pp_ml,
         d.tickets_pp_t,
         d.cash_pp_t,
+        d.tickets_covers,
+        d.top10_covers,
+        d.tickets_covers_ml,
+        d.top10_covers_ml,
+        d.tickets_covers_t,
+        d.top10_covers_t,
+        d.picks_covers,
+        d.picks_covers_ml,
+        d.picks_covers_t,
+        d.top10_picks_covers,
+        d.top10_picks_covers_ml,
+        d.top10_picks_covers_t,
         d.total_wagered_pk,
         d.num_bets_pk,
         d.lm_spread_change_pk,
@@ -252,6 +270,9 @@ BOARD_SQL = """
         OR d.tickets_pk_ml IS NOT NULL
         OR d.tickets_jc IS NOT NULL
         OR d.sharpmush_jc IS NOT NULL
+        OR d.tickets_covers IS NOT NULL
+        OR d.tickets_covers_t IS NOT NULL
+        OR d.tickets_covers_ml IS NOT NULL
         OR d.id IN (SELECT sports_data_id FROM sports.health_grades_gametime UNION SELECT sports_data_id FROM sports.health_grades)
         OR d.date::date >= CURRENT_DATE
       )
@@ -358,6 +379,18 @@ BOARD_RANGE_SQL = """
         d.cash_pp_ml,
         d.tickets_pp_t,
         d.cash_pp_t,
+        d.tickets_covers,
+        d.top10_covers,
+        d.tickets_covers_ml,
+        d.top10_covers_ml,
+        d.tickets_covers_t,
+        d.top10_covers_t,
+        d.picks_covers,
+        d.picks_covers_ml,
+        d.picks_covers_t,
+        d.top10_picks_covers,
+        d.top10_picks_covers_ml,
+        d.top10_picks_covers_t,
         d.total_wagered_pk,
         d.num_bets_pk,
         d.lm_spread_change_pk,
@@ -392,6 +425,9 @@ BOARD_RANGE_SQL = """
         OR d.tickets_pk_ml IS NOT NULL
         OR d.tickets_jc IS NOT NULL
         OR d.sharpmush_jc IS NOT NULL
+        OR d.tickets_covers IS NOT NULL
+        OR d.tickets_covers_t IS NOT NULL
+        OR d.tickets_covers_ml IS NOT NULL
         OR d.id IN (SELECT sports_data_id FROM sports.health_grades_gametime UNION SELECT sports_data_id FROM sports.health_grades)
         OR d.date::date >= CURRENT_DATE
       )
@@ -498,6 +534,18 @@ BOARD_MULTI_DATE_SQL = """
         d.cash_pp_ml,
         d.tickets_pp_t,
         d.cash_pp_t,
+        d.tickets_covers,
+        d.top10_covers,
+        d.tickets_covers_ml,
+        d.top10_covers_ml,
+        d.tickets_covers_t,
+        d.top10_covers_t,
+        d.picks_covers,
+        d.picks_covers_ml,
+        d.picks_covers_t,
+        d.top10_picks_covers,
+        d.top10_picks_covers_ml,
+        d.top10_picks_covers_t,
         d.total_wagered_pk,
         d.num_bets_pk,
         d.lm_spread_change_pk,
@@ -532,6 +580,9 @@ BOARD_MULTI_DATE_SQL = """
         OR d.tickets_pk_ml IS NOT NULL
         OR d.tickets_jc IS NOT NULL
         OR d.sharpmush_jc IS NOT NULL
+        OR d.tickets_covers IS NOT NULL
+        OR d.tickets_covers_t IS NOT NULL
+        OR d.tickets_covers_ml IS NOT NULL
         OR d.id IN (SELECT sports_data_id FROM sports.health_grades_gametime UNION SELECT sports_data_id FROM sports.health_grades)
         OR d.date::date >= CURRENT_DATE
       )
@@ -1890,9 +1941,8 @@ def build_market(raw, spec):
                 and abs(float(cash) - float(dk_existing["cash"])) <= 1.0
             ):
                 continue
-        # Eliminate DK as a source for spreads and totals when it shows 0%/0% (means no data).
-        # For moneyline, 0%/0% is real, but for totals and spread it means no data for those.
-        if key == "dk" and spec.get("key") in ("spread", "total"):
+        # Eliminate placeholder 0%/0% on spreads and totals (means no split data yet).
+        if key in ("dk", "circa", "mgm", "covers", "sbd", "pp") and spec.get("key") in ("spread", "total"):
             if tickets == 0 and cash == 0:
                 continue
         gap = compute_gap(
@@ -2082,6 +2132,217 @@ def build_market(raw, spec):
             else:
                 live_line_label = live_str
 
+    # Compute Retail Public Ticket Average (EXCLUDING Circa & Syndicate 2), Corner LM/RLM Box,
+    # and True 0-50-100% Scale geometry + Top-to-Bottom effective signal ranking.
+    is_tot_mkt = (market_key == "total")
+    left_side_short = "Under" if is_tot_mkt else (_lm_side_name(raw, market_key, -1.0) or "Road")
+    right_side_short = "Over" if is_tot_mkt else (_lm_side_name(raw, market_key, 1.0) or "Home")
+
+    retail_right_vals = []
+    for s in sources:
+        st, sc = s.get("tickets"), s.get("cash")
+        r_tix = (float(st) if is_tot_mkt else (100.0 - float(st))) if st is not None else None
+        r_cash = (float(sc) if is_tot_mkt else (100.0 - float(sc))) if sc is not None else None
+        s["right_tix"] = r_tix
+        s["right_cash"] = r_cash
+        if s.get("key") not in ("circa", "jc") and r_tix is not None:
+            retail_right_vals.append(r_tix)
+
+    retail_avg_label = ""
+    retail_pub_pct = None
+    retail_pub_side = None  # 'left' (Road/Under) or 'right' (Home/Over)
+    if retail_right_vals:
+        r_avg = sum(retail_right_vals) / len(retail_right_vals)
+        if r_avg >= 50.0:
+            retail_pub_pct = int(round(r_avg))
+            retail_pub_side = "right"
+            retail_avg_label = f"Retail Avg: {retail_pub_pct}% {right_side_short} Tix"
+        else:
+            retail_pub_pct = int(round(100.0 - r_avg))
+            retail_pub_side = "left"
+            retail_avg_label = f"Retail Avg: {retail_pub_pct}% {left_side_short} Tix"
+
+    lm_dir = None
+    is_public_rlm = False
+    lm_box_label = ""
+    lm_box_style = ""
+    lm_box_tooltip = lm_tooltip
+
+    if lm_pct is not None:
+        abs_lm = abs(lm_pct)
+        if abs_lm < 0.5:
+            lm_box_label = f"LM {lm_pct:+.1f}%"
+            lm_box_style = (
+                "background:rgba(148,163,184,0.12);"
+                "color:#94a3b8;"
+                "border:1px solid rgba(148,163,184,0.24);"
+            )
+        else:
+            lm_dir = "left" if lm_pct < 0 else "right"
+            lm_target = left_side_short if lm_dir == "left" else right_side_short
+            arrow_glyph = "◀" if lm_dir == "left" else "▶"
+            if abs_lm >= 1.8 and retail_pub_pct is not None and retail_pub_pct >= 53 and retail_pub_side and lm_dir != retail_pub_side:
+                is_public_rlm = True
+
+            tag_kind = "⚡ RLM" if is_public_rlm else "LM"
+            lm_box_label = f"{tag_kind} {lm_pct:+.1f}% {arrow_glyph} {lm_target}"
+
+            mag_norm = min(1.0, abs_lm / 14.0)
+            if is_public_rlm:
+                pub_boost = min(1.0, max(0.0, ((retail_pub_pct or 53) - 52.0) / 26.0))
+                strength = min(1.0, 0.34 + 0.38 * mag_norm + 0.46 * pub_boost)
+                faded_side_name = right_side_short if retail_pub_side == "right" else left_side_short
+                lm_box_tooltip = (
+                    f"⚡ True RLM: Line moved {lm_pct:+.1f}% toward {lm_target} "
+                    f"AGAINST {retail_pub_pct}% Retail Public {faded_side_name} tickets (excl. Circa)"
+                )
+            else:
+                strength = min(0.54, 0.12 + 0.36 * mag_norm)
+                if retail_avg_label:
+                    lm_box_tooltip = f"Line moved {lm_pct:+.1f}% toward {lm_target} ({retail_avg_label})"
+
+            bg_alpha = round(0.11 + 0.39 * strength, 2)
+            bdr_alpha = round(0.28 + 0.64 * strength, 2)
+            if lm_dir == "left":  # Green = Road / Under
+                txt_col = "#ecfdf5" if strength >= 0.72 else ("#6ee7b7" if strength >= 0.4 else "#a7f3d0")
+                glow = f"box-shadow:0 0 {int(5 + 10 * strength)}px rgba(16,185,129,{round(0.18 + 0.38 * strength, 2)});" if (is_public_rlm and strength >= 0.52) else ""
+                lm_box_style = (
+                    f"background:rgba(16,185,129,{bg_alpha});"
+                    f"color:{txt_col};"
+                    f"border:1px solid rgba(16,185,129,{bdr_alpha});"
+                    f"{glow}"
+                )
+            else:  # Orange = Home / Over
+                txt_col = "#fef3c7" if strength >= 0.72 else ("#fbbf24" if strength >= 0.4 else "#fde68a")
+                glow = f"box-shadow:0 0 {int(5 + 10 * strength)}px rgba(245,158,11,{round(0.18 + 0.38 * strength, 2)});" if (is_public_rlm and strength >= 0.52) else ""
+                lm_box_style = (
+                    f"background:rgba(245,158,11,{bg_alpha});"
+                    f"color:{txt_col};"
+                    f"border:1px solid rgba(245,158,11,{bdr_alpha});"
+                    f"{glow}"
+                )
+
+    # Enrich each source with True 0-50-100% Scale geometry, RLM chevrons, 80->50 vs 100->70 tiers, and sort Top -> Bottom
+    for idx_s, s in enumerate(sources):
+        r_tix = s.get("right_tix")
+        r_cash = s.get("right_cash")
+        gap_val = s.get("gap")
+        if r_tix is None or r_cash is None or gap_val is None:
+            s["has_scale_pair"] = False
+            s["eff_score"] = -1.0 - idx_s * 0.01
+            continue
+
+        s["has_scale_pair"] = True
+        x1 = round(min(r_tix, r_cash), 1)
+        x2 = round(max(r_tix, r_cash), 1)
+        span = round(x2 - x1, 1)
+        abs_gap = abs(float(gap_val))
+        go_left = float(gap_val) < 0  # Green = Road / Under
+
+        pub_tix = int(round(r_tix if go_left else (100.0 - r_tix)))
+        faded_cash = int(round(r_cash if go_left else (100.0 - r_cash)))
+        sharp_cash = 100 - faded_cash
+        rlm_confirms = bool(
+            is_public_rlm
+            and abs_gap >= 3
+            and ((go_left and lm_dir == "left") or ((not go_left) and float(gap_val) > 0 and lm_dir == "right"))
+        )
+
+        is_trap = (faded_cash >= 62) and not (rlm_confirms and sharp_cash >= 68)
+        is_whale_rlm = rlm_confirms and sharp_cash >= 68
+        is_prime = (pub_tix >= 70) and (faded_cash <= 56)
+        show_rlm_arrows = rlm_confirms and (not is_trap) and span >= 6.0
+
+        if is_trap:
+            damp = 0.42
+        elif is_whale_rlm:
+            damp = 1.22
+        elif is_prime:
+            damp = 1.15
+        else:
+            damp = 0.90
+
+        eff_score = abs_gap * damp + (1.0 if s.get("key") == "circa" and abs_gap > 0 else 0.0) + (3.0 if show_rlm_arrows else 0.0)
+        is_even_center = (span <= 1.5 and abs(r_cash - 50.0) <= 2.5)
+        is_small_span = (span < 16.0)
+
+        if is_even_center:
+            scale_tip = "50%"
+        elif span <= 1.5:
+            scale_tip = f"{pub_tix}→{faded_cash}%"
+        elif sharp_cash >= 68:
+            sharp_tix = 100 - pub_tix
+            scale_tip = f"{'⚡' if is_whale_rlm else ''}{sharp_tix}→{sharp_cash}%"
+        else:
+            scale_tip = f"{'★ ' if is_prime else ''}{pub_tix}→{faded_cash}%"
+
+        bar_classes = []
+        bar_inline_style = f"left:{x1}%;width:{max(2.0, span)}%;"
+        inside_text_class = "scale-bar-name-light" if go_left else "scale-bar-name-dark"
+        tip_color = "#34d399" if go_left else "#fbbf24"
+
+        if show_rlm_arrows:
+            bar_classes.append("rlm-chev-green arrow-tip-left" if go_left else "rlm-chev-orange arrow-tip-right")
+        elif is_trap:
+            bar_classes.append("ghost-stripe-green" if go_left else "ghost-stripe-amber")
+            inside_text_class = "scale-bar-name-muted"
+            tip_color = "#94a3b8"
+        elif is_whale_rlm or is_prime:
+            bar_classes.append("scale-bar-rounded")
+            if go_left:
+                bar_inline_style += "background:linear-gradient(90deg,#059669,#10b981);box-shadow:0 0 8px rgba(16,185,129,0.28);"
+            else:
+                bar_inline_style += "background:linear-gradient(90deg,#ea580c,#f59e0b);box-shadow:0 0 8px rgba(245,158,11,0.28);"
+        else:
+            bar_classes.append("scale-bar-rounded")
+            if go_left:
+                bar_inline_style += "background:rgba(16,185,129,0.75);"
+                tip_color = "#6ee7b7"
+            else:
+                bar_inline_style += "background:rgba(245,158,11,0.80);"
+                tip_color = "#fcd34d"
+
+        # Smart anti-clipping label anchor: place at outer tip unless outer tip is within 21% of card edge
+        if go_left:
+            if x1 >= 21.0:
+                label_on_left = True
+                label_pos_style = f"right:{round(100.0 - x1 + 1.2, 1)}%;"
+            else:
+                label_on_left = False
+                label_pos_style = f"left:{round(x2 + 1.2, 1)}%;"
+        else:
+            if x2 <= 79.0:
+                label_on_left = False
+                label_pos_style = f"left:{round(x2 + 1.2, 1)}%;"
+            else:
+                label_on_left = True
+                label_pos_style = f"right:{round(100.0 - x1 + 1.2, 1)}%;"
+
+        s.update(
+            {
+                "x1": x1,
+                "x2": x2,
+                "span": span,
+                "go_left": go_left,
+                "is_even_center": is_even_center,
+                "is_small_span": is_small_span,
+                "is_trap": is_trap,
+                "is_prime": is_prime,
+                "is_whale_rlm": is_whale_rlm,
+                "show_rlm_arrows": show_rlm_arrows,
+                "scale_tip": scale_tip,
+                "tip_color": tip_color,
+                "bar_classes": " ".join(bar_classes),
+                "bar_inline_style": bar_inline_style,
+                "inside_text_class": inside_text_class,
+                "label_on_left": label_on_left,
+                "label_pos_style": label_pos_style,
+                "eff_score": eff_score,
+            }
+        )
+
+    sources.sort(key=lambda item: item.get("eff_score", -99.0), reverse=True)
+
     return {
         "key": spec["key"],
         "label": spec["label"],
@@ -2114,6 +2375,12 @@ def build_market(raw, spec):
         "is_lm_big": is_lm_big,
         "lm_big_note": lm_big_note,
         "lm_tooltip": lm_tooltip,
+        "retail_avg_label": retail_avg_label,
+        "retail_pub_pct": retail_pub_pct,
+        "is_public_rlm": is_public_rlm,
+        "lm_box_label": lm_box_label,
+        "lm_box_style": lm_box_style,
+        "lm_box_tooltip": lm_box_tooltip,
         "prediction": "",
         "consensus_label": "No picks",
         "pick_options": [],
@@ -6601,6 +6868,8 @@ PUBLIC_SOURCE_MAP = {
     "pikkit": "Public Syndicate Data",
     "Pikkit": "Public Syndicate Data",
     "PK": "Public Syndicate Data",
+    "mgm": "Public Book 3",
+    "MGM": "Public Book 3",
     "sbd": "Small Stakes Book 1",
     "SBD": "Small Stakes Book 1",
     "pp": "Recreational Public Book 2",
@@ -6608,6 +6877,8 @@ PUBLIC_SOURCE_MAP = {
     "playerprops": "Recreational Public Book 2",
     "PlayerProps": "Recreational Public Book 2",
     "Retail Sportsbook 2": "Recreational Public Book 2",
+    "covers": "Contest Consensus",
+    "Covers": "Contest Consensus",
 }
 
 
