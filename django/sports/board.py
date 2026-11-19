@@ -2184,7 +2184,7 @@ def build_market(raw, spec):
             if abs_lm >= 1.8 and retail_pub_pct is not None and retail_pub_pct >= 53 and retail_pub_side and lm_dir != retail_pub_side:
                 is_public_rlm = True
 
-            tag_kind = "⚡ RLM" if is_public_rlm else "LM"
+            tag_kind = "RLM" if is_public_rlm else "LM"
             lm_box_label = f"{tag_kind} {lm_pct:+.1f}% {arrow_glyph} {lm_target}"
 
             mag_norm = min(1.0, abs_lm / 14.0)
@@ -2193,7 +2193,7 @@ def build_market(raw, spec):
                 strength = min(1.0, 0.34 + 0.38 * mag_norm + 0.46 * pub_boost)
                 faded_side_name = right_side_short if retail_pub_side == "right" else left_side_short
                 lm_box_tooltip = (
-                    f"⚡ True RLM: Line moved {lm_pct:+.1f}% toward {lm_target} "
+                    f"True RLM: Line moved {lm_pct:+.1f}% toward {lm_target} "
                     f"AGAINST {retail_pub_pct}% Retail Public {faded_side_name} tickets (excl. Circa)"
                 )
             else:
@@ -2276,7 +2276,7 @@ def build_market(raw, spec):
         is_trap = (not is_zero_gap) and (faded_cash >= 62) and not (rlm_confirms and sharp_cash >= 68)
         is_whale_rlm = rlm_confirms and sharp_cash >= 68
         is_prime = (not is_zero_gap) and (pub_tix >= 70) and (faded_cash <= 56)
-        show_rlm_arrows = rlm_confirms and (not is_trap) and span >= 6.0
+        show_rlm_arrows = False
 
         if is_trap:
             damp = 0.42
@@ -2287,7 +2287,7 @@ def build_market(raw, spec):
         else:
             damp = 0.90
 
-        eff_score = abs_gap * damp + (1.0 if s_key == "circa" and abs_gap > 0 else 0.0) + (3.0 if show_rlm_arrows else 0.0) - idx_s * 0.001
+        eff_score = abs_gap * damp + (1.0 if s_key == "circa" and abs_gap > 0 else 0.0) + (3.0 if (rlm_confirms and not is_trap) else 0.0) - idx_s * 0.001
         is_even_center = (span <= 1.5 and abs(r_cash - 50.0) <= 2.5)
         is_small_span = (span < 16.0)
 
@@ -2297,7 +2297,7 @@ def build_market(raw, spec):
             scale_tip = f"{pub_tix}→{faded_cash}%"
         elif sharp_cash >= 68:
             sharp_tix = 100 - pub_tix
-            scale_tip = f"{'⚡' if is_whale_rlm else ''}{sharp_tix}→{sharp_cash}%"
+            scale_tip = f"{sharp_tix}→{sharp_cash}%"
         else:
             scale_tip = f"{'★ ' if is_prime else ''}{pub_tix}→{faded_cash}%"
 
@@ -2311,13 +2311,11 @@ def build_market(raw, spec):
             bar_inline_style += "background:rgba(148,163,184,0.55);"
             inside_text_class = "scale-bar-name-light"
             tip_color = "#cbd5e1"
-        elif show_rlm_arrows:
-            bar_classes.append("rlm-chev-green arrow-tip-left" if go_left else "rlm-chev-orange arrow-tip-right")
         elif is_trap:
             bar_classes.append("ghost-stripe-green" if go_left else "ghost-stripe-amber")
             inside_text_class = "scale-bar-name-muted"
             tip_color = "#94a3b8"
-        elif is_whale_rlm or is_prime:
+        elif is_whale_rlm or is_prime or rlm_confirms:
             bar_classes.append("scale-bar-rounded")
             if go_left:
                 bar_inline_style += "background:linear-gradient(90deg,#059669,#10b981);box-shadow:0 0 8px rgba(16,185,129,0.28);"
