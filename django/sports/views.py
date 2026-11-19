@@ -6879,12 +6879,29 @@ def underdog_bet_prep_game(request, sports_data_id):
     return _render_underdog_loader_page(request, title=title, sport=sport, legs=legs, back_url=back_url, mid=None)
 
 
-@csrf_exempt
-@require_POST
-def continue_vsin_pick_conversation(request, mid):
-    """
-    Interactive endpoint to continue talking to Gemini 4 Carbon about a specific VSiN/JD/Chao pick.
-    """
+def _get_repo_env_var(key: str) -> str:
+    val = os.environ.get(key)
+    if val:
+        return val.strip()
+    try:
+        repo_root = Path(settings.BASE_DIR).resolve().parent
+        for fname in (".env.local", ".env"):
+            p = repo_root / fname
+            if p.is_file():
+                for raw_ln in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    ln = raw_ln.strip()
+                    if not ln or ln.startswith("#") or "=" not in ln:
+                        continue
+                    if ln.startswith("export "):
+                        ln = ln[7:].strip()
+                    k, v = ln.split("=", 1)
+                    if k.strip() == key:
+                        return v.strip().strip('"').strip("'")
+    except Exception:
+        pass
+    return ""
+
+
 def _run_followup_model_reply(
     provider_key: str,
     model_label: str,
@@ -6924,7 +6941,7 @@ def _run_followup_model_reply(
     if provider_key == "openai":
         try:
             import urllib.request
-            oai_key = os.environ.get("OPENAI_API_KEY")
+            oai_key = _get_repo_env_var("OPENAI_API_KEY")
             if oai_key:
                 req_body = json.dumps({
                     "model": "gpt-4o-mini",
@@ -6945,7 +6962,7 @@ def _run_followup_model_reply(
     if not reply_text:
         try:
             from google import genai
-            api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+            api_key = _get_repo_env_var("GEMINI_API_KEY") or _get_repo_env_var("GOOGLE_API_KEY")
             if api_key:
                 client = genai.Client(api_key=api_key)
                 resp = client.models.generate_content(
@@ -6954,6 +6971,27 @@ def _run_followup_model_reply(
                 )
                 if resp and getattr(resp, "text", None):
                     reply_text = resp.text.strip()
+        except Exception:
+            reply_text = None
+
+    if not reply_text:
+        try:
+            import urllib.request
+            oai_key = _get_repo_env_var("OPENAI_API_KEY")
+            if oai_key:
+                req_body = json.dumps({
+                    "model": "gpt-4o-mini",
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0.3,
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    "https://api.openai.com/v1/chat/completions",
+                    data=req_body,
+                    headers={"Content-Type": "application/json", "Authorization": f"Bearer {oai_key}"},
+                )
+                with urllib.request.urlopen(req, timeout=18) as resp:
+                    resp_json = json.loads(resp.read().decode("utf-8"))
+                    reply_text = resp_json["choices"][0]["message"]["content"].strip()
         except Exception:
             reply_text = None
 
@@ -7021,6 +7059,12 @@ def continue_vsin_pick_conversation(request, mid):
         except Exception:
             pass
 
+    model_own_text = {
+        "gemini": pick.prediction_gemini_text,
+        "openai": pick.prediction_openai_text,
+        "claude": pick.prediction_claude_text,
+        "gpt_oss": getattr(pick, "prediction_gpt_oss_text", None),
+    }
     model_catalog = {
         "gemini": ("Gemini 4 Carbon", pick.score_gemini, pick.prediction_gemini_text or pick.ai_summary),
         "openai": ("OpenAI GPT-5.4", pick.score_openai, pick.prediction_openai_text or pick.ai_summary),
@@ -7029,10 +7073,10 @@ def continue_vsin_pick_conversation(request, mid):
     }
 
     if len(selected_providers) > 1:
-        # Filter to models that have a score/analysis on this pick, or fallback to gemini + openai
+        # Filter to models that actually have their own score or prediction text on this pick, or fallback to gemini + openai
         active = [
             k for k in selected_providers
-            if k in model_catalog and (model_catalog[k][1] is not None or bool(model_catalog[k][2]))
+            if k in model_catalog and (model_catalog[k][1] is not None or bool(model_own_text.get(k)))
         ]
         target_keys = active if active else ["gemini", "openai"]
     else:
