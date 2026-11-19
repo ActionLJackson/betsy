@@ -75,6 +75,8 @@ COVERS_SCHEMA_STATEMENTS = (
     "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS trending_total double precision",
     "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS trending_to text",
     "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS covers_cover_by text",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS away_logo_url text",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS home_logo_url text",
     "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS covers_id text",
     "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS covers_contest_id text",
     "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS covers_matchup_url text",
@@ -94,6 +96,18 @@ COVERS_SCHEMA_STATEMENTS = (
     "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS trending_total double precision",
     "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS trending_to text",
     "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS covers_cover_by text",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS away_logo_url text",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS home_logo_url text",
+    """CREATE TABLE IF NOT EXISTS sports.team_logos (
+        id SERIAL PRIMARY KEY,
+        sport TEXT NOT NULL,
+        team_name TEXT NOT NULL,
+        covers_abbr TEXT,
+        static_url TEXT NOT NULL,
+        source_url TEXT,
+        updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (sport, team_name)
+    )""",
 )
 
 
@@ -337,10 +351,10 @@ def ensure_covers_columns(cursor):
     cursor.execute("""
         SELECT count(*) FROM information_schema.columns 
         WHERE table_schema = 'sports' AND table_name = 'data'
-          AND column_name IN ('covers_id', 'tickets_covers', 'top10_covers', 'trending_to', 'live_clock')
+          AND column_name IN ('covers_id', 'tickets_covers', 'top10_covers', 'trending_to', 'live_clock', 'away_logo_url', 'home_logo_url')
     """)
     row = cursor.fetchone()
-    if not row or row[0] < 5:
+    if not row or row[0] < 7:
         for statement in COVERS_SCHEMA_STATEMENTS:
             cursor.execute(statement)
 

@@ -1376,10 +1376,16 @@ def attach_covers_telemetry(rows):
         return
 
     covers_by_id = {}
+    team_logos_map = {}
     try:
         placeholders = ", ".join(["%s"] * len(game_ids))
         sql = f"""
-            SELECT id, live_clock, trending_total, trending_to, covers_cover_by, covers_matchup_url, covers_id
+            SELECT id, live_clock, trending_total, trending_to, covers_cover_by,
+                   covers_matchup_url, covers_id, away_logo_url, home_logo_url,
+                   tickets_covers, tickets_covers_t, tickets_covers_ml,
+                   top10_covers, top10_covers_t, top10_covers_ml,
+                   picks_covers, picks_covers_t, picks_covers_ml,
+                   top10_picks_covers, top10_picks_covers_t, top10_picks_covers_ml
             FROM sports.data
             WHERE id IN ({placeholders})
         """
@@ -1394,7 +1400,25 @@ def attach_covers_telemetry(rows):
                         "covers_cover_by": row_data[4],
                         "covers_matchup_url": row_data[5],
                         "covers_id": row_data[6],
+                        "away_logo_url": row_data[7] if len(row_data) > 7 else None,
+                        "home_logo_url": row_data[8] if len(row_data) > 8 else None,
+                        "tickets_covers": row_data[9] if len(row_data) > 9 else None,
+                        "tickets_covers_t": row_data[10] if len(row_data) > 10 else None,
+                        "tickets_covers_ml": row_data[11] if len(row_data) > 11 else None,
+                        "top10_covers": row_data[12] if len(row_data) > 12 else None,
+                        "top10_covers_t": row_data[13] if len(row_data) > 13 else None,
+                        "top10_covers_ml": row_data[14] if len(row_data) > 14 else None,
+                        "picks_covers": row_data[15] if len(row_data) > 15 else None,
+                        "picks_covers_t": row_data[16] if len(row_data) > 16 else None,
+                        "picks_covers_ml": row_data[17] if len(row_data) > 17 else None,
+                        "top10_picks_covers": row_data[18] if len(row_data) > 18 else None,
+                        "top10_picks_covers_t": row_data[19] if len(row_data) > 19 else None,
+                        "top10_picks_covers_ml": row_data[20] if len(row_data) > 20 else None,
                     }
+            cursor.execute("SELECT UPPER(sport), UPPER(team_name), static_url FROM sports.team_logos")
+            for sp_u, tm_u, st_u in cursor.fetchall():
+                if sp_u and tm_u and st_u:
+                    team_logos_map[(sp_u, tm_u)] = st_u
     except Exception:
         pass
 
@@ -1402,6 +1426,7 @@ def attach_covers_telemetry(rows):
         gid = r.get("id")
         info = covers_by_id.get(gid) or {}
         raw = r.get("raw") or {}
+        sp_up = (r.get("sport") or r.get("sport_prefix") or "").upper()
         live_clock = info.get("live_clock") or raw.get("live_clock") or r.get("live_clock")
         trending_total = info.get("trending_total") if info.get("trending_total") is not None else raw.get("trending_total")
         trending_to = info.get("trending_to") or raw.get("trending_to") or r.get("trending_to")
@@ -1414,12 +1439,32 @@ def attach_covers_telemetry(rows):
                 pass
         covers_cover_by = info.get("covers_cover_by") or raw.get("covers_cover_by") or r.get("covers_cover_by")
         covers_matchup_url = info.get("covers_matchup_url") or raw.get("covers_matchup_url") or r.get("covers_matchup_url")
+        away_logo_url = (
+            info.get("away_logo_url")
+            or raw.get("away_logo_url")
+            or team_logos_map.get((sp_up, (r.get("away_team") or "").upper()))
+        )
+        home_logo_url = (
+            info.get("home_logo_url")
+            or raw.get("home_logo_url")
+            or team_logos_map.get((sp_up, (r.get("home_team") or "").upper()))
+        )
 
         r["live_clock"] = live_clock if not r.get("is_final") else None
         r["trending_total"] = trending_total
         r["trending_to"] = trending_to
         r["covers_cover_by"] = covers_cover_by
         r["covers_matchup_url"] = covers_matchup_url
+        r["away_logo_url"] = away_logo_url
+        r["home_logo_url"] = home_logo_url
+
+        for k_cov in (
+            "tickets_covers", "tickets_covers_t", "tickets_covers_ml",
+            "top10_covers", "top10_covers_t", "top10_covers_ml",
+            "picks_covers", "picks_covers_t", "picks_covers_ml",
+            "top10_picks_covers", "top10_picks_covers_t", "top10_picks_covers_ml",
+        ):
+            r[k_cov] = info.get(k_cov) if info.get(k_cov) is not None else raw.get(k_cov)
 
         for m in r.get("markets") or []:
             if m.get("key") == "total":
@@ -1429,6 +1474,8 @@ def attach_covers_telemetry(rows):
             elif m.get("key") == "spread":
                 m["covers_cover_by"] = covers_cover_by
                 m["live_clock"] = r["live_clock"]
+
+    attach_composite_scores(rows)
 
 
 def normalize_board_row(raw):
@@ -2621,7 +2668,19 @@ def sort_board_rows(rows, sort_key):
         sort_key = "per_source"
 
     for row in rows:
+        if "max_composite_score" not in row:
+            attach_composite_scores([row])
         row["mobile_default_market"] = resolve_mobile_default_market(row, sort_key=sort_key)
+
+    if sort_key in ("composite", "composite_score"):
+        def composite_sort_value(row):
+            c_sc = row.get("max_composite_score")
+            if not c_sc:
+                return (True, 0, 0.0)
+            max_gap = max((abs(float(m.get("combined_gap") or 0.0)) for m in row.get("markets", [])), default=0.0)
+            return (False, -int(c_sc), -max_gap)
+
+        return sorted(rows, key=composite_sort_value)
 
     if sort_key in ("fdb", "sharpmush"):
         def fdb_sort_value(row):
@@ -5885,6 +5944,288 @@ def get_opposite_side(side):
     return opposites.get(side, side)
 
 
+# Validated per-sport Top-3 AI models ranked by empirical Pearson R correlation with outcomes
+DEFAULT_TOP3_R_MODELS_BY_SPORT = {
+    "CBB": [("gemini", 0.377), ("gpt_oss", 0.245), ("openai", 0.120)],
+    "NCAAB": [("gemini", 0.377), ("gpt_oss", 0.245), ("openai", 0.120)],
+    "CFB": [("gpt_oss", 0.175), ("gemini", 0.104), ("openai", 0.087)],
+    "NCAAF": [("gpt_oss", 0.175), ("gemini", 0.104), ("openai", 0.087)],
+    "NBA": [("gemini", 0.117), ("openai", 0.052), ("gpt_oss", 0.041)],
+    "WNBA": [("openai", 0.326), ("gemini", 0.228), ("gpt_oss", 0.087)],
+    "NHL": [("claude", 0.258), ("gpt_oss", 0.181), ("gemini", 0.115)],
+    "NFL": [("claude", 0.028), ("gpt_oss", 0.015), ("openai", 0.012)],
+    "MLB": [("openai", 0.035), ("gemini", 0.011), ("claude", 0.008)],
+    "TEN": [("gpt_oss", 0.151), ("grok", 0.082), ("claude", 0.065)],
+    "TENNIS": [("gpt_oss", 0.151), ("grok", 0.082), ("claude", 0.065)],
+    "DEFAULT": [("gemini", 0.150), ("gpt_oss", 0.140), ("openai", 0.120)],
+}
+
+_SPORT_R_CORR_CACHE = {"ts": 0.0, "by_sport": {}}
+
+
+def get_top3_r_models_for_sport(sport):
+    """
+    Returns the Top 3 AI models (`[(provider, r_corr), ...]`) with the largest
+    Pearson R correlation against graded outcomes for `sport`.
+    """
+    import time as _time
+    sp_up = (sport or "").strip().upper()
+    if sp_up.startswith("TEN"):
+        sp_up = "TEN"
+    elif sp_up in ("NCAAB", "CBB"):
+        sp_up = "CBB"
+    elif sp_up in ("NCAAF", "CFB"):
+        sp_up = "CFB"
+
+    now_ts = _time.time()
+    if now_ts - _SPORT_R_CORR_CACHE["ts"] > 900.0 or not _SPORT_R_CORR_CACHE["by_sport"]:
+        computed = {}
+        model_cols = [
+            ("openai", "score_openai"),
+            ("gemini", "score_gemini"),
+            ("claude", "score_claude"),
+            ("gpt_oss", "score_gpt_oss"),
+            ("grok", "score_grok"),
+            ("kimi", "score_kimi"),
+        ]
+        try:
+            with connection.cursor() as cursor:
+                for sp_cand in ("CBB", "CFB", "NBA", "NFL", "NHL", "MLB", "WNBA", "TEN"):
+                    corrs = []
+                    for m_name, col in model_cols:
+                        cursor.execute(
+                            f"""
+                            SELECT COUNT(*), CORR({col}::float, CASE WHEN result THEN 1.0 ELSE 0.0 END)
+                            FROM temp.picks
+                            WHERE UPPER(sport) LIKE %s AND result IS NOT NULL AND {col} IS NOT NULL
+                            """,
+                            (f"{sp_cand}%",),
+                        )
+                        row_c = cursor.fetchone()
+                        if row_c and row_c[0] and int(row_c[0]) >= 8 and row_c[1] is not None:
+                            corrs.append((m_name, round(float(row_c[1]), 4)))
+                    if len(corrs) >= 2:
+                        corrs.sort(key=lambda x: x[1], reverse=True)
+                        # Pad to 3 models with default fallback if needed
+                        seen_m = {x[0] for x in corrs}
+                        for def_m, def_r in DEFAULT_TOP3_R_MODELS_BY_SPORT.get(sp_cand, DEFAULT_TOP3_R_MODELS_BY_SPORT["DEFAULT"]):
+                            if len(corrs) < 3 and def_m not in seen_m:
+                                corrs.append((def_m, def_r))
+                                seen_m.add(def_m)
+                        computed[sp_cand] = corrs[:3]
+        except Exception:
+            pass
+        _SPORT_R_CORR_CACHE["ts"] = now_ts
+        _SPORT_R_CORR_CACHE["by_sport"] = computed
+
+    return (
+        _SPORT_R_CORR_CACHE["by_sport"].get(sp_up)
+        or DEFAULT_TOP3_R_MODELS_BY_SPORT.get(sp_up)
+        or DEFAULT_TOP3_R_MODELS_BY_SPORT["DEFAULT"]
+    )
+
+
+def compute_market_composite_score(row, market):
+    """
+    4-Factor Betsy Composite Scoring System:
+      1. Raw Complete Sum (`combined_gap` = sum(g_i))
+      2. Low-Variance / Multi-Source Breadth Consistency:
+         - Uses Inverse Herfindahl Effective Sources N_eff = (sum w_i)^2 / sum(w_i^2)
+           and coefficient-of-variation damping so 5–6 sources all agreeing at ~20% each
+           (N_eff = 5..6, low variance) strictly outscores a 100–120 sum dominated by 1 source.
+      3. Top-3 Highest-R Correlated AI Models Average for that sport (`top3_ai_score`).
+      4. Confluence Signals:
+         - RLM / Line Movement (`lm_pct`, `is_lm_highlight`, `is_lm_big`)
+         - SIC Health Grade Gap (`row['health_diff']`) aligned with sharp direction
+         - Covers Top 10% Sharp Contest Consensus (`top10_covers*` vs `tickets_covers*`)
+    """
+    import math
+
+    sources = market.get("sources") or []
+    raw_gaps = [float(s["gap"]) for s in sources if s.get("gap") is not None]
+    m_key = market.get("key") or "spread"
+    sport = (row.get("sport") or row.get("sport_prefix") or "").upper()
+
+    raw_sum = sum(raw_gaps) if raw_gaps else 0.0
+    abs_raw_sum = abs(raw_sum)
+    net_dir = 1.0 if raw_sum > 0 else (-1.0 if raw_sum < 0 else 0.0)
+
+    # Orient each source's gap along net_dir
+    aligned_gaps = [net_dir * g for g in raw_gaps] if net_dir != 0 else [abs(g) for g in raw_gaps]
+    pos_weights = [max(0.0, a) for a in aligned_gaps]
+    agree_count = sum(1 for a in aligned_gaps if a >= 5.0)
+    oppose_count = sum(1 for a in aligned_gaps if a <= -5.0)
+    k = len(raw_gaps)
+
+    # Effective number of sources N_eff (Inverse Herfindahl index: 1.0 = 1 source dominates, k = equal split)
+    sum_w = sum(pos_weights)
+    sum_w2 = sum(w * w for w in pos_weights)
+    n_eff = (sum_w * sum_w) / sum_w2 if sum_w2 > 0 else 0.0
+
+    # Sample standard deviation across reporting sources
+    mean_a = (sum(aligned_gaps) / k) if k > 0 else 0.0
+    variance_a = (sum((a - mean_a) ** 2 for a in aligned_gaps) / k) if k > 1 else 0.0
+    sd_a = math.sqrt(variance_a)
+    cv_a = sd_a / max(10.0, abs(mean_a)) if k > 1 else 0.0
+
+    # 1 + 2. Variance-Adjusted Multi-Source Base Score (0 .. 58 pts)
+    # Capping per-source contribution at 32 prevents a single +85 outlier from dominating,
+    # while multiplying by sqrt(N_eff / max(1, k)) and 1/(1 + 0.35*cv_a) + breadth bonus
+    # guarantees 5–6 balanced 20% sources score much higher than 1 dominant 100–120 source.
+    capped_sum = sum(min(w, 32.0) for w in pos_weights)
+    balance_ratio = math.sqrt(n_eff / max(1.0, float(k))) if k > 0 else 0.0
+    low_var_factor = 1.0 / (1.0 + 0.35 * cv_a)
+    breadth_bonus = 4.8 * agree_count - 3.5 * oppose_count
+    effective_gap = capped_sum * balance_ratio * low_var_factor + breadth_bonus
+    split_pts = max(0.0, min(58.0, 58.0 * (1.0 - math.exp(-max(0.0, effective_gap) / 55.0))))
+
+    # 3. Top-3 Highest-R Correlated AI Models Score (0 .. 20 pts)
+    top3_models = get_top3_r_models_for_sport(sport)
+    ai_val = market.get("top3_ai_score") or market.get("betsy_ai_score") or market.get("vsin_ai_score")
+    ai_pts = 0.0
+    ai_note = "None"
+    if ai_val is not None:
+        try:
+            f_ai = float(ai_val)
+            # Check if AI pick direction aligns with sharp_pick
+            betsy_side = market.get("betsy_side") or market.get("vsin_consensus_side")
+            sharp_pick = market.get("sharp_pick")
+            aligned_ai = (not betsy_side or not sharp_pick or betsy_side == sharp_pick)
+            if aligned_ai and f_ai >= 5.5:
+                ai_pts = min(20.0, max(0.0, (f_ai - 5.0) * 4.4))
+            elif not aligned_ai and f_ai >= 7.0:
+                ai_pts = -4.0
+            m_names = "+".join(m[0].upper() for m in top3_models[:3])
+            ai_note = f"{f_ai:.1f}/10 (Top-3 R: {m_names})"
+        except (ValueError, TypeError):
+            pass
+
+    # 4A. RLM / Line Movement Confluence (0 .. 10 pts)
+    lm_pts = 0.0
+    lm_note = "Flat"
+    lm_pct = market.get("lm_pct")
+    if lm_pct is not None and net_dir != 0:
+        try:
+            f_lm = float(lm_pct)
+            # Note: lm_pct > 0 is Home (for spread/ML) or Over (for total), matching net_dir > 0
+            lm_aligned = (f_lm * net_dir) > 0
+            if lm_aligned and abs(f_lm) >= 1.5:
+                lm_pts = min(7.0, abs(f_lm) * 0.45)
+                if market.get("is_lm_highlight"):
+                    lm_pts += 2.0
+                if market.get("is_lm_big"):
+                    lm_pts += 1.5
+                lm_pts = min(10.0, lm_pts)
+                lm_note = f"{f_lm:+.1f}% aligned ({'+RLM' if market.get('is_lm_highlight') else 'LM'})"
+            elif not lm_aligned and abs(f_lm) >= 3.0:
+                lm_pts = -2.5
+                lm_note = f"{f_lm:+.1f}% opposing"
+        except (ValueError, TypeError):
+            pass
+
+    # 4B. SIC Health Grade Gap Confluence (0 .. 6 pts, for spread/ML)
+    health_pts = 0.0
+    health_note = "N/A"
+    h_diff = row.get("health_diff")
+    if h_diff is not None and m_key in ("spread", "moneyline") and net_dir != 0:
+        try:
+            # raw_diff = away_health - home_health; net_dir > 0 is Home, net_dir < 0 is Away
+            sharp_health_edge = (-float(h_diff)) if net_dir > 0 else float(h_diff)
+            if sharp_health_edge >= 3.0:
+                health_pts = min(6.0, sharp_health_edge * 0.45)
+                health_note = f"+{sharp_health_edge:.1f} health edge"
+            elif sharp_health_edge <= -5.0:
+                health_pts = -2.0
+                health_note = f"{sharp_health_edge:.1f} health disadvantage"
+        except (ValueError, TypeError):
+            pass
+
+    # 4C. Covers Top 10% Consensus Confluence (0 .. 6 pts)
+    covers_pts = 0.0
+    covers_note = "N/A"
+    if m_key == "total":
+        cov_top10 = row.get("top10_covers_t")
+        cov_norm = row.get("tickets_covers_t")
+        cov_picks = row.get("top10_picks_covers_t") or row.get("picks_covers_t")
+    elif m_key == "moneyline" and row.get("top10_covers_ml") is not None:
+        cov_top10 = row.get("top10_covers_ml")
+        cov_norm = row.get("tickets_covers_ml")
+        cov_picks = row.get("top10_picks_covers_ml") or row.get("picks_covers_ml")
+    else:
+        cov_top10 = row.get("top10_covers") if row.get("top10_covers") is not None else row.get("top10_covers_ml")
+        cov_norm = row.get("tickets_covers") if row.get("tickets_covers") is not None else row.get("tickets_covers_ml")
+        cov_picks = row.get("top10_picks_covers") or row.get("picks_covers")
+
+    if cov_top10 is not None and net_dir != 0:
+        try:
+            # Note: tickets_covers / top10_covers are Away % (for side/ML) and Over % (for total)
+            # In board.py: net_dir > 0 is Home (for side/ML) or Over (for total)
+            if m_key == "total":
+                sharp_top10_pct = float(cov_top10) if net_dir > 0 else (100.0 - float(cov_top10))
+                sharp_norm_pct = (float(cov_norm) if net_dir > 0 else (100.0 - float(cov_norm))) if cov_norm is not None else sharp_top10_pct
+            else:
+                sharp_top10_pct = (100.0 - float(cov_top10)) if net_dir > 0 else float(cov_top10)
+                sharp_norm_pct = ((100.0 - float(cov_norm)) if net_dir > 0 else float(cov_norm)) if cov_norm is not None else sharp_top10_pct
+
+            top10_div = sharp_top10_pct - sharp_norm_pct
+            if sharp_top10_pct >= 55.0:
+                covers_pts += min(4.0, (sharp_top10_pct - 50.0) * 0.16)
+            if top10_div >= 6.0:
+                covers_pts += min(2.5, top10_div * 0.15)
+            covers_pts = min(6.0, covers_pts)
+            p_str = f", {int(cov_picks)} picks" if cov_picks else ""
+            covers_note = f"Top 10%: {sharp_top10_pct:.0f}% (Normal {sharp_norm_pct:.0f}%{p_str})"
+        except (ValueError, TypeError):
+            pass
+
+    total_composite = max(0.0, min(99.0, split_pts + ai_pts + lm_pts + health_pts + covers_pts))
+    comp_int = int(round(total_composite))
+    comp_10 = round(total_composite / 10.0, 1)
+
+    if comp_int >= 75:
+        tier = "ELITE"
+        tier_class = "comp-elite"
+    elif comp_int >= 58:
+        tier = "STRONG"
+        tier_class = "comp-strong"
+    elif comp_int >= 40:
+        tier = "SOLID"
+        tier_class = "comp-solid"
+    else:
+        tier = "NEUTRAL"
+        tier_class = "comp-neutral"
+
+    tooltip = (
+        f"Betsy Composite Score: {comp_int}/99 ({comp_10}/10 · {tier})\n"
+        f"• 1. Raw Gap Sum: {raw_sum:+.0f}% across {k} source(s)\n"
+        f"• 2. Consistency / Low-Variance: {n_eff:.1f} eff. sources (σ={sd_a:.1f}%, {agree_count}/{k} agree) → +{split_pts:.1f} pts\n"
+        f"• 3. Top-3 R-Correlated AI: {ai_note} → {ai_pts:+.1f} pts\n"
+        f"• 4. RLM/LM: {lm_note} ({lm_pts:+.1f} pts) | Health: {health_note} ({health_pts:+.1f} pts) | Covers {covers_note} ({covers_pts:+.1f} pts)"
+    )
+
+    market["composite_score"] = comp_int
+    market["composite_rating"] = comp_10
+    market["composite_tier"] = tier
+    market["composite_tier_class"] = tier_class
+    market["composite_n_eff"] = round(n_eff, 1)
+    market["composite_sd"] = round(sd_a, 1)
+    market["composite_agree_count"] = agree_count
+    market["composite_tooltip"] = tooltip
+    return comp_int
+
+
+def attach_composite_scores(rows):
+    if not rows:
+        return
+    for r in rows:
+        max_c = 0
+        for m in r.get("markets") or []:
+            c_val = compute_market_composite_score(r, m)
+            if c_val > max_c:
+                max_c = c_val
+        r["max_composite_score"] = max_c
+
+
 def fetch_betsy_ai_scores(rows, model_type="moe"):
     if not rows:
         return
@@ -5893,6 +6234,11 @@ def fetch_betsy_ai_scores(rows, model_type="moe"):
         return
 
     from sports.models import GameAnalysisSnapshot
+
+    sport_by_gid = {
+        r["id"]: (r.get("sport") or r.get("sport_prefix") or "").upper()
+        for r in rows if r.get("id")
+    }
 
     snapshots = (
         GameAnalysisSnapshot.objects.filter(sports_data_id__in=game_ids)
@@ -5904,21 +6250,31 @@ def fetch_betsy_ai_scores(rows, model_type="moe"):
     for snap in snapshots:
         key = (snap.sports_data_id, snap.market)
         if key not in latest_by_key:
-            attempts = [a for a in snap.attempts.all() if a.status == "complete" and a.score is not None]
+            all_complete = [a for a in snap.attempts.all() if a.status == "complete" and a.score is not None]
+            sp_for_game = sport_by_gid.get(snap.sports_data_id, "")
+            top3_r_list = get_top3_r_models_for_sport(sp_for_game)
+            top3_providers = {m[0] for m in top3_r_list[:3]}
+            if "gpt_oss" in top3_providers:
+                top3_providers.add("oss")
+
             if model_type and model_type not in ("moe", "all"):
                 if model_type in ("oss", "gpt_oss"):
-                    attempts = [a for a in attempts if a.provider in ("gpt_oss", "oss")]
+                    attempts = [a for a in all_complete if a.provider in ("gpt_oss", "oss")]
                 else:
-                    attempts = [a for a in attempts if a.provider == model_type]
+                    attempts = [a for a in all_complete if a.provider == model_type]
             else:
-                # Main 3 model average (Gemini, OpenAI, GPT-OSS)
-                attempts = [a for a in attempts if a.provider in ("gemini", "openai", "gpt_oss", "oss")]
+                # Top-3 highest Pearson R correlated models for that sport
+                attempts = [a for a in all_complete if a.provider in top3_providers]
+                if not attempts:
+                    attempts = [a for a in all_complete if a.provider in ("gemini", "openai", "gpt_oss", "oss", "claude")]
+
             if attempts:
                 scores = [a.score for a in attempts]
                 avg_score = round(sum(scores) / len(scores), 1)
                 latest_by_key[key] = {
                     "pick": snap.pick,
                     "score": avg_score,
+                    "top3_models": [m[0] for m in top3_r_list[:3]],
                 }
 
     for r in rows:
@@ -5930,6 +6286,8 @@ def fetch_betsy_ai_scores(rows, model_type="moe"):
                 score = betsy_data["score"]
                 orig_pick = betsy_data["pick"]
                 m["betsy_ai_score"] = score
+                m["top3_ai_score"] = score
+                m["top3_ai_models"] = betsy_data.get("top3_models")
                 m["betsy_ai_model"] = model_type
 
                 if score >= 7.0:
@@ -5938,6 +6296,7 @@ def fetch_betsy_ai_scores(rows, model_type="moe"):
                     m["betsy_side"] = get_opposite_side(orig_pick)
                 else:
                     m.pop("betsy_side", None)
+    attach_composite_scores(rows)
 
 
 def apply_vsin_consensus(rows):

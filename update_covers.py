@@ -721,6 +721,116 @@ def record_covers_translation(cur, sport: str, raw_name: str, translated_name: s
         pass
 
 
+_LOGO_CACHE: Dict[Tuple[str, str], Optional[str]] = {}
+
+
+def download_and_register_team_logo(
+    cur,
+    sport: str,
+    league: str,
+    team_name: str,
+    abbr: str = "",
+    img_src: str = "",
+    dry_run: bool = False,
+) -> Optional[str]:
+    """
+    Downloads the team mascot icon (SVG preferred, PNG/GIF fallback) from Covers
+    into `django/sports/static/sports/team_logos/<sport>/` (and mirrors into
+    `django/staticfiles/sports/team_logos/<sport>/`), registers it in `sports.team_logos`,
+    and returns the web-accessible static path `/static/sports/team_logos/<sport>/<file>`.
+    """
+    sp_up = (sport or "").strip().upper()
+    sp_low = sp_up.lower()
+    lg_low = (league or "").strip().lower()
+    t_clean = (team_name or "").strip()
+    if not sp_up or not t_clean:
+        return None
+
+    abbr_clean = re.sub(r"[^a-z0-9_-]", "", (abbr or "").strip().lower())
+    if not abbr_clean and img_src:
+        m_ab = re.search(r"/([a-z0-9_-]+)\.(?:svg|png|gif)(?:\?|$)", img_src, re.IGNORECASE)
+        if m_ab:
+            abbr_clean = m_ab.group(1).lower()
+    if not abbr_clean:
+        abbr_clean = re.sub(r"[^a-z0-9]", "", t_clean.lower())[:16]
+    if not abbr_clean or abbr_clean == "no_team":
+        return None
+
+    cache_key = (sp_up, abbr_clean)
+    static_dir = REPO_DIR / "django" / "sports" / "static" / "sports" / "team_logos" / sp_low
+    staticfiles_dir = REPO_DIR / "django" / "staticfiles" / "sports" / "team_logos" / sp_low
+
+    static_url_found: Optional[str] = _LOGO_CACHE.get(cache_key)
+    source_url_found: Optional[str] = img_src or None
+
+    if not static_url_found:
+        for ext in ("svg", "png", "gif"):
+            f_cand = static_dir / f"{abbr_clean}.{ext}"
+            if f_cand.is_file() and f_cand.stat().st_size > 80:
+                static_url_found = f"/static/sports/team_logos/{sp_low}/{abbr_clean}.{ext}"
+                # Ensure mirror in staticfiles_dir exists
+                sf_cand = staticfiles_dir / f"{abbr_clean}.{ext}"
+                if not sf_cand.is_file() and not dry_run:
+                    try:
+                        staticfiles_dir.mkdir(parents=True, exist_ok=True)
+                        sf_cand.write_bytes(f_cand.read_bytes())
+                    except Exception:
+                        pass
+                break
+
+    if not static_url_found:
+        candidate_urls: List[Tuple[str, str]] = []
+        if img_src and "no_team" not in img_src:
+            ext_m = re.search(r"\.(svg|png|gif)(?:\?|$)", img_src, re.IGNORECASE)
+            ext = ext_m.group(1).lower() if ext_m else "svg"
+            candidate_urls.append((img_src, ext))
+        if lg_low and abbr_clean:
+            svg_u = f"https://img.covers.com/covers/data/svg_logos/{lg_low}/{abbr_clean}.svg"
+            png_u = f"https://img.covers.com/covers/data/new_logos/{lg_low}/{abbr_clean}.png"
+            gif_u = f"https://img.covers.com/covers/data/logos/{lg_low}/{abbr_clean}.gif"
+            for u, e in ((svg_u, "svg"), (png_u, "png"), (gif_u, "gif")):
+                if not any(x[0] == u for x in candidate_urls):
+                    candidate_urls.append((u, e))
+
+        for u, ext in candidate_urls:
+            try:
+                r = requests.get(u, headers=HEADERS, timeout=10)
+                if r.status_code == 200 and len(r.content) > 80 and "no_team" not in r.url:
+                    if ext == "svg" and b"<html" in r.content[:200].lower():
+                        continue
+                    static_url_found = f"/static/sports/team_logos/{sp_low}/{abbr_clean}.{ext}"
+                    source_url_found = u
+                    if not dry_run:
+                        static_dir.mkdir(parents=True, exist_ok=True)
+                        staticfiles_dir.mkdir(parents=True, exist_ok=True)
+                        (static_dir / f"{abbr_clean}.{ext}").write_bytes(r.content)
+                        (staticfiles_dir / f"{abbr_clean}.{ext}").write_bytes(r.content)
+                    break
+            except Exception:
+                continue
+
+    if static_url_found:
+        _LOGO_CACHE[cache_key] = static_url_found
+        if not dry_run:
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO sports.team_logos (sport, team_name, covers_abbr, static_url, source_url, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+                    ON CONFLICT (sport, team_name) DO UPDATE SET
+                        covers_abbr = COALESCE(EXCLUDED.covers_abbr, sports.team_logos.covers_abbr),
+                        static_url = EXCLUDED.static_url,
+                        source_url = COALESCE(EXCLUDED.source_url, sports.team_logos.source_url),
+                        updated_at = CURRENT_TIMESTAMP
+                    """,
+                    (sp_up, t_clean, abbr_clean, static_url_found, source_url_found),
+                )
+            except Exception:
+                pass
+
+    return static_url_found
+
+
 def scrape_covers_sport_matchups(
     cur,
     resolver: CoversTeamResolver,
@@ -788,6 +898,20 @@ def scrape_covers_sport_matchups(
         anchors = card.select("a.gamebox-team-anchor")
         away_slug = anchors[0].get("href", "").split("/")[-1] if len(anchors) >= 1 else ""
         home_slug = anchors[1].get("href", "").split("/")[-1] if len(anchors) >= 2 else ""
+        away_img = anchors[0].select_one("img.team-logo-box, img") if len(anchors) >= 1 else None
+        home_img = anchors[1].select_one("img.team-logo-box, img") if len(anchors) >= 2 else None
+        away_img_src = (away_img.get("src") or "").strip() if away_img else ""
+        home_img_src = (home_img.get("src") or "").strip() if home_img else ""
+        away_abbr = (
+            (away_img.get("data-abbreviation") if away_img else None)
+            or card.get("data-away-team-shortname")
+            or ""
+        )
+        home_abbr = (
+            (home_img.get("data-abbreviation") if home_img else None)
+            or card.get("data-home-team-shortname")
+            or ""
+        )
 
         away_team = resolver.resolve(
             sport,
@@ -806,6 +930,25 @@ def scrape_covers_sport_matchups(
         if not away_team or not home_team:
             continue
 
+        away_logo_url = download_and_register_team_logo(
+            cur,
+            sport=sport,
+            league=league,
+            team_name=away_team,
+            abbr=away_abbr,
+            img_src=away_img_src,
+            dry_run=dry_run,
+        )
+        home_logo_url = download_and_register_team_logo(
+            cur,
+            sport=sport,
+            league=league,
+            team_name=home_team,
+            abbr=home_abbr,
+            img_src=home_img_src,
+            dry_run=dry_run,
+        )
+
         game_dt, time_confirmed = parse_covers_pregame_datetime(card, target_date)
         live_info = parse_covers_live_telemetry(card)
 
@@ -820,6 +963,9 @@ def scrape_covers_sport_matchups(
             raw_away=raw_away,
             raw_home=raw_home,
         )
+
+        eff_away_logo = home_logo_url if is_inverted else away_logo_url
+        eff_home_logo = away_logo_url if is_inverted else home_logo_url
 
         # Orient pre-game card consensus % to sports.data row (Away %)
         card_cons_pct = pregame_odds.get("away_consensus_pct")
@@ -854,7 +1000,8 @@ def scrape_covers_sport_matchups(
             if dry_run:
                 print(
                     f"  [DRY-RUN Update] {sport} #{gid}: {existing['away_team']} @ {existing['home_team']} "
-                    f"(covers_id={covers_id}, live_clock={live_info['live_clock']!r}, trending_to={live_info['trending_to']!r})"
+                    f"(covers_id={covers_id}, live_clock={live_info['live_clock']!r}, trending_to={live_info['trending_to']!r}, "
+                    f"logos=({eff_away_logo}, {eff_home_logo}))"
                 )
                 stats["updated"] += 1
                 continue
@@ -865,6 +1012,8 @@ def scrape_covers_sport_matchups(
                 UPDATE sports.data
                 SET covers_id = COALESCE(%s, covers_id),
                     covers_matchup_url = COALESCE(%s, covers_matchup_url),
+                    away_logo_url = COALESCE(%s, away_logo_url),
+                    home_logo_url = COALESCE(%s, home_logo_url),
                     date = CASE WHEN %s THEN %s ELSE date END,
                     start_time_confirmed = CASE WHEN %s THEN TRUE ELSE start_time_confirmed END,
                     tickets_covers = CASE
@@ -910,6 +1059,8 @@ def scrape_covers_sport_matchups(
                 (
                     covers_id,
                     covers_matchup_url,
+                    eff_away_logo,
+                    eff_home_logo,
                     bool(needs_time_update),
                     game_dt,
                     bool(needs_time_update),
@@ -952,7 +1103,7 @@ def scrape_covers_sport_matchups(
             if dry_run:
                 print(
                     f"  [DRY-RUN Seed] {sport}: {away_team} @ {home_team} at {game_dt} "
-                    f"(confirmed={time_confirmed}, covers_id={covers_id})"
+                    f"(confirmed={time_confirmed}, covers_id={covers_id}, logos=({away_logo_url}, {home_logo_url}))"
                 )
                 stats["inserted"] += 1
                 continue
@@ -968,6 +1119,7 @@ def scrape_covers_sport_matchups(
                     sport, date, start_time_confirmed, away_team, home_team,
                     status, is_final, away_score, home_score,
                     covers_id, covers_matchup_url,
+                    away_logo_url, home_logo_url,
                     tickets_covers, tickets_covers_ml,
                     close_spread_pk, close_total_pk, close_ml_pk,
                     live_clock, trending_total, trending_to, covers_cover_by
@@ -977,12 +1129,15 @@ def scrape_covers_sport_matchups(
                     %s, %s, %s, %s,
                     %s, %s,
                     %s, %s,
+                    %s, %s,
                     %s, %s, %s,
                     %s, %s, %s, %s
                 )
                 ON CONFLICT (home_team, away_team, date) DO UPDATE SET
                     covers_id = COALESCE(EXCLUDED.covers_id, sports.data.covers_id),
                     covers_matchup_url = COALESCE(EXCLUDED.covers_matchup_url, sports.data.covers_matchup_url),
+                    away_logo_url = COALESCE(EXCLUDED.away_logo_url, sports.data.away_logo_url),
+                    home_logo_url = COALESCE(EXCLUDED.home_logo_url, sports.data.home_logo_url),
                     start_time_confirmed = sports.data.start_time_confirmed OR EXCLUDED.start_time_confirmed,
                     live_clock = COALESCE(EXCLUDED.live_clock, sports.data.live_clock),
                     trending_total = COALESCE(EXCLUDED.trending_total, sports.data.trending_total),
@@ -1003,6 +1158,8 @@ def scrape_covers_sport_matchups(
                     live_info["home_score"],
                     covers_id,
                     covers_matchup_url,
+                    away_logo_url,
+                    home_logo_url,
                     init_tix_sp,
                     init_tix_ml,
                     pregame_odds["home_spread_line"],

@@ -282,6 +282,479 @@
     margin-left: 4px !important;
     vertical-align: baseline !important;
 }
+
+/* Signature Source Colors */
+:root {
+    --src-dk: #10b981;
+    --src-circa: #a855f7;
+    --src-pikkit: #38bdf8;
+    --src-mgm: #f59e0b;
+    --src-sbd: #ec4899;
+    --src-pp: #818cf8;
+    --src-jc: #2dd4bf;
+    --src-pg: #fb923c;
+}
+
+.source-color-dk { --src-color: #10b981; }
+.source-color-circa { --src-color: #a855f7; }
+.source-color-pikkit,
+.source-color-pk { --src-color: #38bdf8; }
+.source-color-mgm { --src-color: #f59e0b; }
+.source-color-sbd { --src-color: #ec4899; }
+.source-color-pp { --src-color: #818cf8; }
+.source-color-jc { --src-color: #2dd4bf; }
+.source-color-pg { --src-color: #fb923c; }
+
+/* Sleek Search Box Alignment & Proportions */
+.hero-top-bar {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    gap: 1rem !important;
+    width: 100% !important;
+    flex-wrap: wrap !important;
+    padding: 0.15rem 0 !important;
+}
+
+.hero-brand-wrap {
+    display: flex !important;
+    align-items: center !important;
+    gap: 1rem !important;
+    min-width: 0 !important;
+    flex: 1 1 26rem !important;
+}
+
+.hero-search-prominent {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    flex: 0 1 24rem !important;
+    min-width: 16rem !important;
+    margin-left: auto !important;
+}
+
+.board-search-wrap {
+    position: relative !important;
+    display: flex !important;
+    align-items: center !important;
+    width: 100% !important;
+    max-width: 24rem !important;
+    height: 2.45rem !important;
+    border-radius: 0.6rem !important;
+    background: rgba(15, 20, 30, 0.92) !important;
+    border: 1px solid rgba(148, 163, 184, 0.24) !important;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease !important;
+}
+
+.board-search-wrap:hover {
+    border-color: rgba(96, 165, 250, 0.48) !important;
+    background: rgba(17, 24, 39, 0.96) !important;
+}
+
+.board-search-wrap:focus-within {
+    border-color: #38bdf8 !important;
+    background: rgba(15, 23, 42, 0.98) !important;
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18), 0 4px 14px rgba(0, 0, 0, 0.3) !important;
+}
+
+.board-search-icon {
+    position: static !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding-left: 0.75rem !important;
+    padding-right: 0.45rem !important;
+    color: #94a3b8 !important;
+    pointer-events: none !important;
+    flex-shrink: 0 !important;
+}
+
+.board-search-wrap:focus-within .board-search-icon {
+    color: #38bdf8 !important;
+}
+
+.board-search-input {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    padding: 0 0.4rem 0 0 !important;
+    border: none !important;
+    border-radius: 0.6rem !important;
+    background: transparent !important;
+    color: #f1f5f9 !important;
+    font-size: 0.83rem !important;
+    font-weight: 500 !important;
+    outline: none !important;
+    box-shadow: none !important;
+    -webkit-appearance: none !important;
+    appearance: none !important;
+}
+
+.board-search-input::placeholder {
+    color: #64748b !important;
+    font-weight: 500 !important;
+}
+
+.board-search-input::-webkit-search-decoration,
+.board-search-input::-webkit-search-cancel-button,
+.board-search-input::-webkit-search-results-button,
+.board-search-input::-webkit-search-results-decoration {
+    -webkit-appearance: none !important;
+    display: none !important;
+}
+
+.board-search-actions {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 0.35rem !important;
+    padding-right: 0.5rem !important;
+    flex-shrink: 0 !important;
+}
+
+.board-search-kbd {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 1.25rem !important;
+    min-width: 1.25rem !important;
+    padding: 0 0.32rem !important;
+    border-radius: 4px !important;
+    background: rgba(255, 255, 255, 0.06) !important;
+    border: 1px solid rgba(148, 163, 184, 0.2) !important;
+    color: #64748b !important;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+    font-size: 0.68rem !important;
+    font-weight: 700 !important;
+    line-height: 1 !important;
+    pointer-events: none !important;
+    user-select: none !important;
+}
+
+.board-search-wrap:focus-within .board-search-kbd {
+    display: none !important;
+}
+
+.board-search-badge {
+    position: static !important;
+    font-size: 0.68rem !important;
+    font-weight: 700 !important;
+    color: #93c5fd !important;
+    background: rgba(30, 58, 138, 0.65) !important;
+    border: 1px solid rgba(96, 165, 250, 0.3) !important;
+    padding: 1px 6px !important;
+    border-radius: 4px !important;
+    white-space: nowrap !important;
+}
+
+.board-search-clear {
+    position: static !important;
+    display: flex;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 1.35rem !important;
+    height: 1.35rem !important;
+    border-radius: 50% !important;
+    background: rgba(148, 163, 184, 0.16) !important;
+    border: none !important;
+    color: #cbd5e1 !important;
+    font-size: 0.95rem !important;
+    cursor: pointer !important;
+    line-height: 1 !important;
+    padding: 0 !important;
+    transition: background 0.15s ease, color 0.15s ease !important;
+}
+
+.board-search-clear:hover {
+    background: rgba(239, 68, 68, 0.32) !important;
+    color: #fca5a5 !important;
+}
+
+/* Source Color Legend Bar */
+.board-source-legend {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: wrap !important;
+    gap: 0.5rem 1rem !important;
+    padding: 0.5rem 0.9rem !important;
+    background: rgba(15, 20, 30, 0.85) !important;
+    border-bottom: 1px solid rgba(214, 221, 231, 0.09) !important;
+    font-size: 0.72rem !important;
+}
+
+.source-legend-left {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 0.45rem 0.85rem !important;
+}
+
+.source-legend-title {
+    font-size: 0.66rem !important;
+    font-weight: 850 !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.06em !important;
+    color: #94a3b8 !important;
+}
+
+.source-legend-items {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 0.35rem 0.75rem !important;
+}
+
+.source-legend-item {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 0.32rem !important;
+    color: #cbd5e1 !important;
+    font-weight: 700 !important;
+    font-size: 0.71rem !important;
+    cursor: default !important;
+}
+
+.source-dot {
+    display: inline-block !important;
+    width: 8px !important;
+    height: 8px !important;
+    border-radius: 50% !important;
+    background: var(--src-color, #94a3b8) !important;
+    box-shadow: 0 0 6px var(--src-color, transparent) !important;
+    flex-shrink: 0 !important;
+}
+
+.source-legend-hint {
+    color: #64748b !important;
+    font-size: 0.68rem !important;
+    font-weight: 500 !important;
+}
+
+/* Team Mascot Icons & Matchup Block */
+.team-mascot-icon {
+    width: 22px !important;
+    height: 22px !important;
+    object-fit: contain !important;
+    margin-right: 6px !important;
+    vertical-align: middle !important;
+    flex-shrink: 0 !important;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4)) !important;
+}
+
+.pill-trending {
+    background: rgba(16, 185, 129, 0.18) !important;
+    color: #6ee7b7 !important;
+    border: 1px solid rgba(16, 185, 129, 0.45) !important;
+    font-weight: 800 !important;
+}
+
+/* Inline Multi-Source Bar Graph & Chips */
+.source-list.inline-source-graph {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0.38rem !important;
+    margin-top: 0.35rem !important;
+}
+
+.multi-source-bar-track {
+    display: flex !important;
+    align-items: stretch !important;
+    width: 100% !important;
+    height: 7px !important;
+    border-radius: 999px !important;
+    background: rgba(255, 255, 255, 0.06) !important;
+    overflow: hidden !important;
+    gap: 2px !important;
+    padding: 1px !important;
+}
+
+.multi-source-segment {
+    display: block !important;
+    height: 100% !important;
+    min-width: 8px !important;
+    border-radius: 999px !important;
+    background: var(--src-color, var(--bar-color, #38bdf8)) !important;
+    opacity: 0.92 !important;
+    transition: opacity 0.15s ease, filter 0.15s ease !important;
+    cursor: help !important;
+}
+
+.multi-source-segment:hover {
+    opacity: 1 !important;
+    filter: brightness(1.2) !important;
+}
+
+.source-chips-row {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 4px !important;
+    align-items: center !important;
+}
+
+.source-row.source-chip {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    padding: 2px 6px !important;
+    border-radius: 5px !important;
+    background: rgba(15, 23, 42, 0.65) !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    border-left: 2.5px solid var(--src-color, #64748b) !important;
+    font-size: 0.69rem !important;
+    line-height: 1.2 !important;
+    color: #e2e8f0 !important;
+    cursor: help !important;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease !important;
+}
+
+.source-row.source-chip:hover {
+    background: rgba(30, 41, 59, 0.92) !important;
+    border-color: var(--src-color, #94a3b8) !important;
+    transform: translateY(-1px) !important;
+}
+
+.source-row.source-chip .source-dot {
+    width: 6px !important;
+    height: 6px !important;
+}
+
+.source-chip-name {
+    font-weight: 700 !important;
+    color: #cbd5e1 !important;
+    white-space: nowrap !important;
+}
+
+.source-chip-gap {
+    font-weight: 850 !important;
+    font-variant-numeric: tabular-nums !important;
+    color: #ffffff !important;
+}
+
+.source-tix-cash-sr,
+.source-row.source-chip .source-bar {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+}
+
+.sharp-play {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 0.4rem !important;
+    margin: 0.35rem 0 !important;
+    padding: 0.32rem 0.5rem !important;
+    border-radius: 0 4px 4px 0 !important;
+    font-size: 0.73rem !important;
+}
+
+.sharp-play small {
+    display: none !important;
+}
+
+/* Composite Score Badge & Secondary Raw Gap */
+.market-top-scores {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-end !important;
+    gap: 3px !important;
+    flex-shrink: 0 !important;
+}
+
+.composite-score-badge {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 3px !important;
+    font-variant-numeric: tabular-nums !important;
+    font-size: 1.15rem !important;
+    font-weight: 900 !important;
+    line-height: 1.1 !important;
+    padding: 3px 8px !important;
+    border-radius: 6px !important;
+    letter-spacing: -0.01em !important;
+    cursor: help !important;
+    user-select: none !important;
+    transition: transform 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.composite-score-badge:hover {
+    transform: translateY(-1px) scale(1.03) !important;
+}
+
+.composite-score-badge.comp-elite {
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.3), rgba(234, 179, 8, 0.24)) !important;
+    color: #a7f3d0 !important;
+    border: 1.5px solid #10b981 !important;
+    box-shadow: 0 0 12px rgba(16, 185, 129, 0.45), inset 0 0 6px rgba(16, 185, 129, 0.2) !important;
+    text-shadow: 0 0 6px rgba(52, 211, 153, 0.45) !important;
+}
+
+.composite-score-badge.comp-strong {
+    background: rgba(16, 185, 129, 0.2) !important;
+    color: #6ee7b7 !important;
+    border: 1px solid rgba(16, 185, 129, 0.55) !important;
+    box-shadow: 0 0 8px rgba(16, 185, 129, 0.25) !important;
+}
+
+.composite-score-badge.comp-solid {
+    background: rgba(56, 189, 248, 0.16) !important;
+    color: #7dd3fc !important;
+    border: 1px solid rgba(56, 189, 248, 0.45) !important;
+}
+
+.composite-score-badge.comp-neutral {
+    background: rgba(148, 163, 184, 0.12) !important;
+    color: #94a3b8 !important;
+    border: 1px solid rgba(148, 163, 184, 0.28) !important;
+}
+
+.gap-value.gap-secondary {
+    font-size: 0.78rem !important;
+    font-weight: 750 !important;
+    line-height: 1.1 !important;
+    opacity: 0.85 !important;
+}
+
+.gap-value.gap-secondary::before {
+    content: "Gap ";
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: var(--muted, #9aa8b9);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+@media (min-width: 768px) {
+    .board-table .prediction-button {
+        min-height: 1.85rem !important;
+        padding: 0 0.5rem !important;
+        font-size: 0.71rem !important;
+    }
+}
+
+@media (max-width: 860px) {
+    .hero-search-prominent {
+        flex: 1 1 100% !important;
+        min-width: 100% !important;
+        margin-left: 0 !important;
+    }
+    .board-search-wrap {
+        max-width: 100% !important;
+    }
+    .source-legend-hint {
+        display: none !important;
+    }
+}
 </style>
 {% endblock %}
 
@@ -348,11 +821,19 @@
 
             <!-- Prominent Search Bar with shortcut hint and clear button -->
             <div class="hero-search-prominent">
-                <div class="board-search-wrap">
-                    <span class="board-search-icon" aria-hidden="true">🔍</span>
-                    <input type="search" id="board-search-input" name="q" class="board-search-input" placeholder="Search team, matchup, or player... [/]" value="{{ search_query|default:'' }}" autocomplete="off" spellcheck="false" aria-label="Search games on the board">
-                    <button type="button" id="board-search-clear" class="board-search-clear" onclick="clearBoardSearch()" title="Clear search (Esc)" style="display: {% if search_query %}flex{% else %}none{% endif %};">&times;</button>
-                    <span class="board-search-badge" id="board-search-count" style="display: none;"></span>
+                <div class="board-search-wrap" id="board-team-search">
+                    <span class="board-search-icon" aria-hidden="true">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                    </span>
+                    <input type="search" id="board-search-input" name="q" class="board-search-input" placeholder="Search team, matchup, or player..." value="{{ search_query|default:'' }}" autocomplete="off" spellcheck="false" aria-label="Search games on the board">
+                    <div class="board-search-actions">
+                        <span class="board-search-badge" id="board-search-count" style="display: none;"></span>
+                        <kbd class="board-search-kbd" id="board-search-kbd" title="Press / to search">/</kbd>
+                        <button type="button" id="board-search-clear" class="board-search-clear" onclick="clearBoardSearch()" title="Clear search (Esc)" aria-label="Clear search" style="display: {% if search_query %}flex{% else %}none{% endif %};">&times;</button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -432,6 +913,7 @@
                     <div class="sort-dropdown-wrap">
                         <select class="sort-dropdown-select" onchange="selectBoardSort(this.value)" title="More Sorting Options">
                             <option value="" disabled {% if selected_sort in "individual_gap,per_source,vsin_count,health,time" %}selected{% endif %}>▾ More Sorts</option>
+                            <option value="composite"{% if selected_sort == "composite" %} selected{% endif %}>Composite Score</option>
                             <option value="ai_score" {% if selected_sort == "ai_score" %}selected{% endif %}>🤖 Highest AI score</option>
                             <option value="sides" {% if selected_sort == "sides" %}selected{% endif %}>↔️ Largest combined side gap</option>
                             <option value="spread" {% if selected_sort == "spread" %}selected{% endif %}>📊 Largest spread gap</option>
@@ -919,6 +1401,44 @@ function triggerRefreshScores(btn) {
 {% endif %}
 
 <section class="board-panel">
+    <!-- Compact Multi-Source Color Legend -->
+    <div class="board-source-legend" aria-label="Sportsbook and Syndicate Source Color Legend">
+        <div class="source-legend-left">
+            <span class="source-legend-title">Sources:</span>
+            <div class="source-legend-items">
+                <span class="source-legend-item" title="{% if is_public_paid %}Public Book 1{% else %}DraftKings{% endif %} Ticket &amp; Cash Splits">
+                    <span class="source-dot source-color-dk"></span>
+                    <span>{% if is_public_paid %}Public Book 1{% else %}DK{% endif %}</span>
+                </span>
+                <span class="source-legend-item" title="{% if is_public_paid %}Sharp Book 1{% else %}Circa Sports{% endif %} Ticket &amp; Cash Splits">
+                    <span class="source-dot source-color-circa"></span>
+                    <span>{% if is_public_paid %}Sharp Book 1{% else %}Circa{% endif %}</span>
+                </span>
+                <span class="source-legend-item" title="{% if is_public_paid %}Public Syndicate Data{% else %}Pikkit Verified Handle{% endif %}">
+                    <span class="source-dot source-color-pikkit"></span>
+                    <span>{% if is_public_paid %}Syndicate 1{% else %}Pikkit{% endif %}</span>
+                </span>
+                <span class="source-legend-item" title="BetMGM Ticket &amp; Cash Splits">
+                    <span class="source-dot source-color-mgm"></span>
+                    <span>MGM</span>
+                </span>
+                <span class="source-legend-item" title="{% if is_public_paid %}Small Stakes Book 1{% else %}SportsBettingDime Consensus{% endif %}">
+                    <span class="source-dot source-color-sbd"></span>
+                    <span>{% if is_public_paid %}Small Stakes 1{% else %}SBD{% endif %}</span>
+                </span>
+                <span class="source-legend-item" title="{% if is_public_paid %}Recreational Public Book 2{% else %}PlayerProps.ai Splits{% endif %}">
+                    <span class="source-dot source-color-pp"></span>
+                    <span>{% if is_public_paid %}Rec Book 2{% else %}PlayerProps{% endif %}</span>
+                </span>
+                <span class="source-legend-item" title="Syndicate 2 Handle Splits">
+                    <span class="source-dot source-color-jc"></span>
+                    <span>Syndicate 2</span>
+                </span>
+            </div>
+        </div>
+        <span class="source-legend-hint">Hover bars or chips for tix / cash / gap details</span>
+    </div>
+
     {% if is_historical and rows %}
     <div id="in-memory-pagination" class="pagination-bar" style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1.25rem; background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 1.25rem; color: var(--text);">
         <div style="font-size: 0.85rem; color: var(--muted);">
@@ -954,7 +1474,7 @@ function triggerRefreshScores(btn) {
                                 {% if row.is_live %}
                                     <span class="pill pill-live">🔴 LIVE{% if row.live_clock %} • {{ row.live_clock }}{% endif %}</span>
                                     {% if row.trending_to %}
-                                        <span class="pill" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="Covers Live Total Projection{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">📈 {{ row.trending_to }}</span>
+                                        <span class="pill pill-trending" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="Covers Live Total Projection{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">📈 {{ row.trending_to }}</span>
                                     {% endif %}
                                 {% elif row.is_final %}
                                     <span class="pill pill-final">FINAL{% if row.is_overtime %} OT{% endif %}</span>
@@ -996,6 +1516,7 @@ function triggerRefreshScores(btn) {
                                 <div class="team">
                                     <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
                                         <span style="display: inline-flex; align-items: center;">
+                                            {% if row.away_logo_url %}<img src="{{ row.away_logo_url }}" alt="" class="team-mascot-icon" loading="lazy" onerror="this.style.display='none'">{% endif %}
                                             {% if row.away_health_score %}
                                                 <span class="pill health-badge {{ row.away_health_class }}" style="{{ row.away_health_style }}" title="{{ row.away_health_title }}">{{ row.away_health_score }}</span>
                                             {% endif %}
@@ -1015,6 +1536,7 @@ function triggerRefreshScores(btn) {
                                 <div class="team team-home">
                                     <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
                                         <span style="display: inline-flex; align-items: center;">
+                                            {% if row.home_logo_url %}<img src="{{ row.home_logo_url }}" alt="" class="team-mascot-icon" loading="lazy" onerror="this.style.display='none'">{% endif %}
                                             {% if row.home_health_score %}
                                                 <span class="pill health-badge {{ row.home_health_class }}" style="{{ row.home_health_style }}" title="{{ row.home_health_title }}">{{ row.home_health_score }}</span>
                                             {% endif %}
@@ -1162,8 +1684,11 @@ function triggerRefreshScores(btn) {
                                                 </div>
                                             {% endif %}
                                         </div>
-                                        <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}">
-                                            {{ market.combined_gap_label }}
+                                        <div class="market-top-scores">
+                                            {% if market.composite_score %}<span class="composite-score-badge {{ market.composite_tier_class }}" title="{{ market.composite_tooltip }}">⚡ {{ market.composite_score }}</span>{% endif %}
+                                            <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}{% if market.composite_score %} gap-secondary{% endif %}" title="Combined Consensus Gap: {{ market.combined_gap_label }}">
+                                                {{ market.combined_gap_label }}
+                                            </div>
                                         </div>
                                     </div>
                                     <div class="line-row">
@@ -1176,24 +1701,37 @@ function triggerRefreshScores(btn) {
                                         </span>
                                     </div>
                                     {% if market.sharp_pick %}
-                                        <div class="sharp-play {% if market.combined_gap < 0 %}sharp-road{% else %}sharp-home{% endif %}">
+                                        <div class="sharp-play {% if market.combined_gap < 0 %}sharp-road{% else %}sharp-home{% endif %}" title="{{ market.sharp_reason }}">
                                             <span>Sharp lean</span>
                                             <strong>{{ market.sharp_pick_label }}</strong>
                                             <small>{{ market.sharp_reason }}</small>
                                         </div>
                                     {% endif %}
-                                    <div class="source-list">
-                                        {% for source in market.sources %}
-                                            <div class="source-row">
-                                                <span>{{ source.label }} <small class="muted">({% if source.cash_label and source.cash_label != '-' %}{{ source.tickets_label }} / {{ source.cash_label }}{% else %}{{ source.tickets_label }} tix{% endif %})</small></span>
-                                                <span class="source-bar">
-                                                    <span style="--bar-width: {{ source.bar_width }}%; --bar-color: {{ source.bar_color }};"></span>
-                                                </span>
-                                                <strong>{{ source.gap_label }}</strong>
+                                    <div class="source-list inline-source-graph">
+                                        {% if market.sources %}
+                                            <div class="multi-source-bar-track" role="img" aria-label="Multi-source consensus split bar">
+                                                {% for source in market.sources %}
+                                                    <span class="multi-source-segment source-color-{{ source.key }}"
+                                                          style="flex: {{ source.bar_width|default:14 }} 1 0%; --bar-width: {{ source.bar_width }}%; --bar-color: {{ source.bar_color }};"
+                                                          title="{{ source.label }}: {{ source.tickets_label }} tix / {{ source.cash_label }} cash (Gap {{ source.gap_label }})"></span>
+                                                {% endfor %}
                                             </div>
-                                        {% empty %}
+                                            <div class="source-chips-row">
+                                                {% for source in market.sources %}
+                                                    <div class="source-row source-chip source-color-{{ source.key }}"
+                                                         title="{{ source.label }}: {{ source.tickets_label }} tix / {{ source.cash_label }} cash (Gap {{ source.gap_label }})">
+                                                        <span class="source-dot source-color-{{ source.key }}"></span>
+                                                        <span class="source-chip-name">{{ source.label }} <small class="muted source-tix-cash-sr">({% if source.cash_label and source.cash_label != '-' %}{{ source.tickets_label }} / {{ source.cash_label }}{% else %}{{ source.tickets_label }} tix{% endif %})</small></span>
+                                                        <span class="source-bar" aria-hidden="true">
+                                                            <span style="--bar-width: {{ source.bar_width }}%; --bar-color: {{ source.bar_color }};"></span>
+                                                        </span>
+                                                        <strong class="source-chip-gap">{{ source.gap_label }}</strong>
+                                                    </div>
+                                                {% endfor %}
+                                            </div>
+                                        {% else %}
                                             <div class="muted">No matched splits</div>
-                                        {% endfor %}
+                                        {% endif %}
                                     </div>
                                     <div class="prediction-actions" data-consensus-group data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
                                         {% for option in market.pick_options %}
@@ -1245,7 +1783,7 @@ function triggerRefreshScores(btn) {
                         {% if row.is_live %}
                             <span class="pill pill-live">🔴 LIVE{% if row.live_clock %} • {{ row.live_clock }}{% endif %}</span>
                             {% if row.trending_to %}
-                                <span class="pill" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="Covers Live Total Projection{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">📈 {{ row.trending_to }}</span>
+                                <span class="pill pill-trending" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="Covers Live Total Projection{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">📈 {{ row.trending_to }}</span>
                             {% endif %}
                         {% elif row.is_final %}
                             <span class="pill pill-final">FINAL{% if row.is_overtime %} OT{% endif %}</span>
@@ -1264,6 +1802,7 @@ function triggerRefreshScores(btn) {
                         <div class="team">
                             <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
                                 <span class="team-name" style="display: inline-flex; align-items: center;">
+                                    {% if row.away_logo_url %}<img src="{{ row.away_logo_url }}" alt="" class="team-mascot-icon" loading="lazy" onerror="this.style.display='none'">{% endif %}
                                     {% if row.away_health_score %}
                                         <span class="pill health-badge {{ row.away_health_class }}" style="{{ row.away_health_style }}" title="{{ row.away_health_title }}">{{ row.away_health_score }}</span>
                                     {% endif %}
@@ -1283,6 +1822,7 @@ function triggerRefreshScores(btn) {
                         <div class="team team-home">
                             <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
                                 <span class="team-name" style="display: inline-flex; align-items: center;">
+                                    {% if row.home_logo_url %}<img src="{{ row.home_logo_url }}" alt="" class="team-mascot-icon" loading="lazy" onerror="this.style.display='none'">{% endif %}
                                     {% if row.home_health_score %}
                                         <span class="pill health-badge {{ row.home_health_class }}" style="{{ row.home_health_style }}" title="{{ row.home_health_title }}">{{ row.home_health_score }}</span>
                                     {% endif %}
@@ -1453,8 +1993,11 @@ function triggerRefreshScores(btn) {
                                             </div>
                                         {% endif %}
                                     </div>
-                                    <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}">
-                                        {{ market.combined_gap_label }}
+                                    <div class="market-top-scores">
+                                        {% if market.composite_score %}<span class="composite-score-badge {{ market.composite_tier_class }}" title="{{ market.composite_tooltip }}">⚡ {{ market.composite_score }}</span>{% endif %}
+                                        <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}{% if market.composite_score %} gap-secondary{% endif %}" title="Combined Consensus Gap: {{ market.combined_gap_label }}">
+                                            {{ market.combined_gap_label }}
+                                        </div>
                                     </div>
                                 </div>
                                 <div class="line-row">
@@ -1467,24 +2010,37 @@ function triggerRefreshScores(btn) {
                                     </span>
                                 </div>
                                 {% if market.sharp_pick %}
-                                    <div class="sharp-play {% if market.combined_gap < 0 %}sharp-road{% else %}sharp-home{% endif %}">
+                                    <div class="sharp-play {% if market.combined_gap < 0 %}sharp-road{% else %}sharp-home{% endif %}" title="{{ market.sharp_reason }}">
                                         <span>Sharp lean</span>
                                         <strong>{{ market.sharp_pick_label }}</strong>
                                         <small>{{ market.sharp_reason }}</small>
                                     </div>
                                 {% endif %}
-                                <div class="source-list">
-                                    {% for source in market.sources %}
-                                        <div class="source-row">
-                                            <span>{{ source.label }} <small class="muted">({% if source.cash_label and source.cash_label != '-' %}{{ source.tickets_label }} / {{ source.cash_label }}{% else %}{{ source.tickets_label }} tix{% endif %})</small></span>
-                                            <span class="source-bar">
-                                                <span style="--bar-width: {{ source.bar_width }}%; --bar-color: {{ source.bar_color }};"></span>
-                                            </span>
-                                            <strong>{{ source.gap_label }}</strong>
+                                <div class="source-list inline-source-graph">
+                                    {% if market.sources %}
+                                        <div class="multi-source-bar-track" role="img" aria-label="Multi-source consensus split bar">
+                                            {% for source in market.sources %}
+                                                <span class="multi-source-segment source-color-{{ source.key }}"
+                                                      style="flex: {{ source.bar_width|default:14 }} 1 0%; --bar-width: {{ source.bar_width }}%; --bar-color: {{ source.bar_color }};"
+                                                      title="{{ source.label }}: {{ source.tickets_label }} tix / {{ source.cash_label }} cash (Gap {{ source.gap_label }})"></span>
+                                            {% endfor %}
                                         </div>
-                                    {% empty %}
+                                        <div class="source-chips-row">
+                                            {% for source in market.sources %}
+                                                <div class="source-row source-chip source-color-{{ source.key }}"
+                                                     title="{{ source.label }}: {{ source.tickets_label }} tix / {{ source.cash_label }} cash (Gap {{ source.gap_label }})">
+                                                    <span class="source-dot source-color-{{ source.key }}"></span>
+                                                    <span class="source-chip-name">{{ source.label }} <small class="muted source-tix-cash-sr">({% if source.cash_label and source.cash_label != '-' %}{{ source.tickets_label }} / {{ source.cash_label }}{% else %}{{ source.tickets_label }} tix{% endif %})</small></span>
+                                                    <span class="source-bar" aria-hidden="true">
+                                                        <span style="--bar-width: {{ source.bar_width }}%; --bar-color: {{ source.bar_color }};"></span>
+                                                    </span>
+                                                    <strong class="source-chip-gap">{{ source.gap_label }}</strong>
+                                                </div>
+                                            {% endfor %}
+                                        </div>
+                                    {% else %}
                                         <div class="muted">No matched splits</div>
-                                    {% endfor %}
+                                    {% endif %}
                                 </div>
                                 <div class="prediction-actions" data-consensus-group data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
                                     {% for option in market.pick_options %}
