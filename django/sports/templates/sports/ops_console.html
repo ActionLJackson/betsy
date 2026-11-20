@@ -298,13 +298,18 @@
             {% else %}
                 <span class="ops-chip warn">⚠️ Mac Studio Tunnel Connecting…</span>
             {% endif %}
-            <span class="ops-chip">🔑 Active Sessions: {{ security.active_sessions|length }}</span>
+            <span class="ops-chip">🔑 Active Sessions: {{ security.total_active_sessions|default:security.active_sessions|length }}</span>
         </div>
-        <div style="display: flex; gap: 8px; align-items: center;">
-            <form method="post" style="margin: 0;" onsubmit="return confirm('Sign out all other browser sessions for {{ request.user.username }} except this window?');">
+        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <form method="post" style="margin: 0;" onsubmit="return confirm('Sign out ALL sessions across EVERY user except the current browser session you are using right now?');">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="revoke_all_sessions">
+                <button type="submit" class="btn-danger">🚨 Revoke All Sessions (Except Current)</button>
+            </form>
+            <form method="post" style="margin: 0;" onsubmit="return confirm('Sign out other browser sessions for {{ request.user.username }} only, keeping this window signed in?');">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="revoke_other_sessions">
-                <button type="submit" class="btn-danger">🔒 Lock Down: Revoke Other Sessions</button>
+                <button type="submit" class="btn-ops">🔒 Revoke My Other Devices</button>
             </form>
         </div>
     </div>
@@ -450,6 +455,11 @@
         <section class="ops-card">
             <div class="ops-card-head">
                 <h2 class="ops-card-title">🔐 Active Logged-In Sessions &amp; Login IP History</h2>
+                <form method="post" style="margin: 0;" onsubmit="return confirm('Revoke ALL active sessions for every user except this current session?');">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="revoke_all_sessions">
+                    <button type="submit" class="btn-danger" style="padding: 4px 10px; font-size: 0.75rem;">🚨 Revoke All Except Current</button>
+                </form>
             </div>
             <div style="overflow-x: auto;">
                 <table class="ops-table">
@@ -475,7 +485,7 @@
                             <td style="color: #94a3b8;">{{ s.created_est }}</td>
                             <td style="color: #94a3b8;">{{ s.expires_est }}</td>
                             <td>
-                                {% if not s.is_current and request.user.is_superuser %}
+                                {% if not s.is_current and raw_is_admin %}
                                 <form method="post" style="margin: 0;">
                                     {% csrf_token %}
                                     <input type="hidden" name="action" value="revoke_single_session">

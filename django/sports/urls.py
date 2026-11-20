@@ -89,6 +89,7 @@ urlpatterns = [
         name='continue_vsin_pick_conversation',
     ),
     path('api/consensus/', views.update_consensus, name='consensus_update'),
+    path('api/games/autocomplete/', views.board_game_autocomplete, name='board_game_autocomplete'),
     path(
         'api/analysis/<uuid:snapshot_id>/status/',
         views.analysis_status,

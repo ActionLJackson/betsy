@@ -5865,9 +5865,16 @@ class BoardLayoutAndFilterTests(SimpleTestCase):
         self.assertIn('#board-legend', html)
         self.assertIn('sport-card-btn', html)
         self.assertIn('Sharpest:', html)
+        self.assertIn('Totals', html)
         self.assertIn('Team Total', html)
         self.assertIn('Most Stars Aligned', html)
+        self.assertIn('Single Model', html)
+        self.assertIn('Avg Top-3 R', html)
+        self.assertIn('Best Fades', html)
         self.assertIn('Starting Soon', html)
+        self.assertIn('board-autocomplete-dropdown', html)
+        self.assertIn('Pre-AI &gt;60% Floors', html)
+        self.assertNotIn('data-pick="pass"', html)
 
     def test_stars_aligned_sort_ranks_by_single_composite_then_side_ml_then_side_total(self):
         rows = [

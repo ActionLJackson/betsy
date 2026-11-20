@@ -84,6 +84,14 @@ async function updateConsensus(button) {
 }
 
 document.addEventListener("click", (event) => {
+    const glossaryBadge = event.target.closest("[data-glossary-url]");
+    if (glossaryBadge) {
+        event.preventDefault();
+        event.stopPropagation();
+        window.location.assign(glossaryBadge.dataset.glossaryUrl);
+        return;
+    }
+
     const button = event.target.closest(".prediction-button");
     if (button) {
         event.preventDefault();

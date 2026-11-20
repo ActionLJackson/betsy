@@ -732,7 +732,6 @@
     color: #fef3c7;
     box-shadow: 0 0 12px rgba(245, 158, 11, 0.28);
 }
-
 /* Hide distracting blue question marks on the board; use mouseover + click-to-glossary instead */
 .betsy-q-help {
     display: none !important;
@@ -983,6 +982,57 @@
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8) !important;
 }
 
+/* Compact [B] Thresholds Legend Table to the Right of Sport Icons */
+.deck-sport-with-legend {
+    display: flex;
+    align-items: stretch;
+    gap: 12px;
+    width: 100%;
+}
+.deck-sport-with-legend .sport-deck-container {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.sport-b-legend-card {
+    flex: 0 0 auto;
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(47, 191, 113, 0.32);
+    border-radius: 0.65rem;
+    padding: 5px 10px;
+    text-decoration: none;
+    color: #e2e8f0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.sport-b-legend-card:hover {
+    border-color: #2fbf71;
+    box-shadow: 0 0 12px rgba(47, 191, 113, 0.22);
+}
+.sport-b-legend-title {
+    font-size: 0.65rem;
+    font-weight: 800;
+    color: #86efac;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+.sport-b-legend-grid {
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    gap: 2px 10px;
+    font-size: 0.68rem;
+    line-height: 1.3;
+    white-space: nowrap;
+}
+.sport-b-legend-grid strong { color: #6ee7b7; font-weight: 800; }
+.sport-b-legend-grid em { color: #94a3b8; font-style: normal; font-size: 0.64rem; }
+
 /* Directional [B] Composite Score Badge Inside Bottom Side Buttons + Corner AI Score Box */
 .prediction-actions.prediction-actions-3col {
     display: grid !important;
@@ -999,6 +1049,12 @@
     padding: 3px 6px !important;
     min-width: 0 !important;
 }
+.prediction-button.has-b-green-outline {
+    border: 1.5px solid #22c55e !important;
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(15, 23, 42, 0.88)) !important;
+    box-shadow: 0 0 10px rgba(34, 197, 94, 0.26) !important;
+    color: #f8fafc !important;
+}
 .pred-btn-label,
 .btn-side-label {
     overflow: hidden;
@@ -1009,49 +1065,42 @@
     flex: 1 1 auto;
     text-align: left;
 }
-.btn-b-score {
+.btn-b-score,
+.btn-b-score-pill {
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    padding: 1px 4px;
+    padding: 1px 5px;
     border-radius: 4px;
-    font-size: 0.66rem;
-    font-weight: 900;
+    font-size: 0.68rem;
+    font-weight: 850;
     font-variant-numeric: tabular-nums;
-    line-height: 1.1;
+    line-height: 1.15;
+    cursor: pointer;
     flex-shrink: 0;
-}
-.btn-b-score .b-mark {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 11px;
-    height: 11px;
-    border-radius: 2.5px;
-    background: rgba(15, 23, 42, 0.65);
-    color: #34d399;
-    font-size: 0.56rem;
-    font-weight: 900;
-}
-.btn-b-score.comp-elite {
-    background: linear-gradient(135deg, rgba(16, 185, 129, 0.34), rgba(234, 179, 8, 0.26));
-    color: #a7f3d0;
-    border: 1px solid #10b981;
-}
-.btn-b-score.comp-strong {
-    background: rgba(16, 185, 129, 0.22);
-    color: #6ee7b7;
-    border: 1px solid rgba(16, 185, 129, 0.55);
-}
-.btn-b-score.comp-solid {
-    background: rgba(56, 189, 248, 0.18);
-    color: #7dd3fc;
-    border: 1px solid rgba(56, 189, 248, 0.45);
-}
-.btn-b-score.comp-neutral {
-    background: rgba(148, 163, 184, 0.14);
-    color: #94a3b8;
     border: 1px solid rgba(148, 163, 184, 0.28);
+    background: rgba(15, 23, 42, 0.78);
+    color: #cbd5e1;
+}
+.btn-b-score-pill:hover {
+    border-color: #60a5fa;
+    transform: translateY(-1px);
+}
+.prediction-button.has-b-green-outline .btn-b-score-pill,
+.btn-b-score-pill.comp-elite,
+.btn-b-score-pill.comp-strong,
+.btn-b-score-pill.comp-solid,
+.btn-b-score.comp-elite,
+.btn-b-score.comp-strong {
+    border-color: rgba(34, 197, 94, 0.65);
+    background: rgba(16, 185, 129, 0.22);
+    color: #a7f3d0;
+}
+.btn-b-score-pill .betsy-comp-icon {
+    width: 0.86rem !important;
+    height: 0.86rem !important;
+    font-size: 0.56rem !important;
+    margin-right: 1px !important;
 }
 .ai-score-corner-box {
     display: inline-flex;
@@ -1107,9 +1156,11 @@
         height: 40px !important;
     }
     .board-search-input {
-        font-size: 16px !important; /* Prevents iOS Safari auto-zoom on focus */
+        font-size: 16px !important;
     }
-    .board-search-kbd {
+    .board-search-kbd,
+    .sport-b-legend-card,
+    .desktop-only-control {
         display: none !important;
     }
     .board-autocomplete-dropdown {
@@ -1201,7 +1252,8 @@
         padding: 4px 5px !important;
         font-size: 0.70rem !important;
     }
-    .btn-b-score {
+    .btn-b-score,
+    .btn-b-score-pill {
         font-size: 0.62rem !important;
         padding: 1px 3px !important;
     }
@@ -1252,51 +1304,53 @@
             <input type="hidden" name="date" id="board-date-input" value="{{ selected_date }}">
         {% endif %}
 
-        <!-- TOP CONTROL BAR UNDER MENU: Search (Top-Left, with Autocomplete) + Quick Sort Keys (Side, ML, Total, Team Total, Most Stars Aligned, Starting Soon) + Date Picker to the Right of Starting Soon -->
+        <!-- TOP CONTROL BAR UNDER MENU: Search (Top-Left, with Autocomplete) + Quick Sorts + Date Picker + Sport Buttons & [B] Legend -->
         <div class="board-control-deck" style="margin-top: 2px;">
-            <div class="deck-row deck-controls-row" style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+            <div class="hero-top-bar" style="display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;">
                 <!-- 1. Search Box at Very Top Left with Fast Home/Road Team Autocomplete -->
-                <div class="board-search-wrap" id="board-team-search" style="min-width: 265px; max-width: 340px; flex: 0 1 305px;">
-                    <span class="board-search-icon" aria-hidden="true">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                            <circle cx="11" cy="11" r="8"></circle>
-                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                        </svg>
-                    </span>
-                    <input type="search" id="board-search-input" name="q" class="board-search-input" placeholder="Search Road or Home team (city, mascot)..." value="{{ search_query|default:'' }}" autocomplete="off" spellcheck="false" aria-label="Search Road or Home teams across this week">
-                    <div class="board-search-actions">
-                        <span class="board-search-badge" id="board-search-count" style="display: none;"></span>
-                        <kbd class="board-search-kbd" id="board-search-kbd" title="Press / to search">/</kbd>
-                        <button type="button" id="board-search-clear" class="board-search-clear" onclick="clearBoardSearch()" title="Clear search (Esc)" aria-label="Clear search" style="display: {% if search_query %}flex{% else %}none{% endif %};">&times;</button>
+                <div class="hero-search-prominent" style="flex: 0 1 285px; min-width: 240px; max-width: 330px; margin-left: 0 !important;">
+                    <div class="board-search-wrap" id="board-team-search" style="width: 100%;">
+                        <span class="board-search-icon" aria-hidden="true">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                        </span>
+                        <input type="search" id="board-search-input" name="q" class="board-search-input" placeholder="Search Road or Home team (city, mascot)..." value="{{ search_query|default:'' }}" autocomplete="off" spellcheck="false" aria-label="Search Road or Home teams across this week" data-autocomplete-url="{% url 'board_game_autocomplete' %}">
+                        <div class="board-search-actions">
+                            <span class="board-search-badge" id="board-search-count" style="display: none;"></span>
+                            <kbd class="board-search-kbd" id="board-search-kbd" title="Press / to search">/</kbd>
+                            <button type="button" id="board-search-clear" class="board-search-clear" onclick="clearBoardSearch()" title="Clear search (Esc)" aria-label="Clear search" style="display: {% if search_query %}flex{% else %}none{% endif %};">&times;</button>
+                        </div>
+                        <div id="board-autocomplete-dropdown" class="board-autocomplete-dropdown" role="listbox" aria-label="Matching Road and Home team games"></div>
                     </div>
-                    <div id="board-autocomplete-dropdown" class="board-autocomplete-dropdown" role="listbox" aria-label="Matching Road and Home team games"></div>
                 </div>
 
-                <!-- 2. Quick Sort Keys: Sharpest [Side | ML | Total | Team Total] + Most Stars Aligned + Starting Soon -->
-                <div class="sort-pill-group" role="tablist" aria-label="Quick Sorts" style="display: inline-flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
+                <!-- 2. Quick Sort Keys: Sharpest [Sides | MLs | Totals | Team Total] + Most Stars Aligned + AI Sorts + Starting Soon + Date Picker -->
+                <div class="sort-pill-group" role="tablist" aria-label="Quick Sorts" style="display: inline-flex; align-items: center; gap: 0.42rem; flex-wrap: wrap;">
                     <div class="sharpest-segment-wrap" role="group" aria-label="Sharpest Market Sort">
                         <span class="sharpest-segment-label">Sharpest:</span>
                         <div class="sharpest-seg-btns">
                             <button type="button"
                                     class="sharpest-seg-btn {% if selected_sort == 'spread' or selected_sort == 'sharp_sides' or selected_sort == 'sides' %}is-active{% endif %}"
                                     onclick="selectBoardSort('spread')"
-                                    title="Sort by sharpest Side (Spread) market gap">
-                                Side
+                                    title="Sort by sharpest Sides (Spread) market gap">
+                                Sides
                             </button>
                             <button type="button"
                                     class="sharpest-seg-btn {% if selected_sort == 'moneyline' or selected_sort == 'sharp_ml' %}is-active{% endif %}"
                                     onclick="selectBoardSort('moneyline')"
-                                    title="Sort by sharpest Moneyline (ML) market gap">
-                                ML
+                                    title="Sort by sharpest Moneylines (ML) market gap">
+                                MLs
                             </button>
                             <button type="button"
                                     class="sharpest-seg-btn {% if selected_sort == 'total' or selected_sort == 'sharp_total' %}is-active{% endif %}"
                                     onclick="selectBoardSort('total')"
-                                    title="Sort by sharpest Game Total (Over/Under) market gap">
-                                Total
+                                    title="Sort by sharpest Game Totals (Over/Under) market gap">
+                                Totals
                             </button>
                             <button type="button"
-                                    class="sharpest-seg-btn {% if selected_sort == 'team_total' or selected_sort == 'total_combined' %}is-active{% endif %}"
+                                    class="sharpest-seg-btn {% if selected_sort == 'team_total' or selected_sort == 'total_combined' or selected_sort == 'sharp_team_total' %}is-active{% endif %}"
                                     onclick="selectBoardSort('team_total')"
                                     title="Sort by sharpest Team Total (Combined Side + Total) gap">
                                 Team Total
@@ -1311,6 +1365,30 @@
                         <span class="sort-icon">⭐</span>
                         <span class="sort-label">Most Stars Aligned</span>
                     </button>
+
+                    <div class="sharpest-segment-wrap desktop-only-control" role="group" aria-label="AI Score Sorts">
+                        <span class="sharpest-segment-label">🤖 AI:</span>
+                        <div class="sharpest-seg-btns">
+                            <button type="button"
+                                    class="sharpest-seg-btn {% if selected_sort == 'ai_single' %}is-active{% endif %}"
+                                    onclick="selectBoardSort('ai_single')"
+                                    title="Highest single AI model score across all providers">
+                                Single Model
+                            </button>
+                            <button type="button"
+                                    class="sharpest-seg-btn {% if selected_sort == 'ai_top3' or selected_sort == 'ai_score' %}is-active{% endif %}"
+                                    onclick="selectBoardSort('ai_top3')"
+                                    title="Highest average score across the sport's Top-3 Pearson-R AI models">
+                                Avg Top-3 R
+                            </button>
+                            <button type="button"
+                                    class="sharpest-seg-btn {% if selected_sort == 'ai_fades' %}is-active{% endif %}"
+                                    onclick="selectBoardSort('ai_fades')"
+                                    title="Best AI Fades — games graded < 3.5 where fading the low-rated side performs strongly">
+                                Best Fades (&lt;3.5)
+                            </button>
+                        </div>
+                    </div>
 
                     <button type="button"
                             class="sort-pill-btn {% if selected_sort == 'starting_soon' or selected_sort == 'time' %}is-active{% endif %}"
@@ -1337,19 +1415,38 @@
                 </div>
             </div>
 
-            <!-- ROW 2: Sport Selector Buttons -->
+            <!-- ROW 2: Sport Selector Buttons (Left) + Historical [B] Thresholds Legend Table (Right) -->
             <div class="deck-row deck-sport-row" style="margin-top: 8px;">
-                <div class="sport-deck-container">
-                    <div class="sport-deck" role="tablist" aria-label="Select Sport">
-                        {% for card in sport_cards %}
-                            <button type="button" class="sport-card-btn {% if card.is_active %}is-active{% endif %}" onclick="selectBoardSport('{{ card.code }}')" data-sport="{{ card.code }}" title="Filter {{ card.label }} games">
-                                <span class="sport-card-icon-wrap" style="color: {{ card.icon_color }};">
-                                    {% include "sports/icons/sport_icon.html" with icon=card.icon %}
-                                </span>
-                                <span class="sport-card-label">{{ card.label }}</span>
-                            </button>
-                        {% endfor %}
+                <div class="deck-sport-with-legend">
+                    <div class="sport-deck-container">
+                        <div class="sport-deck" role="tablist" aria-label="Select Sport">
+                            {% for card in sport_cards %}
+                                <button type="button" class="sport-card-btn {% if card.is_active %}is-active{% endif %}" onclick="selectBoardSport('{{ card.code }}')" data-sport="{{ card.code }}" title="Filter {{ card.label }} games">
+                                    <span class="sport-card-icon-wrap" style="color: {{ card.icon_color }};">
+                                        {% include "sports/icons/sport_icon.html" with icon=card.icon %}
+                                    </span>
+                                    <span class="sport-card-label">{{ card.label }}</span>
+                                </button>
+                            {% endfor %}
+                        </div>
                     </div>
+
+                    <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"
+                       class="sport-b-legend-card"
+                       title="Backtested >60% Pre-AI [B] Composite Score Floors (34,247 graded markets) — Click to open full Glossary breakdown">
+                        <div class="sport-b-legend-title">
+                            <span><span class="betsy-icon" style="width: 0.85rem; height: 0.85rem; font-size: 0.55rem; margin-right: 3px;">B</span> Pre-AI &gt;60% Floors</span>
+                            <span style="color: #6ee7b7;">Glossary →</span>
+                        </div>
+                        <div class="sport-b-legend-grid">
+                            <span>NFL/NBA: <strong>≥44</strong> <em>(62.6%)</em></span>
+                            <span>NHL ML: <strong>≥36</strong> <em>(62.4%)</em></span>
+                            <span>Totals: <strong>≥50</strong> <em>(60.1%)</em></span>
+                            <span>MLB/CBB: <strong>≥50</strong> <em>(60.6%)</em></span>
+                            <span>CFB: <strong>≥53</strong> <em>(66.7%)</em></span>
+                            <span>5+ Books: <strong>≥54</strong> <em>(64.6%)</em></span>
+                        </div>
+                    </a>
                 </div>
             </div>
 
@@ -2038,14 +2135,18 @@ function triggerRefreshScores(btn) {
                                     </div>
                                     <div class="prediction-actions prediction-actions-3col" data-consensus-group data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
                                         {% for option in market.pick_options %}
-                                            <button class="prediction-button {% if option.is_sharp %}is-sharp{% endif %} {% if is_live_board and option.is_live_covering %}is-live-covering{% endif %} {% if option.is_dt_pick %}is-dt-pick{% elif option.is_combined_pick %}is-combined-pick{% elif option.is_betsy_pick %}is-betsy-pick{% elif option.is_vsin_consensus %}is-vsin-consensus{% endif %} {% if option.is_winning_option %}is-winning-option{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}" type="button" data-pick="{{ option.value }}" title="{{ option.composite_tooltip }}">
-                                                <span class="btn-side-label">{% if option.icon_type == 'decision_tree' %}<span class="dt-icon-tag">🌳</span>{% elif option.icon_type == 'combined' %}<span class="vsin-flash">💣</span>{% elif option.icon_type == 'vsin' %}<span class="vsin-flash">⚡</span>{% endif %}{{ option.label }}</span>
-                                                <span class="btn-b-score {{ option.composite_tier_class }}" title="{{ option.composite_tooltip }}"><span class="b-mark">B</span>{{ option.composite_score }}</span>
+                                            <button class="prediction-button {% if option.has_b_green_outline %}has-b-green-outline{% endif %} {% if option.is_sharp %}is-sharp{% endif %} {% if is_live_board and option.is_live_covering %}is-live-covering{% endif %} {% if option.is_dt_pick %}is-dt-pick{% elif option.is_combined_pick %}is-combined-pick{% elif option.is_betsy_pick %}is-betsy-pick{% elif option.is_vsin_consensus %}is-vsin-consensus{% endif %} {% if option.is_winning_option %}is-winning-option{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}" type="button" data-pick="{{ option.value }}" title="{{ option.b_tooltip|default:option.composite_tooltip }}">
+                                                <span class="btn-side-label">{% if option.icon_type == 'decision_tree' %}<span class="dt-icon-tag">🌳</span> {% elif option.icon_type == 'combined' %}<span class="vsin-flash">💣</span> {% elif option.icon_type == 'vsin' %}<span class="vsin-flash">⚡</span> {% endif %}{{ option.label }}</span>
+                                                <span class="btn-b-score-pill {{ option.b_tier_class|default:option.composite_tier_class }}"
+                                                      data-glossary-url="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"
+                                                      title="{{ option.b_tooltip|default:option.composite_tooltip }}">
+                                                    <span class="betsy-icon betsy-comp-icon" aria-hidden="true">B</span><span>{{ option.b_score|default:option.composite_score|default:0 }}</span>{% if option.b_is_home_only %}<span title="Home-Scenario Only (drops below floor if flipped to road)" style="font-size: 0.62rem; margin-left: 1px;">🏠</span>{% endif %}
+                                                </span>
                                             </button>
                                         {% endfor %}
-                                        <a class="ai-score-corner-box {{ market.ai_box_tier_class }}" href="{% url 'game_analysis_detail' row.id market.key market.ai_target_pick %}{% if not market.ai_box_has_score %}?mode=open{% endif %}" title="{% if market.ai_box_has_score %}AI Consensus Score: {{ market.ai_score }}/10 — Click to open Game Analysis{% else %}No AI score yet — Click to open Open-Ended Analysis, 0-50-100% Snapshot &amp; Top-10 Historical Similar Games{% endif %}">
+                                        <a class="ai-score-corner-box {{ market.ai_box_tier_class|default:'ai-box-empty' }}" href="{% url 'game_analysis_detail' row.id market.key market.ai_target_pick|default:'home' %}{% if not market.ai_box_has_score %}?mode=open{% endif %}" title="{% if market.ai_box_has_score %}AI Consensus Score: {{ market.ai_score }}/10 — Click to open Game Analysis{% else %}No AI score yet — Click to open Open-Ended Analysis, 0-50-100% Snapshot &amp; Top-10 Historical Similar Games{% endif %}">
                                             <span>🤖</span>
-                                            <span>{{ market.ai_box_label }}</span>
+                                            <span>{{ market.ai_box_label|default:'AI +' }}</span>
                                         </a>
                                     </div>
                                 </div>
@@ -2399,14 +2500,18 @@ function triggerRefreshScores(btn) {
                                 </div>
                                 <div class="prediction-actions prediction-actions-3col" data-consensus-group data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
                                     {% for option in market.pick_options %}
-                                        <button class="prediction-button touch-target {% if option.is_sharp %}is-sharp{% endif %} {% if is_live_board and option.is_live_covering %}is-live-covering{% endif %} {% if option.is_dt_pick %}is-dt-pick{% elif option.is_combined_pick %}is-combined-pick{% elif option.is_betsy_pick %}is-betsy-pick{% elif option.is_vsin_consensus %}is-vsin-consensus{% endif %} {% if option.is_winning_option %}is-winning-option{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}" type="button" data-pick="{{ option.value }}" title="{{ option.composite_tooltip }}">
-                                            <span class="btn-side-label">{% if option.icon_type == 'decision_tree' %}<span class="dt-icon-tag">🌳</span>{% elif option.icon_type == 'combined' %}<span class="vsin-flash">💣</span>{% elif option.icon_type == 'vsin' %}<span class="vsin-flash">⚡</span>{% endif %}{{ option.label }}</span>
-                                            <span class="btn-b-score {{ option.composite_tier_class }}" title="{{ option.composite_tooltip }}"><span class="b-mark">B</span>{{ option.composite_score }}</span>
+                                        <button class="prediction-button touch-target {% if option.has_b_green_outline %}has-b-green-outline{% endif %} {% if option.is_sharp %}is-sharp{% endif %} {% if is_live_board and option.is_live_covering %}is-live-covering{% endif %} {% if option.is_dt_pick %}is-dt-pick{% elif option.is_combined_pick %}is-combined-pick{% elif option.is_betsy_pick %}is-betsy-pick{% elif option.is_vsin_consensus %}is-vsin-consensus{% endif %} {% if option.is_winning_option %}is-winning-option{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}" type="button" data-pick="{{ option.value }}" title="{{ option.b_tooltip|default:option.composite_tooltip }}">
+                                            <span class="btn-side-label">{% if option.icon_type == 'decision_tree' %}<span class="dt-icon-tag">🌳</span> {% elif option.icon_type == 'combined' %}<span class="vsin-flash">💣</span> {% elif option.icon_type == 'vsin' %}<span class="vsin-flash">⚡</span> {% endif %}{{ option.label }}</span>
+                                            <span class="btn-b-score-pill {{ option.b_tier_class|default:option.composite_tier_class }}"
+                                                  data-glossary-url="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"
+                                                  title="{{ option.b_tooltip|default:option.composite_tooltip }}">
+                                                <span class="betsy-icon betsy-comp-icon" aria-hidden="true">B</span><span>{{ option.b_score|default:option.composite_score|default:0 }}</span>{% if option.b_is_home_only %}<span title="Home-Scenario Only" style="font-size: 0.62rem; margin-left: 1px;">🏠</span>{% endif %}
+                                            </span>
                                         </button>
                                     {% endfor %}
-                                    <a class="ai-score-corner-box {{ market.ai_box_tier_class }}" href="{% url 'game_analysis_detail' row.id market.key market.ai_target_pick %}{% if not market.ai_box_has_score %}?mode=open{% endif %}" title="{% if market.ai_box_has_score %}AI Consensus Score: {{ market.ai_score }}/10 — Click to open Game Analysis{% else %}No AI score yet — Click to open Open-Ended Analysis, 0-50-100% Snapshot &amp; Top-10 Historical Similar Games{% endif %}">
+                                    <a class="ai-score-corner-box {{ market.ai_box_tier_class|default:'ai-box-empty' }}" href="{% url 'game_analysis_detail' row.id market.key market.ai_target_pick|default:'home' %}{% if not market.ai_box_has_score %}?mode=open{% endif %}" title="{% if market.ai_box_has_score %}AI Consensus Score: {{ market.ai_score }}/10 — Click to open Game Analysis{% else %}No AI score yet — Click to open Open-Ended Analysis, 0-50-100% Snapshot &amp; Top-10 Historical Similar Games{% endif %}">
                                         <span>🤖</span>
-                                        <span>{{ market.ai_box_label }}</span>
+                                        <span>{{ market.ai_box_label|default:'AI +' }}</span>
                                     </a>
                                 </div>
                             </div>
@@ -2505,14 +2610,17 @@ function triggerRefreshScores(btn) {
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'sports/board.js' %}?v=20261120-teamsearch-2"></script>
+<script src="{% static 'sports/board.js' %}?v=20261120-merged-3"></script>
 {% if is_live_board %}
 <script>
 function getLiveCsrf() {
     const m = document.cookie.match(/csrftoken=([^;]+)/);
     return m ? decodeURIComponent(m[1]) : '';
 }
+let liveSyncInFlight = false;
 async function syncLiveBoardNow() {
+    if (liveSyncInFlight) return;
+    liveSyncInFlight = true;
     const btn = document.getElementById('btn-live-sync-now');
     if (btn) {
         btn.disabled = true;
@@ -2521,6 +2629,7 @@ async function syncLiveBoardNow() {
     try {
         const fd = new URLSearchParams();
         fd.set('sport', '{{ selected_sport|default:"ALL"|escapejs }}');
+        fd.set('only_started', '1');
         await fetch("{% url 'refresh_live_scores' %}", {
             method: 'POST',
             headers: {
@@ -2545,7 +2654,7 @@ async function syncLiveBoardNow() {
         });
     }
     setInterval(() => {
-        if (!toggle || !toggle.checked) return;
+        if (!toggle || !toggle.checked || liveSyncInFlight || document.hidden) return;
         rem -= 1;
         if (secEl) secEl.textContent = String(Math.max(0, rem));
         if (rem <= 0) {

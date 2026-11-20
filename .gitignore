@@ -61,3 +61,8 @@ models/*.pkl
 django/staticfiles/
 slack_cache_*.json.gz
 claude/last_model_used.txt
+openai/last_model_used.txt
+**/last_model_used.txt
+last_model_used.txt
+*.crx
+.playwright-mcp/

@@ -489,6 +489,8 @@ def _parse_matchups_board_html(html: Optional[str], sport: str, target_date: dt.
             "card_away_consensus_pct": pregame_odds.get("away_consensus_pct"),
             "away_score": live_info.get("away_score"),
             "home_score": live_info.get("home_score"),
+            "away_reg_score": live_info.get("away_reg_score"),
+            "home_reg_score": live_info.get("home_reg_score"),
             "is_overtime": live_info.get("is_overtime"),
             "status": live_info.get("status"),
         })
@@ -625,6 +627,8 @@ def _merge_and_write_lake_jsonl(
             "total_line": c["total_line"],
             "away_score": c["away_score"],
             "home_score": c["home_score"],
+            "away_reg_score": c.get("away_reg_score"),
+            "home_reg_score": c.get("home_reg_score"),
             "is_overtime": c["is_overtime"],
             "status": c["status"],
             "tickets_covers": None,
@@ -698,6 +702,8 @@ def _merge_and_write_lake_jsonl(
                     "total_line": None,
                     "away_score": None,
                     "home_score": None,
+                    "away_reg_score": None,
+                    "home_reg_score": None,
                     "is_overtime": None,
                     "status": None,
                     "tickets_covers": None,
@@ -826,6 +832,19 @@ def _apply_merged_records_to_db(
             if ml_line is not None and is_inv:
                 ml_line = -float(ml_line) if abs(float(ml_line)) <= 105 else None
 
+            a_sc = rec.get("away_score")
+            h_sc = rec.get("home_score")
+            if is_inv and a_sc is not None and h_sc is not None:
+                a_sc, h_sc = h_sc, a_sc
+
+            a_reg = rec.get("away_reg_score")
+            h_reg = rec.get("home_reg_score")
+            if is_inv and a_reg is not None and h_reg is not None:
+                a_reg, h_reg = h_reg, a_reg
+
+            ot_flag = rec.get("is_overtime")
+            is_fin_card = rec.get("status") == "finished" and a_sc is not None and h_sc is not None
+
             cur.execute(
                 """
                 UPDATE sports.data
@@ -847,6 +866,17 @@ def _apply_merged_records_to_db(
                     close_spread_pk = COALESCE(close_spread_pk, %s),
                     close_total_pk = COALESCE(close_total_pk, %s),
                     close_ml_pk = COALESCE(close_ml_pk, %s),
+                    is_overtime = CASE
+                        WHEN %s IS TRUE THEN TRUE
+                        WHEN %s IS FALSE THEN COALESCE(NULLIF(is_overtime, FALSE), FALSE)
+                        ELSE is_overtime
+                    END,
+                    away_reg_score = COALESCE(%s, away_reg_score),
+                    home_reg_score = COALESCE(%s, home_reg_score),
+                    away_score = COALESCE(away_score, %s),
+                    home_score = COALESCE(home_score, %s),
+                    is_final = CASE WHEN %s THEN TRUE ELSE is_final END,
+                    status = CASE WHEN %s AND (status IS NULL OR status IN ('upcoming', 'notstarted')) THEN 'finished' ELSE status END,
                     modified_at = CURRENT_TIMESTAMP
                 WHERE id = %s
                 """,
@@ -869,6 +899,14 @@ def _apply_merged_records_to_db(
                     sp_line,
                     rec.get("total_line"),
                     ml_line,
+                    ot_flag,
+                    ot_flag,
+                    a_reg,
+                    h_reg,
+                    a_sc if is_fin_card else None,
+                    h_sc if is_fin_card else None,
+                    bool(is_fin_card),
+                    bool(is_fin_card),
                     gid,
                 ),
             )
@@ -912,14 +950,15 @@ def main() -> int:
     except Exception as exc:
         print(f"[backfill_covers] Connected to Lightsail DB (5432) only (tunnel 15432 unavailable: {exc}).", flush=True)
 
-    with local_conn.cursor() as cur:
-        local_resolver = uc.CoversTeamResolver(cur)
+    local_res_cur = local_conn.cursor()
+    local_resolver = uc.CoversTeamResolver(local_res_cur)
     abbr_map = _load_abbr_map(local_conn)
 
     tunnel_resolver = None
+    tunnel_res_cur = None
     if tunnel_conn is not None:
-        with tunnel_conn.cursor() as tcur:
-            tunnel_resolver = uc.CoversTeamResolver(tcur)
+        tunnel_res_cur = tunnel_conn.cursor()
+        tunnel_resolver = uc.CoversTeamResolver(tunnel_res_cur)
 
     # Discover all active (date, canonical_sport) slates in [min_dt .. max_dt] across all 8 Covers sports
     source_conn = tunnel_conn if tunnel_conn is not None else local_conn

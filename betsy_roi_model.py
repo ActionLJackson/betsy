@@ -660,11 +660,18 @@ def extract_play_features(raw, market, pick, vsin_picks=None, expert_priors=None
     return vec, meta
 
 
-def grade_historical_market(raw, market):
+def grade_historical_market(raw, market, normalize_ot_to_regulation=False):
     """
     Grades `market` ('spread', 'moneyline', 'total') for a historical `sports.data` row.
     Returns 'home' / 'away' / 'over' / 'under' / 'push' / None.
-    Works across both modern score-graded rows and 2023-2025 `cover`/`cover_ml`/`cover_t` rows.
+
+    When `normalize_ot_to_regulation=True` (used for model training):
+    - Overtime games (`is_overtime IS TRUE` or regulation score != final score) are NEVER
+      trained on raw OT scores or OT-graded `cover`/`cover_ml`/`cover_t`.
+    - Instead, if `home_reg_score` and `away_reg_score` are populated, the market is graded
+      strictly against the regulation score (`home_reg_score`, `away_reg_score`).
+    - If an OT game lacks `home_reg_score` / `away_reg_score`, returns `None` so the sample
+      is excluded from training completely.
     """
     market = (market or "").lower().strip()
     sport_norm = normalize_sport_code(raw.get("sport"))
@@ -674,6 +681,58 @@ def grade_historical_market(raw, market):
     home_score = _to_float(raw.get("home_score"))
     away_reg = _to_float(raw.get("away_reg_score"))
     home_reg = _to_float(raw.get("home_reg_score"))
+
+    went_to_ot = bool(raw.get("is_overtime"))
+    if (
+        not went_to_ot
+        and not is_tennis
+        and home_reg is not None
+        and away_reg is not None
+        and home_score is not None
+        and away_score is not None
+        and (home_reg != home_score or away_reg != away_score)
+    ):
+        went_to_ot = True
+
+    if normalize_ot_to_regulation and went_to_ot:
+        if is_tennis or home_reg is None or away_reg is None:
+            return None
+        if market == "moneyline":
+            if home_reg > away_reg:
+                return "home"
+            if away_reg > home_reg:
+                return "away"
+            return "push"
+        if market == "total":
+            line_t = (
+                _to_float(raw.get("close_total_pk"))
+                or _to_float(raw.get("line_total_dk"))
+                or _to_float(raw.get("close_t"))
+                or _to_float(raw.get("total"))
+            )
+            if line_t is None or line_t <= 0:
+                return None
+            tot = home_reg + away_reg
+            if abs(tot - line_t) < 1e-3:
+                return "push"
+            return "over" if tot > line_t else "under"
+        if market == "spread":
+            line_sp = (
+                _to_float(raw.get("close_spread_pk"))
+                if _to_float(raw.get("close_spread_pk")) is not None
+                else (
+                    _to_float(raw.get("line_spread_dk"))
+                    if _to_float(raw.get("line_spread_dk")) is not None
+                    else _to_float(raw.get("close"))
+                )
+            )
+            if line_sp is None:
+                return None
+            diff = (home_reg + line_sp) - away_reg
+            if abs(diff) < 1e-3:
+                return "push"
+            return "home" if diff > 0 else "away"
+        return None
 
     if market == "moneyline":
         cov_ml = raw.get("cover_ml")
@@ -935,7 +994,7 @@ def train_betsy_roi_model(dsn=None, save_path=DEFAULT_MODEL_PATH, verbose=True):
                 )
                 if not has_real_ml:
                     continue
-            winner = grade_historical_market(g, mkt)
+            winner = grade_historical_market(g, mkt, normalize_ot_to_regulation=True)
             if winner not in sides:
                 continue
 
@@ -959,9 +1018,6 @@ def train_betsy_roi_model(dsn=None, save_path=DEFAULT_MODEL_PATH, verbose=True):
                     w *= 1.35
                 elif sport_norm == "TEN":
                     w *= 0.65
-                # De-weight overtime games so OT fluke outcomes do not distort regulation process weights
-                if bool(g.get("is_overtime")):
-                    w *= 0.35
 
                 X_list.append(vec)
                 y_win_list.append(is_win)

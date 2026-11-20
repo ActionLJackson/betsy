@@ -465,8 +465,11 @@ def _collect_security_and_audit(request) -> dict:
         pass
 
     active_sessions = []
+    total_active_sessions = 0
     try:
-        for s in Session.objects.filter(expire_date__gt=now).order_by("-expire_date")[:30]:
+        qs_active = Session.objects.filter(expire_date__gt=now).order_by("-expire_date")
+        total_active_sessions = qs_active.count()
+        for s in qs_active[:50]:
             decoded = s.get_decoded()
             uid = decoded.get("_auth_user_id")
             if not uid:
@@ -516,6 +519,7 @@ def _collect_security_and_audit(request) -> dict:
     return {
         "client_ip": client_ip,
         "django_version": django.get_version(),
+        "total_active_sessions": total_active_sessions,
         "active_sessions": active_sessions,
         "axes_logs": axes_logs[:12],
         "recent_analyses": recent_analyses,
@@ -529,6 +533,12 @@ def ops_studio_node_api(request):
         return HttpResponseForbidden("Invalid studio node signature.")
 
     mode = (request.GET.get("mode") or "status").strip()
+    if mode == "revoke_all_except" and request.method == "POST":
+        keep_key = (request.GET.get("keep") or "").strip()
+        qs = Session.objects.exclude(session_key=keep_key) if keep_key else Session.objects.all()
+        deleted_cnt, _ = qs.delete()
+        return JsonResponse({"ok": True, "revoked": deleted_cnt})
+
     if mode == "log":
         log_key = (request.GET.get("log") or "web_stdout").strip()
         lines = int(request.GET.get("lines") or 250)
@@ -653,7 +663,47 @@ def ops_dashboard(request):
 
     if request.method == "POST":
         action = (request.POST.get("action") or "").strip()
-        if action == "revoke_other_sessions" and request.user.is_superuser:
+        if action == "revoke_all_sessions" and is_admin_user(request.user):
+            if not request.session.session_key:
+                request.session.save()
+            current_key = request.session.session_key
+            now_ts = timezone.now()
+            other_active_cnt = Session.objects.filter(expire_date__gt=now_ts).exclude(session_key=current_key).count()
+            Session.objects.exclude(session_key=current_key).delete()
+
+            # If running on Lightsail, also purge non-current sessions on Mac Studio via loopback tunnel
+            studio_revoked_note = ""
+            if not _is_mac_studio():
+                try:
+                    ts_str = str(int(time.time()))
+                    sig = _make_node_sig(ts_str)
+                    qs = urllib.parse.urlencode({"mode": "revoke_all_except", "keep": current_key})
+                    req_s = urllib.request.Request(
+                        f"http://127.0.0.1:{STUDIO_TUNNEL_PORT}/betsy/api/ops/studio-node/?{qs}",
+                        data=b"{}",
+                        method="POST",
+                        headers={
+                            "X-Betsy-Ops-Ts": ts_str,
+                            "X-Betsy-Ops-Sig": sig,
+                            "Host": "127.0.0.1",
+                            "Content-Type": "application/json",
+                        },
+                    )
+                    with urllib.request.urlopen(req_s, timeout=4.0) as r_s:
+                        d_s = json.loads(r_s.read().decode("utf-8"))
+                        if d_s.get("ok"):
+                            studio_revoked_note = f" (+ {d_s.get('revoked', 0)} on Mac Studio)"
+                except Exception:
+                    pass
+
+            messages.success(
+                request,
+                f"Revoked ALL {other_active_cnt} other active session(s) across all users{studio_revoked_note}. Only your current session ({get_axes_client_ip(request)}) remains signed in.",
+            )
+            return redirect("ops_dashboard")
+        elif action == "revoke_other_sessions" and is_admin_user(request.user):
+            if not request.session.session_key:
+                request.session.save()
             current_key = request.session.session_key
             revoked = 0
             for s in Session.objects.filter(expire_date__gt=timezone.now()):
@@ -665,10 +715,10 @@ def ops_dashboard(request):
                     revoked += 1
             messages.success(
                 request,
-                f"Account locked down: revoked {revoked} other session(s). Only your current session ({get_axes_client_ip(request)}) remains active.",
+                f"Account locked down: revoked {revoked} other session(s) for {request.user.username}. Only your current session ({get_axes_client_ip(request)}) remains active.",
             )
             return redirect("ops_dashboard")
-        elif action == "revoke_single_session" and request.user.is_superuser:
+        elif action == "revoke_single_session" and is_admin_user(request.user):
             target_prefix = (request.POST.get("key_prefix") or "").strip()
             current_key = request.session.session_key
             if target_prefix:

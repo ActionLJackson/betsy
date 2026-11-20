@@ -34,6 +34,10 @@ SORT_CHOICES = [
     ("moneyline", "Sharpest: ML (Moneyline)"),
     ("total", "Sharpest: Total"),
     ("team_total", "Sharpest: Team Total"),
+    ("total_combined", "Sharpest: Team Total (Combined)"),
+    ("ai_single", "Highest Single AI Model Score"),
+    ("ai_top3", "Highest Average Top-3 R AI Score"),
+    ("ai_fades", "Best AI Fades (< 3.5)"),
     ("starting_soon", "Starting Soon"),
     ("individual_gap", "Top signals (Largest gap)"),
     ("per_source", "Best values (Unanimous + 7+ AI + Health + RLM)"),
@@ -44,7 +48,6 @@ SORT_CHOICES = [
     ("ai_score", "Highest AI score"),
     ("sides", "Largest combined side gap"),
     ("cash_majority", "Combined cash majority vs 50%"),
-    ("total_combined", "Team total combined gap"),
 ]
 
 MIN_SOURCE_CHOICES = [1, 2, 3, 4]
@@ -3388,13 +3391,90 @@ def sort_board_rows(rows, sort_key):
         sort_key = "moneyline"
     elif sort_key == "sharp_total":
         sort_key = "total"
-    elif sort_key == "team_total":
+    elif sort_key in ("team_total", "sharp_team_total"):
         sort_key = "total_combined"
 
     for row in rows:
         if "max_composite_score" not in row:
             attach_composite_scores([row])
         row["mobile_default_market"] = resolve_mobile_default_market(row, sort_key=sort_key)
+
+    if sort_key == "ai_single":
+        def ai_single_sort_value(row):
+            scores = []
+            if row.get("max_single_ai_score") is not None:
+                scores.append(float(row["max_single_ai_score"]))
+            for m in row.get("markets", []):
+                if m.get("max_single_ai_score") is not None:
+                    scores.append(float(m["max_single_ai_score"]))
+                elif m.get("betsy_ai_score") is not None:
+                    scores.append(float(m["betsy_ai_score"]))
+                elif m.get("vsin_ai_score") is not None:
+                    scores.append(float(m["vsin_ai_score"]))
+            for p in row.get("vsin_picks", []):
+                s = p.get("score")
+                if s is not None and s != "-":
+                    try:
+                        scores.append(float(s))
+                    except (ValueError, TypeError):
+                        pass
+            if not scores:
+                return (True, 0.0, 0)
+            return (False, -max(scores), -int(row.get("max_composite_score") or 0))
+
+        return sorted(rows, key=ai_single_sort_value)
+
+    if sort_key == "ai_top3":
+        def ai_top3_sort_value(row):
+            scores = []
+            for m in row.get("markets", []):
+                v = m.get("top3_ai_score") if m.get("top3_ai_score") is not None else m.get("betsy_ai_score")
+                if v is not None:
+                    try:
+                        scores.append(float(v))
+                    except (ValueError, TypeError):
+                        pass
+            if not scores:
+                return (True, 0.0, 0)
+            return (False, -max(scores), -int(row.get("max_composite_score") or 0))
+
+        return sorted(rows, key=ai_top3_sort_value)
+
+    if sort_key == "ai_fades":
+        def ai_fades_sort_value(row):
+            fade_scores = []
+            all_low = []
+            for m in row.get("markets", []):
+                for k in ("min_fade_ai_score", "top3_ai_score", "betsy_ai_score", "vsin_ai_score"):
+                    v = m.get(k)
+                    if v is not None:
+                        try:
+                            fv = float(v)
+                            if fv > 0:
+                                all_low.append(fv)
+                                if fv < 3.5:
+                                    fade_scores.append(fv)
+                        except (ValueError, TypeError):
+                            pass
+            for p in row.get("vsin_picks", []):
+                s = p.get("score")
+                if s is not None and s != "-":
+                    try:
+                        fv = float(s)
+                        if fv > 0:
+                            all_low.append(fv)
+                            if fv < 3.5:
+                                fade_scores.append(fv)
+                    except (ValueError, TypeError):
+                        pass
+            if fade_scores:
+                # Bucket 0: verified < 3.5 AI fade candidates, lowest score first (strongest fade!)
+                return (0, min(fade_scores), -int(row.get("max_composite_score") or 0))
+            if all_low:
+                return (1, min(all_low), -int(row.get("max_composite_score") or 0))
+            return (2, 99.0, 0)
+
+        return sorted(rows, key=ai_fades_sort_value)
 
     if sort_key in ("stars_aligned", "composite", "composite_score"):
         def stars_aligned_sort_value(row):
@@ -6482,15 +6562,23 @@ def pick_options_for_market(market, row, sharp_pick="", market_obj=None):
     side_comps = (market_obj.get("side_composites") if isinstance(market_obj, dict) else None) or {}
     opts = []
     for pick in MARKET_PICK_OPTIONS[market]:
+        if pick == "pass":
+            continue
         sc_info = side_comps.get(pick) or {}
+        score_val = sc_info.get("score", 0)
+        tier_cls = sc_info.get("tier_class", "comp-neutral")
+        tip_txt = sc_info.get("tooltip", "")
         opts.append(
             {
                 "value": pick,
                 "label": labels.get(pick, pick.title()),
                 "is_sharp": pick == sharp_pick,
-                "composite_score": sc_info.get("score"),
-                "composite_tier_class": sc_info.get("tier_class", "comp-neutral"),
-                "composite_tooltip": sc_info.get("tooltip", ""),
+                "composite_score": score_val,
+                "composite_tier_class": tier_cls,
+                "composite_tooltip": tip_txt,
+                "b_score": score_val,
+                "b_tier_class": tier_cls,
+                "b_tooltip": tip_txt,
             }
         )
     return opts
@@ -7100,6 +7188,218 @@ def compute_market_composite_score(row, market):
     return comp_int
 
 
+def get_sport_composite_threshold(sport: str, m_key: str) -> tuple:
+    sp = (sport or "").upper()
+    if m_key == "total":
+        return 50, "60.1%"
+    if sp == "NHL" and m_key == "moneyline":
+        return 36, "62.4%"
+    if sp in ("NFL", "NBA"):
+        return 44, "62.6%"
+    if sp in ("MLB", "CBB"):
+        return 50, "60.6%"
+    if sp == "CFB":
+        return 53, "66.7%"
+    return 50, "60.5%"
+
+
+def compute_side_composite_score(row, market, side_pick: str) -> dict:
+    """
+    Evaluates the 0–99 Betsy Composite Score [B] specifically for `side_pick`
+    ('away' or 'home' for spread/ML; 'under' or 'over' for total), plus the
+    counterfactual Road <-> Home venue-flipped [B] score.
+    """
+    import math
+
+    sources = market.get("sources") or []
+    raw_gaps = [float(s["gap"]) for s in sources if s.get("gap") is not None]
+    m_key = market.get("key") or "spread"
+    sport = (row.get("sport") or row.get("sport_prefix") or "").upper()
+    sport_thresh, thresh_win_pct = get_sport_composite_threshold(sport, m_key)
+
+    side_dir = 1.0 if side_pick in ("home", "over") else -1.0
+    k = len(raw_gaps)
+
+    aligned_gaps = [side_dir * g for g in raw_gaps]
+    pos_weights = [max(0.0, a) for a in aligned_gaps]
+    agree_count = sum(1 for a in aligned_gaps if a >= 5.0)
+    oppose_count = sum(1 for a in aligned_gaps if a <= -5.0)
+
+    sum_w = sum(pos_weights)
+    sum_w2 = sum(w * w for w in pos_weights)
+    n_eff = (sum_w * sum_w) / sum_w2 if sum_w2 > 0 else 0.0
+
+    mean_a = (sum(aligned_gaps) / k) if k > 0 else 0.0
+    variance_a = (sum((a - mean_a) ** 2 for a in aligned_gaps) / k) if k > 1 else 0.0
+    sd_a = math.sqrt(variance_a)
+    cv_a = sd_a / max(10.0, abs(mean_a)) if k > 1 else 0.0
+
+    capped_sum = sum(min(w, 32.0) for w in pos_weights)
+    balance_ratio = math.sqrt(n_eff / max(1.0, float(k))) if k > 0 else 0.0
+    low_var_factor = 1.0 / (1.0 + 0.35 * cv_a)
+    breadth_bonus = 4.8 * agree_count - 3.5 * oppose_count
+    effective_gap = capped_sum * balance_ratio * low_var_factor + breadth_bonus
+    split_pts = max(0.0, min(58.0, 58.0 * (1.0 - math.exp(-max(0.0, effective_gap) / 55.0)))) if sum_w > 0 else 0.0
+
+    # AI modifier oriented to `side_pick`
+    top3_models = get_top3_r_models_for_sport(sport)
+    ai_val = market.get("top3_ai_score") or market.get("betsy_ai_score") or market.get("vsin_ai_score")
+    ai_pts = 0.0
+    ai_note = "Pending (Pre-AI Base)"
+    if ai_val is not None:
+        try:
+            f_ai = float(ai_val)
+            eval_pick = market.get("betsy_eval_pick") or market.get("betsy_side") or market.get("vsin_consensus_side") or market.get("sharp_pick")
+            same_pick = (eval_pick == side_pick) if eval_pick else (sum(aligned_gaps) >= 0)
+            if same_pick:
+                if f_ai >= 5.5:
+                    ai_pts = min(20.0, (f_ai - 5.0) * 4.4)
+                elif f_ai <= 4.5:
+                    ai_pts = max(-12.0, (f_ai - 5.0) * 3.0)
+            else:
+                if f_ai >= 5.5:
+                    ai_pts = -min(12.0, (f_ai - 5.0) * 3.0)
+                elif f_ai <= 3.5:
+                    ai_pts = min(12.0, (5.0 - f_ai) * 3.0)
+            m_names = "+".join(m[0].upper() for m in top3_models[:3])
+            ai_note = f"{f_ai:.1f}/10 ({m_names})"
+        except (ValueError, TypeError):
+            pass
+
+    # RLM / Line Movement oriented to `side_pick`
+    lm_pts = 0.0
+    lm_pct = market.get("lm_pct")
+    if lm_pct is not None:
+        try:
+            f_lm = float(lm_pct)
+            if (f_lm * side_dir) > 0 and abs(f_lm) >= 1.5:
+                lm_pts = min(7.0, abs(f_lm) * 0.45)
+                if market.get("is_lm_highlight"):
+                    lm_pts += 2.0
+                if market.get("is_lm_big"):
+                    lm_pts += 1.5
+                lm_pts = min(10.0, lm_pts)
+            elif (f_lm * side_dir) < 0 and abs(f_lm) >= 3.0:
+                lm_pts = -2.5
+        except (ValueError, TypeError):
+            pass
+
+    # SIC Health Grade oriented to `side_pick`
+    health_pts = 0.0
+    h_diff = row.get("health_diff")
+    if h_diff is not None and m_key in ("spread", "moneyline"):
+        try:
+            side_health_edge = (-float(h_diff)) if side_dir > 0 else float(h_diff)
+            if side_health_edge >= 3.0:
+                health_pts = min(6.0, side_health_edge * 0.45)
+            elif side_health_edge <= -5.0:
+                health_pts = -2.0
+        except (ValueError, TypeError):
+            pass
+
+    # Covers Top 10% oriented to `side_pick`
+    covers_pts = 0.0
+    if m_key == "total":
+        cov_top10 = row.get("top10_covers_t")
+        cov_norm = row.get("tickets_covers_t")
+    elif m_key == "moneyline" and row.get("top10_covers_ml") is not None:
+        cov_top10 = row.get("top10_covers_ml")
+        cov_norm = row.get("tickets_covers_ml")
+    else:
+        cov_top10 = row.get("top10_covers") if row.get("top10_covers") is not None else row.get("top10_covers_ml")
+        cov_norm = row.get("tickets_covers") if row.get("tickets_covers") is not None else row.get("tickets_covers_ml")
+
+    if cov_top10 is not None:
+        try:
+            if m_key == "total":
+                side_top10 = float(cov_top10) if side_dir > 0 else (100.0 - float(cov_top10))
+                side_norm = (float(cov_norm) if side_dir > 0 else (100.0 - float(cov_norm))) if cov_norm is not None else side_top10
+            else:
+                side_top10 = (100.0 - float(cov_top10)) if side_dir > 0 else float(cov_top10)
+                side_norm = ((100.0 - float(cov_norm)) if side_dir > 0 else float(cov_norm)) if cov_norm is not None else side_top10
+            top10_div = side_top10 - side_norm
+            if side_top10 >= 55.0:
+                covers_pts += min(4.0, (side_top10 - 50.0) * 0.16)
+            if top10_div >= 6.0:
+                covers_pts += min(2.5, top10_div * 0.15)
+            covers_pts = min(6.0, covers_pts)
+        except (ValueError, TypeError):
+            pass
+
+    # Venue prior & Road <-> Home flip counterfactual (Sides / ML)
+    venue_adj = 0.0
+    flipped_delta = 0.0
+    if m_key in ("spread", "moneyline") and (split_pts > 0 or lm_pts > 0 or ai_pts != 0):
+        has_circa_or_rlm = bool(market.get("is_lm_highlight")) or any(
+            (s.get("key") == "circa" and s.get("gap") is not None and (float(s["gap"]) * side_dir) >= 8.0)
+            for s in sources
+        )
+        if side_pick == "away":
+            venue_adj = 1.5 if split_pts >= 8.0 else 0.0
+            # If flipped to Home, loses +1.5 road resilience (-1.5 if unbacked by Circa/RLM) + slight +1.5 AI home bump
+            flipped_delta = (-1.5 if has_circa_or_rlm else -3.0) + (1.5 if ai_pts > 0 else 0.0)
+        elif side_pick == "home":
+            venue_adj = 0.0 if has_circa_or_rlm else (-1.5 if split_pts > 0 else 0.0)
+            # If flipped to Road, strip ~2.5 pts LLM home bias & unconfirmed home tax unless backed
+            flipped_delta = (-2.5 if ai_pts > 0 else 0.0) + (1.5 if has_circa_or_rlm else -2.0)
+
+    pre_ai_val = max(0.0, min(80.0, split_pts + lm_pts + health_pts + covers_pts + venue_adj))
+    pre_ai_int = int(round(pre_ai_val))
+    comp_val = max(0.0, min(99.0, pre_ai_val + ai_pts)) if (k > 0 or ai_val is not None) else 0.0
+    comp_int = int(round(comp_val))
+
+    flipped_val = max(0.0, min(99.0, comp_val + flipped_delta)) if comp_int > 0 else 0.0
+    flipped_int = int(round(flipped_val))
+
+    eff_thresh = 54 if agree_count >= 5 and sport_thresh < 54 else sport_thresh
+    clears_thresh = comp_int >= sport_thresh and comp_int > 0
+    is_home_only = bool(
+        m_key in ("spread", "moneyline")
+        and side_pick == "home"
+        and clears_thresh
+        and flipped_int < sport_thresh
+    )
+
+    if comp_int >= 75:
+        tier_class = "comp-elite"
+    elif comp_int >= 58:
+        tier_class = "comp-strong"
+    elif comp_int >= sport_thresh:
+        tier_class = "comp-solid"
+    else:
+        tier_class = "comp-neutral"
+
+    if m_key in ("spread", "moneyline"):
+        if comp_int == 0:
+            flip_line = "No split/AI signal yet"
+        elif is_home_only:
+            flip_line = f"🏠 Home-Scenario Only: Flipped to Road = B {flipped_int} (drops below {sport} B≥{sport_thresh})"
+        elif clears_thresh:
+            flip_line = f"✅ Venue-Proof: Flipped Road↔Home = B {flipped_int} (still ≥ {sport} B≥{sport_thresh})"
+        else:
+            flip_line = f"🔄 Road↔Home Flipped Score: B {flipped_int} ({sport} floor: B≥{sport_thresh})"
+    else:
+        flip_line = f"🎯 {sport} Totals Pre-AI Floor: B≥{sport_thresh} ({thresh_win_pct} hist. win%)"
+
+    tooltip = (
+        f"[B {comp_int}] {side_pick.upper()} Composite (Pre-AI: {pre_ai_int}/80 · {sport} Floor B≥{sport_thresh} = {thresh_win_pct}) — Click for Glossary\n"
+        f"• Splits: +{split_pts:.1f} pts ({agree_count}/{k} books agree) | RLM/LM: {lm_pts:+.1f} | Health: {health_pts:+.1f} | Top10%: +{covers_pts:.1f}\n"
+        f"• AI Modifier ({ai_note}): {ai_pts:+.1f} pts\n"
+        f"• {flip_line}"
+    )
+
+    return {
+        "score": comp_int,
+        "pre_ai": pre_ai_int,
+        "flipped_score": flipped_int,
+        "is_home_only": is_home_only,
+        "clears_thresh": clears_thresh,
+        "thresh": eff_thresh,
+        "tier_class": tier_class,
+        "tooltip": tooltip,
+    }
+
+
 def attach_composite_scores(rows):
     if not rows:
         return
@@ -7107,8 +7407,15 @@ def attach_composite_scores(rows):
         max_c = 0
         for m in r.get("markets") or []:
             c_val = compute_market_composite_score(r, m)
-            if c_val > max_c:
-                max_c = c_val
+            m_key = m.get("key") or "spread"
+            side_pair = ("under", "over") if m_key == "total" else ("away", "home")
+            s_neg = compute_side_composite_score(r, m, side_pair[0])
+            s_pos = compute_side_composite_score(r, m, side_pair[1])
+            m["side_composites"] = {side_pair[0]: s_neg, side_pair[1]: s_pos}
+            best_two_sided = max(c_val, s_neg["score"], s_pos["score"])
+            m["composite_score"] = best_two_sided
+            if best_two_sided > max_c:
+                max_c = best_two_sided
         r["max_composite_score"] = max_c
 
 
@@ -7154,17 +7461,23 @@ def fetch_betsy_ai_scores(rows, model_type="moe"):
                 if not attempts:
                     attempts = [a for a in all_complete if a.provider in ("gemini", "openai", "gpt_oss", "oss", "claude")]
 
-            if attempts:
-                scores = [a.score for a in attempts]
+            if attempts or all_complete:
+                scores = [a.score for a in (attempts or all_complete)]
                 avg_score = round(sum(scores) / len(scores), 1)
+                max_single_att = max(all_complete, key=lambda x: float(x.score)) if all_complete else None
+                min_single_att = min(all_complete, key=lambda x: float(x.score)) if all_complete else None
                 latest_by_key[key] = {
                     "pick": snap.pick,
                     "score": avg_score,
                     "top3_models": [m[0] for m in top3_r_list[:3]],
+                    "max_single_score": round(float(max_single_att.score), 1) if max_single_att else avg_score,
+                    "max_single_provider": max_single_att.provider if max_single_att else "",
+                    "min_single_score": round(float(min_single_att.score), 1) if min_single_att else avg_score,
                 }
 
     for r in rows:
         gid = r.get("id")
+        row_max_single = None
         for m in r.get("markets", []):
             mkey = m.get("key")
             if (gid, mkey) in latest_by_key:
@@ -7176,13 +7489,21 @@ def fetch_betsy_ai_scores(rows, model_type="moe"):
                 m["top3_ai_score"] = score
                 m["top3_ai_models"] = betsy_data.get("top3_models")
                 m["betsy_ai_model"] = model_type
+                m["max_single_ai_score"] = betsy_data.get("max_single_score")
+                m["max_single_ai_provider"] = betsy_data.get("max_single_provider")
+                if score < 3.5:
+                    m["min_fade_ai_score"] = score
+                if m["max_single_ai_score"] is not None:
+                    row_max_single = max(row_max_single or 0.0, float(m["max_single_ai_score"]))
 
                 if score >= 7.0:
                     m["betsy_side"] = orig_pick
-                elif score <= 3.0:
+                elif score < 3.5:
                     m["betsy_side"] = get_opposite_side(orig_pick)
                 else:
                     m.pop("betsy_side", None)
+        if row_max_single is not None:
+            r["max_single_ai_score"] = row_max_single
     attach_composite_scores(rows)
 
 
@@ -7510,8 +7831,35 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                         if opt["value"] == winning_side:
                             opt["is_winning_option"] = True
 
+            side_comps = market.get("side_composites")
+            if not side_comps:
+                side_pair = ("under", "over") if m_key == "total" else ("away", "home")
+                side_comps = {
+                    side_pair[0]: compute_side_composite_score(row, market, side_pair[0]),
+                    side_pair[1]: compute_side_composite_score(row, market, side_pair[1]),
+                }
+                market["side_composites"] = side_comps
+
+            best_opt_val = None
+            best_opt_score = -1
+            for opt in market["pick_options"]:
+                sc_info = side_comps.get(opt["value"])
+                if sc_info and sc_info["score"] > best_opt_score:
+                    best_opt_score = sc_info["score"]
+                    best_opt_val = opt["value"]
+
             for opt in market["pick_options"]:
                 val = opt["value"]
+                sc_info = side_comps.get(val) or {}
+                opt["b_score"] = sc_info.get("score", 0)
+                opt["b_flipped_score"] = sc_info.get("flipped_score", 0)
+                opt["b_is_home_only"] = sc_info.get("is_home_only", False)
+                opt["b_tier_class"] = sc_info.get("tier_class", "comp-neutral")
+                opt["b_tooltip"] = sc_info.get("tooltip", "")
+                opt["has_b_green_outline"] = bool(
+                    sc_info.get("clears_thresh")
+                    or (val == best_opt_val and opt["b_score"] >= 36)
+                )
                 opt["is_live_covering"] = bool(row.get("is_live") and val == market.get("live_cover_side"))
                 is_vsin = (val == vsin_side)
                 is_betsy = (val == betsy_side)

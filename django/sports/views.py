@@ -3610,8 +3610,17 @@ def vsin_refresh_picks(request):
 
 @require_POST
 def refresh_live_scores(request):
+    import fcntl
+    import re as _re
+    import time as _time
+
     sport = (request.POST.get("sport") or request.GET.get("sport") or "ALL").strip()
     date_str = (request.POST.get("date") or request.GET.get("date") or "").strip()
+    only_started_raw = (request.POST.get("only_started") or request.GET.get("only_started") or "").strip().lower()
+    only_started = only_started_raw in ("1", "true", "yes")
+    force_raw = (request.POST.get("force") or request.GET.get("force") or "").strip().lower()
+    force_refresh = force_raw in ("1", "true", "yes")
+
     target_date = None
     if date_str:
         try:
@@ -3619,22 +3628,74 @@ def refresh_live_scores(request):
         except Exception:
             target_date = None
 
+    safe_key = _re.sub(r"[^A-Za-z0-9_-]", "_", f"{sport}_{date_str or 'today'}_{int(only_started)}")
+    cache_path = f"/tmp/betsy_scores_refresh_{safe_key}.json"
+    lock_path = f"/tmp/betsy_scores_refresh_{safe_key}.lock"
+
+    if not force_refresh and os.path.exists(cache_path):
+        try:
+            age = _time.time() - os.path.getmtime(cache_path)
+            if age < 20.0:
+                with open(cache_path, "r", encoding="utf-8") as cf:
+                    cached_payload = json.load(cf)
+                cached_payload["cached"] = True
+                cached_payload["age_sec"] = round(age, 1)
+                return JsonResponse(cached_payload)
+        except Exception:
+            pass
+
+    lock_fd = open(lock_path, "w")
     try:
+        try:
+            fcntl.flock(lock_fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            lock_fd.close()
+            return JsonResponse({
+                "status": "ok",
+                "sport": sport,
+                "in_progress": True,
+                "checked": 0,
+                "matched": 0,
+                "updated": 0,
+                "message": f"Score refresh for {sport} is already in progress."
+            })
+
         import update_live_scores as uls
-        res = uls.update_live_scores(sport=sport, target_date=target_date)
-        return JsonResponse({
+        res = uls.update_live_scores(
+            sport=sport,
+            target_date=target_date,
+            only_started=only_started,
+            no_agy=True,
+        )
+        payload = {
             "status": "ok",
             "sport": sport,
+            "only_started": only_started,
             "checked": res.get("checked", 0),
             "matched": res.get("matched", 0),
             "updated": res.get("updated", 0),
             "message": f"Successfully updated {res.get('updated', 0)} score(s) for {sport}."
-        })
+        }
+        try:
+            with open(cache_path, "w", encoding="utf-8") as cf:
+                json.dump(payload, cf)
+        except Exception:
+            pass
+        return JsonResponse(payload)
     except Exception as e:
         return JsonResponse({
             "status": "error",
             "error": str(e)
         }, status=500)
+    finally:
+        try:
+            fcntl.flock(lock_fd.fileno(), fcntl.LOCK_UN)
+        except Exception:
+            pass
+        try:
+            lock_fd.close()
+        except Exception:
+            pass
 
 
 @login_required
@@ -7965,6 +8026,126 @@ def find_similar_historical_games_api(request, sports_data_id):
         "headline_summary": headline_summary,
         "games": top_games,
     })
+
+
+
+@login_required
+def board_game_autocomplete(request):
+    """
+    Fast JSON autocomplete endpoint for the top-left game search bar.
+    Matches team names, sport codes, rotation numbers, and `sports.team_translations`
+    aliases, returning links directly to `/betsy/games/<id>/` (Game Analysis page).
+    """
+    if is_free_user(request.user, request):
+        return JsonResponse({"results": []})
+
+    q = (request.GET.get("q") or "").strip()
+    if not q:
+        return JsonResponse({"results": []})
+
+    like_pat = f"%{q}%"
+    rot_val = int(q) if q.isdigit() and len(q) <= 6 else None
+    results = []
+    try:
+        with connection.cursor() as cur:
+            cur.execute(
+                """
+                WITH alias_matches AS (
+                    SELECT DISTINCT UPPER(sport) AS sp, translated_name
+                    FROM sports.team_translations
+                    WHERE raw_name ILIKE %s OR translated_name ILIKE %s
+                    LIMIT 40
+                )
+                SELECT d.id,
+                       COALESCE(d.sport, '') AS sport,
+                       d.rot,
+                       COALESCE(d.away_team, '') AS away_team,
+                       COALESCE(d.home_team, '') AS home_team,
+                       d.date,
+                       COALESCE(d.status, '') AS status,
+                       COALESCE(d.is_final, FALSE) AS is_final,
+                       d.away_score,
+                       d.home_score,
+                       COALESCE(d.away_logo_url, '') AS away_logo_url,
+                       COALESCE(d.home_logo_url, '') AS home_logo_url,
+                       COALESCE(d.line_spread_dk, d.close_spread_pk) AS sp_line,
+                       COALESCE(d.line_total_dk, d.close_total_pk) AS tot_line
+                FROM sports.data d
+                WHERE d.date >= CURRENT_DATE - INTERVAL '14 days'
+                  AND d.date <= CURRENT_DATE + INTERVAL '10 days'
+                  AND (
+                      d.away_team ILIKE %s
+                      OR d.home_team ILIKE %s
+                      OR (d.away_team || ' @ ' || d.home_team) ILIKE %s
+                      OR (d.away_team || ' vs ' || d.home_team) ILIKE %s
+                      OR d.sport ILIKE %s
+                      OR (%s IS NOT NULL AND d.rot = %s)
+                      OR EXISTS (
+                          SELECT 1 FROM alias_matches am
+                          WHERE am.sp = UPPER(d.sport)
+                            AND (d.away_team = am.translated_name OR d.home_team = am.translated_name)
+                      )
+                  )
+                ORDER BY
+                    CASE
+                        WHEN d.status IN ('inprogress', 'halftime') AND COALESCE(d.is_final, FALSE) IS FALSE THEN 0
+                        WHEN d.date >= CURRENT_DATE AND COALESCE(d.is_final, FALSE) IS FALSE THEN 1
+                        ELSE 2
+                    END ASC,
+                    ABS(EXTRACT(EPOCH FROM (d.date - CURRENT_TIMESTAMP))) ASC
+                LIMIT 10
+                """,
+                (like_pat, like_pat, like_pat, like_pat, like_pat, like_pat, like_pat, rot_val, rot_val),
+            )
+            for row in cur.fetchall():
+                (
+                    gid, sp, rot, away, home, gdt, status_str, is_fin,
+                    a_sc, h_sc, a_logo, h_logo, sp_line, tot_line
+                ) = row
+                dt_lbl = ""
+                tm_lbl = ""
+                if gdt:
+                    dt_lbl = gdt.strftime("%b %d")
+                    if hasattr(gdt, "hour") and (gdt.hour != 0 or gdt.minute != 0):
+                        tm_lbl = gdt.strftime("%-I:%M %p ET")
+                is_live_now = status_str in ("inprogress", "halftime") and not is_fin
+                if is_live_now and a_sc is not None and h_sc is not None:
+                    badge = f"🔴 LIVE {int(a_sc)}-{int(h_sc)}"
+                elif is_fin and a_sc is not None and h_sc is not None:
+                    badge = f"FINAL {int(a_sc)}-{int(h_sc)}"
+                else:
+                    badge = f"{dt_lbl} · {tm_lbl}" if tm_lbl else dt_lbl
+
+                line_bits = []
+                if sp_line is not None:
+                    try:
+                        f_sp = float(sp_line)
+                        line_bits.append(f"{home} {f_sp:+g}" if f_sp != 0 else "PK")
+                    except Exception:
+                        pass
+                if tot_line is not None:
+                    try:
+                        line_bits.append(f"O/U {float(tot_line):g}")
+                    except Exception:
+                        pass
+
+                results.append({
+                    "id": gid,
+                    "sport": (sp or "").split(" - ")[0].strip()[:8],
+                    "rot": rot,
+                    "away_team": away,
+                    "home_team": home,
+                    "away_logo_url": a_logo,
+                    "home_logo_url": h_logo,
+                    "badge": badge,
+                    "lines": " · ".join(line_bits),
+                    "is_live": is_live_now,
+                    "url": reverse("game_default_analysis_redirect", args=[gid]),
+                })
+    except Exception:
+        pass
+
+    return JsonResponse({"results": results})
 
 
 

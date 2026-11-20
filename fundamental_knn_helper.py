@@ -456,10 +456,14 @@ def build_or_load_historical_knn_index(force_rebuild: bool = False) -> List[Dict
 
         went_to_ot = bool(r.get("is_overtime"))
         if not went_to_ot and sport_up != "TEN" and home_reg is not None and away_reg is not None:
-            if (home_reg > 0 or away_reg > 0) and (home_reg != home_sc or away_reg != away_sc):
+            if home_reg != home_sc or away_reg != away_sc:
                 went_to_ot = True
 
-        reg_home_margin = (home_reg - away_reg) if (sport_up != "TEN" and home_reg is not None and away_reg is not None and (home_reg > 0 or away_reg > 0)) else home_margin
+        # Never include overtime games in KNN calibration/analog training unless normalized to regulation score
+        if went_to_ot and (sport_up == "TEN" or home_reg is None or away_reg is None):
+            continue
+
+        reg_home_margin = (home_reg - away_reg) if (sport_up != "TEN" and home_reg is not None and away_reg is not None) else home_margin
         reg_home_cover_margin = (reg_home_margin + spread_val) if spread_val is not None else reg_home_margin
 
         # Check if Overtime flipped the Spread or Total outcome (e.g. Under winning in regulation, lost in OT)
