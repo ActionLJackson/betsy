@@ -172,6 +172,7 @@ WITH candidate AS (
         close_total_pk = COALESCE(target.close_total_pk, %(line_total)s),
         close_ml_pk = COALESCE(target.close_ml_pk, %(line_moneyline)s),
         dk_id = COALESCE(%(dk_id)s, target.dk_id),
+        is_neutral_site = CASE WHEN %(mark_neutral_site)s IS TRUE THEN TRUE ELSE COALESCE(target.is_neutral_site, FALSE) END,
         sport = CASE WHEN UPPER(COALESCE(target.sport, '')) IN ('', 'EURO', 'EUROLEAGUE') AND UPPER(COALESCE(%(sport)s, '')) = 'EUR' THEN 'EUR' ELSE COALESCE(NULLIF(target.sport, ''), %(sport)s) END,
         away_team = CASE WHEN UPPER(COALESCE(%(sport)s, target.sport, '')) IN ('MLB', 'NHL') THEN %(away_team)s ELSE target.away_team END,
         home_team = CASE WHEN UPPER(COALESCE(%(sport)s, target.sport, '')) IN ('MLB', 'NHL') THEN %(home_team)s ELSE target.home_team END
@@ -230,19 +231,19 @@ WITH candidate AS (
     WHERE target.id = candidate_tennis.id
     RETURNING target.id
 ), inserted AS (
-    INSERT INTO sports.data (
+        INSERT INTO sports.data (
         tickets_dk, tickets_dk_t, tickets_dk_ml,
         cash_dk, cash_dk_t, cash_dk_ml,
         line_spread_dk, line_total_dk, line_moneyline_dk,
         close_spread_pk, close_total_pk, close_ml_pk,
-        dk_id, sport, date, away_team, home_team
+        dk_id, sport, date, away_team, home_team, is_neutral_site
     )
     SELECT
         %(tickets_spread)s, %(tickets_total)s, %(tickets_moneyline)s,
         %(cash_spread)s, %(cash_total)s, %(cash_moneyline)s,
         %(line_spread)s, %(line_total)s, %(line_moneyline)s,
         %(line_spread)s, %(line_total)s, %(line_moneyline)s,
-        %(dk_id)s, %(sport)s, %(game_date)s, %(away_team)s, %(home_team)s
+        %(dk_id)s, %(sport)s, %(game_date)s, %(away_team)s, %(home_team)s, COALESCE(%(mark_neutral_site)s, FALSE)
     WHERE NOT EXISTS (SELECT 1 FROM updated)
       AND NOT EXISTS (SELECT 1 FROM updated_tennis)
     ON CONFLICT (home_team, away_team, date) DO UPDATE SET
@@ -259,6 +260,7 @@ WITH candidate AS (
         close_total_pk = COALESCE(sports.data.close_total_pk, EXCLUDED.line_total_dk),
         close_ml_pk = COALESCE(sports.data.close_ml_pk, EXCLUDED.line_moneyline_dk),
         dk_id = COALESCE(EXCLUDED.dk_id, sports.data.dk_id),
+        is_neutral_site = COALESCE(sports.data.is_neutral_site, FALSE) OR COALESCE(EXCLUDED.is_neutral_site, FALSE),
         sport = COALESCE(NULLIF(sports.data.sport, ''), EXCLUDED.sport)
     RETURNING id
 )
@@ -460,12 +462,16 @@ def upsert_dk_game(cursor, **values):
             _expand_db_team_aliases(cursor, sport, values.get('home_team')) or [values.get('home_team')],
         )
 
+    values.setdefault('mark_neutral_site', bool(values.get('is_neutral_site', False)))
+
     def _orient_dk_values_to_inverted_row(vals: dict, db_away: str, db_home: str) -> dict:
         oriented = dict(vals)
         oriented['away_team'] = db_away
         oriented['home_team'] = db_home
         oriented['away_aliases'] = [db_away]
         oriented['home_aliases'] = [db_home]
+        if sport not in ('TEN', 'TENNIS', 'UFC', 'MMA', 'BOX', 'BOXING'):
+            oriented['mark_neutral_site'] = True
         for k_pct in ('tickets_spread', 'cash_spread', 'tickets_moneyline', 'cash_moneyline'):
             if oriented.get(k_pct) is not None:
                 oriented[k_pct] = 100 - int(oriented[k_pct])

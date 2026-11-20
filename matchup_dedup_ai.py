@@ -33,29 +33,61 @@ _AGY_CALLS_THIS_PROCESS = 0
 _AGY_MAX_PER_PROCESS = int(os.environ.get("BETSY_DEDUP_AGY_MAX", "30"))
 
 COMMON_COLLEGE_MASCOTS = {
-    "aggies", "aztecs", "badgers", "bears", "bearkats", "beavers", "bengals", "bison",
-    "blazers", "bluejays", "bobcats", "boilermakers", "bonnies", "broncos", "bruins",
-    "buccaneers", "buckeyes", "bulldogs", "bulls", "cardinals", "catamounts", "cavaliers",
-    "chanticleers", "chargers", "chippewas", "colonels", "commodores", "cornhuskers",
-    "cougars", "cowboys", "crimson", "crusaders", "cyclones", "demons", "dolphins",
-    "dons", "dragons", "ducks", "dukes", "eagles", "explorers", "falcons", "fighting",
-    "flames", "flyers", "friars", "gaels", "gators", "golden", "gophers", "governors",
-    "great", "green", "greyhounds", "grizzlies", "hatters", "hawkeyes", "hawks",
-    "highlanders", "hilltoppers", "hokies", "hoosiers", "hornets", "hurricanes", "huskies",
-    "illini", "islanders", "jaguars", "jaspers", "jayhawks", "knights", "lancers",
-    "leathernecks", "leopards", "lions", "lobos", "longhorns", "lumberjacks", "mastodons",
-    "matadors", "mavericks", "mean", "midshipmen", "miners", "minutemen", "monarchs",
+    "aggies", "anteaters", "aztecs", "badgers", "bearcats", "bears", "bearkats", "beavers",
+    "bengals", "billikens", "bison", "blazers", "blue", "bluejays", "bobcats", "boilermakers",
+    "bonnies", "broncos", "bruins", "buccaneers", "buckeyes", "bulldogs", "bulls", "camels",
+    "cardinals", "catamounts", "cavaliers", "chanticleers", "chargers", "chippewas", "colonials",
+    "colonels", "commodores", "cornhuskers", "cougars", "cowboys", "coyotes", "crimson",
+    "crusaders", "cyclones", "deacons", "demon", "demons", "devils", "dolphins", "dons",
+    "dragons", "ducks", "dukes", "eagles", "explorers", "falcons", "fighting", "flames",
+    "flashes", "flyers", "friars", "gaels", "gators", "gauchos", "golden", "gophers",
+    "governors", "great", "green", "greyhounds", "griffins", "grizzlies", "hatters",
+    "hawkeyes", "hawks", "highlanders", "hilltoppers", "hokies", "hoosiers", "hornets",
+    "hoyas", "hurricanes", "huskies", "ichabods", "illini", "islanders", "jaguars", "jaspers",
+    "javelinas", "jayhawks", "kangaroos", "knights", "lakers", "lancers", "leathernecks",
+    "leopards", "lions", "lobos", "longhorns", "lumberjacks", "mastodons", "matadors",
+    "mavericks", "mean", "midshipmen", "miners", "minutemen", "mocs", "monarchs",
     "mountaineers", "musketeers", "mustangs", "norse", "orangemen", "ospreys", "owls",
     "paladins", "panthers", "patriots", "peacocks", "penguins", "phoenix", "pilots",
-    "pioneers", "pirates", "privateers", "purple", "quakers", "racers", "ragin", "raiders",
-    "Vaqueros", "rams", "rattlers", "razorbacks", "rebels", "red", "redbirds", "redhawks",
-    "retrievers", "river", "roadrunners", "rockets", "royals", "running", "salukis",
-    "scarlet", "seahawks", "seawolves", "seminoles", "sharks", "skyhawks", "sooners",
-    "spartans", "spiders", "stag", "stags", "sycamores", "tar", "terrapins", "terriers",
-    "texans", "thunderbirds", "thundering", "tigers", "titans", "tommies", "toreros",
-    "tribe", "tritons", "trojans", "utes", "vandals", "vikings", "volunteers", "warhawks",
-    "warriors", "wave", "wildcats", "wolf", "wolfpack", "wolverines", "wolves", "yellow",
-    "zips",
+    "pioneers", "pirates", "pride", "privateers", "purple", "quakers", "racers", "ragin",
+    "raiders", "ramblers", "rams", "rattlers", "razorbacks", "rebels", "red", "redbirds",
+    "redhawks", "redstorm", "retrievers", "revolutionaries", "river", "roadrunners",
+    "rockets", "royals", "running", "saints", "salukis", "scarlet", "seahawks", "seawolves",
+    "seminoles", "sharks", "shockers", "skyhawks", "sooners", "spartans", "spiders", "stag",
+    "stags", "storm", "sun", "sycamores", "tar", "terrapins", "terriers", "texans",
+    "thunderbirds", "thundering", "tide", "tigers", "titans", "tommies", "toreros", "tribe",
+    "tritons", "trojans", "ute", "utes", "vandals", "vaqueros", "Vaqueros", "vikings",
+    "volunteers", "warhawks", "warriors", "wave", "wildcats", "wolf", "wolfpack",
+    "wolverines", "wolves", "yellow", "zips",
+}
+
+COLLEGE_SCHOOL_ACRONYMS = {
+    "uab": "alabama birmingham",
+    "alabamabirmingham": "uab",
+    "gw": "george washington",
+    "geowashington": "george washington",
+    "wku": "western kentucky",
+    "wkentucky": "western kentucky",
+    "utsa": "texas san antonio",
+    "texassanantonio": "utsa",
+    "utep": "texas el paso",
+    "texaselpaso": "utep",
+    "unlv": "nevada las vegas",
+    "vcu": "virginia commonwealth",
+    "vacommonwealth": "virginia commonwealth",
+    "ucf": "central florida",
+    "centralflorida": "ucf",
+    "fiu": "florida international",
+    "floridaintl": "florida international",
+    "fau": "florida atlantic",
+    "smu": "southern methodist",
+    "tcu": "texas christian",
+    "lsu": "louisiana state",
+    "byu": "brigham young",
+    "uic": "illinois chicago",
+    "umbc": "maryland baltimore county",
+    "utrgv": "texas rio grande valley",
+    "liu": "long island",
 }
 
 
@@ -84,6 +116,7 @@ def canonicalize_school_or_team(name: str, sport: str = "") -> Set[str]:
         (r"\bMiami[\s\-]+(?:FL|Fla\.?|Florida)\b", "Miami Florida"),
         (r"\bMiami[\s\-]+(?:OH|Ohio)\b", "Miami Ohio"),
         (r"\bOle\s+Miss\b", "Mississippi"),
+        (r"\bVA\s+Commonwealth\b", "Virginia Commonwealth"),
     ):
         dir_expanded = re.sub(pat, full, dir_expanded, flags=re.IGNORECASE)
     variants.add(dir_expanded)
@@ -109,7 +142,54 @@ def canonicalize_school_or_team(name: str, sport: str = "") -> Set[str]:
         k = re.sub(r"[^a-z0-9]", "", v_st)
         if k:
             keys.add(k)
+            if k in COLLEGE_SCHOOL_ACRONYMS:
+                alt_k = re.sub(r"[^a-z0-9]", "", COLLEGE_SCHOOL_ACRONYMS[k])
+                if alt_k:
+                    keys.add(alt_k)
     return keys
+
+
+def check_matchup_orientation(
+    sport: str,
+    db_away: str,
+    db_home: str,
+    src_away: str,
+    src_home: str,
+) -> Optional[bool]:
+    """
+    Compares DB `(db_away, db_home)` against incoming `(src_away, src_home)`:
+      - Returns `False` if same orientation (`db_away == src_away` and `db_home == src_home`)
+      - Returns `True` if inverted/swapped (`db_away == src_home` and `db_home == src_away`, e.g. neutral site)
+      - Returns `None` if teams do not deterministically match either way.
+    """
+    da = canonicalize_school_or_team(db_away or "", sport)
+    dh = canonicalize_school_or_team(db_home or "", sport)
+    sa = canonicalize_school_or_team(src_away or "", sport)
+    sh = canonicalize_school_or_team(src_home or "", sport)
+    same = bool((da & sa) and (dh & sh))
+    inv = bool((da & sh) and (dh & sa))
+    if same and not inv:
+        return False
+    if inv and not same:
+        return True
+    if same:
+        return False
+    return None
+
+
+def mark_row_neutral_site(cur, row_id: int, sport: str = "") -> None:
+    sp_up = (sport or "").strip().upper()
+    if not row_id or sp_up in ("TEN", "TENNIS", "UFC", "MMA", "BOX", "BOXING"):
+        return
+    if _is_logical_replication_subscriber(cur):
+        return
+    try:
+        cur.execute(
+            "UPDATE sports.data SET is_neutral_site = TRUE, modified_at = CURRENT_TIMESTAMP WHERE id = %s AND is_neutral_site IS NOT TRUE;",
+            (int(row_id),),
+        )
+    except Exception:
+        pass
 
 
 _SUBSCRIBER_CONN_CACHE: Dict[int, bool] = {}
@@ -246,6 +326,7 @@ def find_existing_matchup_interchangeable(
         if (in_away_keys & db_h_keys) and (in_home_keys & db_a_keys):
             save_learned_translation(cur, sp, raw_away or away_team, r[4], source="auto_dedup")
             save_learned_translation(cur, sp, raw_home or home_team, r[3], source="auto_dedup")
+            mark_row_neutral_site(cur, r[0], sp)
             return row_to_dict(r), True
 
     # 2. AI (`ayy` / `agy --model gemini-4-neon-medium --effort medium`) option disambiguation
@@ -345,6 +426,8 @@ def find_existing_matchup_interchangeable(
                 tgt_h = db_a if is_inv else db_h
                 for src_nm, canon_nm in ((disp_a, tgt_a), (away_team, tgt_a), (disp_h, tgt_h), (home_team, tgt_h)):
                     save_learned_translation(cur, sp, src_nm, canon_nm, source="agy")
+                if is_inv:
+                    mark_row_neutral_site(cur, r[0], sp)
                 print(
                     f"  🤖 [matchup_dedup_ai] Matched '{disp_a} @ {disp_h}' -> "
                     f"#{r[0]} '{db_a} @ {db_h}' (inverted={is_inv})"

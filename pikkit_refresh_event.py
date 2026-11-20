@@ -445,6 +445,22 @@ def _invert_refresh_values(values):
 def validate_matchup(row, values, translations=None):
     from pikkit_probe_event_range import normalize_pikkit_sport, team_match_score, resolve_team_alias
     sport = normalize_pikkit_sport(row.get("sport") or "")[:3].upper()
+    try:
+        from matchup_dedup_ai import check_matchup_orientation
+        ori = check_matchup_orientation(
+            sport,
+            row.get("away_team") or "",
+            row.get("home_team") or "",
+            values.get("away_name") or "",
+            values.get("home_name") or "",
+        )
+        if ori is False:
+            return True
+        if ori is True:
+            _invert_refresh_values(values)
+            return True
+    except Exception:
+        pass
     if sport == "MLB":
         try:
             from mlb_team_map import normalize_mlb_team
@@ -577,6 +593,13 @@ def refresh_single_row(cursor, row, session_id, event_id_override=None, timeout=
     if not updated:
         print(f"Row {row['id']}: Pikkit update did not modify a row.", file=sys.stderr)
         return False
+
+    if values.get("_inverted_match"):
+        try:
+            from matchup_dedup_ai import mark_row_neutral_site
+            mark_row_neutral_site(cursor, row["id"], row.get("sport") or "")
+        except Exception:
+            pass
 
     is_final = updated[5]
     is_ot = updated[6]

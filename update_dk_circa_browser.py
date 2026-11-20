@@ -203,7 +203,8 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
         WITH candidate AS (
             SELECT id,
                    CASE WHEN (
-                       (away_team = %(home_team)s AND home_team = %(away_team)s)
+                       %(force_inverted)s IS TRUE
+                       OR (away_team = %(home_team)s AND home_team = %(away_team)s)
                        OR (
                            away_team ILIKE %(home_like)s AND home_team ILIKE %(away_like)s
                            AND NOT (away_team ILIKE %(away_like)s AND home_team ILIKE %(home_like)s)
@@ -215,7 +216,8 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                    ) THEN TRUE ELSE FALSE END AS is_inverted
             FROM sports.data
             WHERE (
-                (%(circa_id)s IS NOT NULL AND %(circa_id)s != 'n/a' AND (circa_id = %(circa_id)s OR dk_id = %(circa_id)s) AND (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1))
+                (%(target_id)s IS NOT NULL AND id = %(target_id)s)
+                OR (%(circa_id)s IS NOT NULL AND %(circa_id)s != 'n/a' AND (circa_id = %(circa_id)s OR dk_id = %(circa_id)s) AND (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1))
                 OR (
                     (date::date = %(g_date)s::date OR (UPPER(%(sport_id)s) IN ('MMA', 'UFC') AND date::date BETWEEN %(g_date)s::date - 1 AND %(g_date)s::date + 1))
                     AND (
@@ -234,6 +236,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                 )
             )
             ORDER BY
+                CASE WHEN %(target_id)s IS NOT NULL AND id = %(target_id)s THEN 0 ELSE 1 END,
                 CASE WHEN %(circa_id)s IS NOT NULL AND %(circa_id)s != 'n/a' AND (circa_id = %(circa_id)s OR dk_id = %(circa_id)s) THEN 0 ELSE 1 END,
                 CASE WHEN (away_team = %(away_team)s AND home_team = %(home_team)s) THEN 0 ELSE 1 END,
                 id ASC
@@ -247,6 +250,11 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
             cash_circa_t = COALESCE(%(cash_circa_t)s, target.cash_circa_t),
             cash_circa_ml = COALESCE(CASE WHEN candidate.is_inverted AND %(cash_circa_ml)s IS NOT NULL THEN 100 - %(cash_circa_ml)s ELSE %(cash_circa_ml)s END, target.cash_circa_ml),
             circa_id = COALESCE(NULLIF(%(circa_id)s, 'n/a'), target.circa_id),
+            is_neutral_site = CASE
+                WHEN candidate.is_inverted AND UPPER(COALESCE(target.sport, '')) NOT IN ('TEN', 'TENNIS', 'UFC', 'MMA', 'BOX', 'BOXING')
+                THEN TRUE
+                ELSE COALESCE(target.is_neutral_site, FALSE)
+            END,
             modified_at = CURRENT_TIMESTAMP
         FROM candidate
         WHERE target.id = candidate.id
@@ -416,7 +424,29 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                             if not quiet:
                                 print(f"  [DRY-RUN DK] Would upsert {sport_id}: {away_team} @ {home_team} (dk_id: {gameid})")
                     else:  # CIRCA
+                        c_target_id = None
+                        c_force_inv = False
+                        if not dry_run and (sport_id or "").upper() not in ("TEN", "TENNIS") and g_date and away_team and home_team:
+                            try:
+                                from matchup_dedup_ai import find_existing_matchup_interchangeable
+                                gd_c = g_date.date() if hasattr(g_date, "date") else dt.date.fromisoformat(str(g_date)[:10])
+                                ex_c, inv_c = find_existing_matchup_interchangeable(
+                                    cur,
+                                    sport=sport_id,
+                                    game_date=gd_c,
+                                    away_team=away_team,
+                                    home_team=home_team,
+                                    allow_ai=False,
+                                )
+                                if ex_c:
+                                    c_target_id = ex_c["id"]
+                                    c_force_inv = bool(inv_c)
+                            except Exception:
+                                pass
+
                         circa_params = {
+                            "target_id": c_target_id,
+                            "force_inverted": c_force_inv,
                             "tickets_circa": tickets_rl,
                             "tickets_circa_t": tickets_total,
                             "tickets_circa_ml": tickets_ml,

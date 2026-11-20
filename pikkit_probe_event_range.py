@@ -325,8 +325,22 @@ def find_matching_dk_game(db_cur, parsed, translations=None):
             cand_home = resolve_team_alias(row[2], sport, translations)
             s_norm = team_match_score(cand_away, norm_parsed_away) + team_match_score(cand_home, norm_parsed_home)
             s_inv = team_match_score(cand_away, norm_parsed_home) + team_match_score(cand_home, norm_parsed_away)
-            if s_inv > s_norm and team_match_score(cand_away, norm_parsed_home) > 0 and team_match_score(cand_home, norm_parsed_away) > 0:
+            is_inv_pk = (s_inv > s_norm and team_match_score(cand_away, norm_parsed_home) > 0 and team_match_score(cand_home, norm_parsed_away) > 0)
+            if not is_inv_pk and s_norm == 0:
+                try:
+                    from matchup_dedup_ai import check_matchup_orientation
+                    ori = check_matchup_orientation(sport, row[1], row[2], away_team, home_team)
+                    if ori is True:
+                        is_inv_pk = True
+                except Exception:
+                    pass
+            if is_inv_pk:
                 _invert_parsed_pikkit_orientation(parsed)
+                try:
+                    from matchup_dedup_ai import mark_row_neutral_site
+                    mark_row_neutral_site(db_cur, row[0], sport)
+                except Exception:
+                    pass
             return row[0], row[1], row[2]
 
     if not game_date:
@@ -389,7 +403,30 @@ def find_matching_dk_game(db_cur, parsed, translations=None):
     if best_cand:
         if best_inverted:
             _invert_parsed_pikkit_orientation(parsed)
+            try:
+                from matchup_dedup_ai import mark_row_neutral_site
+                mark_row_neutral_site(db_cur, best_cand[0], sport)
+            except Exception:
+                pass
         return best_cand
+
+    # Fallback: canonical school/mascot key matcher from matchup_dedup_ai
+    try:
+        from matchup_dedup_ai import check_matchup_orientation, mark_row_neutral_site
+        for cand in candidates:
+            cid, c_away, c_home, c_date, c_sport_raw = cand[:5]
+            c_sport = normalize_pikkit_sport(c_sport_raw)
+            if sport and c_sport and sport != c_sport:
+                continue
+            ori = check_matchup_orientation(sport or c_sport, c_away, c_home, away_team, home_team)
+            if ori is False:
+                return (cid, c_away, c_home)
+            if ori is True:
+                _invert_parsed_pikkit_orientation(parsed)
+                mark_row_neutral_site(db_cur, cid, sport or c_sport)
+                return (cid, c_away, c_home)
+    except Exception:
+        pass
 
     return None, None, None
 

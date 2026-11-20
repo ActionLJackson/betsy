@@ -64,12 +64,14 @@ _SBD_ARCHIVE_COND = "%(from_saved_file)s IS TRUE AND %(is_pregame)s IS TRUE"
 UPDATE_GAME_SQL = f"""
 WITH candidate AS (
     SELECT id,
-           CASE WHEN (UPPER(away_team) = ANY(%(home_team_aliases)s) OR UPPER(away_team) = %(home_team)s)
-                 AND (UPPER(home_team) = ANY(%(away_team_aliases)s) OR UPPER(home_team) = %(away_team)s)
+           CASE WHEN %(force_inverted)s IS TRUE
+                 OR ((UPPER(away_team) = ANY(%(home_team_aliases)s) OR UPPER(away_team) = %(home_team)s)
+                     AND (UPPER(home_team) = ANY(%(away_team_aliases)s) OR UPPER(home_team) = %(away_team)s))
                 THEN TRUE ELSE FALSE END AS is_inverted
     FROM sports.data
     WHERE (
-            (%(sbd_id)s IS NOT NULL AND sbd_id = %(sbd_id)s)
+            (%(target_id)s IS NOT NULL AND id = %(target_id)s)
+         OR (%(sbd_id)s IS NOT NULL AND sbd_id = %(sbd_id)s)
          OR (
               date::date = %(game_date)s::date
           AND (%(db_sports)s::text[] IS NULL OR UPPER(sport) = ANY(%(db_sports)s::text[]))
@@ -92,6 +94,11 @@ WITH candidate AS (
         %(max_time_diff_seconds)s IS NULL
         OR abs(extract(epoch FROM (date - %(game_time)s::timestamp))) <= %(max_time_diff_seconds)s
     )
+    ORDER BY
+        CASE WHEN %(target_id)s IS NOT NULL AND id = %(target_id)s THEN 0 ELSE 1 END,
+        CASE WHEN %(sbd_id)s IS NOT NULL AND sbd_id = %(sbd_id)s THEN 0 ELSE 1 END,
+        id ASC
+    LIMIT 1
 )
 UPDATE sports.data AS target
 SET tickets_sbd = COALESCE(({_SBD_SP_TIX_EXPR}), target.tickets_sbd),
@@ -101,6 +108,11 @@ SET tickets_sbd = COALESCE(({_SBD_SP_TIX_EXPR}), target.tickets_sbd),
     tickets_sbd_ml = COALESCE(({_SBD_ML_TIX_EXPR}), target.tickets_sbd_ml),
     cash_sbd_ml = COALESCE(({_SBD_ML_CASH_EXPR}), target.cash_sbd_ml),
     sbd_id = COALESCE(%(sbd_id)s, target.sbd_id),
+    is_neutral_site = CASE
+        WHEN candidate.is_inverted AND UPPER(COALESCE(target.sport, '')) NOT IN ('TEN', 'TENNIS', 'UFC', 'MMA', 'BOX', 'BOXING')
+        THEN TRUE
+        ELSE COALESCE(target.is_neutral_site, FALSE)
+    END,
     date = CASE
         WHEN (target.date::time = '00:00:00' OR target.start_time_confirmed IS NOT TRUE)
              AND %(game_time)s::timestamp::time != '00:00:00'
@@ -736,6 +748,47 @@ def main():
                 matchup_key = (values["game_date"], values["away_team"], values["home_team"])
                 values["excluded_ids"] = list(assigned_row_ids)
                 values["max_time_diff_seconds"] = 7200 if matchup_counts[matchup_key] > 1 else None
+                values["target_id"] = None
+                values["force_inverted"] = False
+                try:
+                    from matchup_dedup_ai import check_matchup_orientation, find_existing_matchup_interchangeable
+                    sp_hint = (values.get("db_sports") or [""])[0]
+                    if values.get("sbd_id"):
+                        cursor.execute(
+                            "SELECT id, sport, away_team, home_team FROM sports.data WHERE sbd_id = %s ORDER BY id ASC LIMIT 1",
+                            (values["sbd_id"],),
+                        )
+                        sbd_row = cursor.fetchone()
+                        if sbd_row:
+                            values["target_id"] = sbd_row[0]
+                            ori = check_matchup_orientation(
+                                sbd_row[1] or sp_hint,
+                                sbd_row[2] or "",
+                                sbd_row[3] or "",
+                                values.get("away_team") or "",
+                                values.get("home_team") or "",
+                            )
+                            if ori is True:
+                                values["force_inverted"] = True
+                    if values["target_id"] is None and values.get("game_date") and sp_hint and sp_hint.upper() not in ("TEN", "TENNIS"):
+                        gd_s = values["game_date"]
+                        if isinstance(gd_s, datetime):
+                            gd_s = gd_s.date()
+                        elif not hasattr(gd_s, "year"):
+                            gd_s = datetime.strptime(str(gd_s)[:10], "%Y-%m-%d").date()
+                        ex_s, inv_s = find_existing_matchup_interchangeable(
+                            cursor,
+                            sport=sp_hint,
+                            game_date=gd_s,
+                            away_team=str(values.get("away_team") or ""),
+                            home_team=str(values.get("home_team") or ""),
+                            allow_ai=False,
+                        )
+                        if ex_s and ex_s["id"] not in assigned_row_ids:
+                            values["target_id"] = ex_s["id"]
+                            values["force_inverted"] = bool(inv_s)
+                except Exception:
+                    pass
                 cursor.execute(UPDATE_GAME_SQL, values)
                 row_ids = [row[0] for row in cursor.fetchall()]
                 if row_ids:

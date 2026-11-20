@@ -525,6 +525,14 @@ def match_and_prepare_updates(
                 if teams_match(matched_row["away_team"], matched_row["away_alnum"], home_exact, home_alnum, board_sport) and \
                    teams_match(matched_row["home_team"], matched_row["home_alnum"], away_exact, away_alnum, board_sport):
                     is_inverted = True
+                else:
+                    try:
+                        from matchup_dedup_ai import check_matchup_orientation
+                        ori = check_matchup_orientation(board_sport, matched_row["away_team"], matched_row["home_team"], pp_away, pp_home)
+                        if ori is True:
+                            is_inverted = True
+                    except Exception:
+                        pass
 
         # 2. Fallback: match by date + sport + team translations
         if matched_row is None:
@@ -552,6 +560,16 @@ def match_and_prepare_updates(
                     elif teams_match(r["away_team"], r["away_alnum"], home_exact, home_alnum, board_sport) and \
                          teams_match(r["home_team"], r["home_alnum"], away_exact, away_alnum, board_sport):
                         cand_matches.append((r, True))
+                    else:
+                        try:
+                            from matchup_dedup_ai import check_matchup_orientation
+                            ori = check_matchup_orientation(board_sport, r["away_team"], r["home_team"], pp_away, pp_home)
+                            if ori is False:
+                                cand_matches.append((r, False))
+                            elif ori is True:
+                                cand_matches.append((r, True))
+                        except Exception:
+                            pass
 
                 if cand_matches:
                     best_r, best_inv = min(
