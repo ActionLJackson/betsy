@@ -211,6 +211,9 @@ def save_team_translation(conn_or_cur, sport, raw_name, translated_name, source=
         return
     try:
         cur = conn_or_cur.cursor() if hasattr(conn_or_cur, 'cursor') else conn_or_cur
+        from matchup_dedup_ai import _is_logical_replication_subscriber
+        if _is_logical_replication_subscriber(cur):
+            return
         cur.execute("""
             INSERT INTO sports.team_translations (sport, raw_name, translated_name, source, modified_at)
             VALUES (%s, %s, %s, %s, NOW())
@@ -350,6 +353,20 @@ def match_game_in_db(cur, sport, away_team, home_team, event_date, eid=None, tra
             save_team_translation(cur, norm_sport, m_away, c_away)
             save_team_translation(cur, norm_sport, m_home, c_home)
             return cand
+
+    # Stage 4b: Neutral-site / swapped (away <-> home) matching via canonicalize_school_or_team
+    try:
+        from matchup_dedup_ai import check_matchup_orientation, mark_row_neutral_site
+        for cand in candidates:
+            c_id, c_sport, c_date, c_away, c_home, c_dk_id = cand
+            ori = check_matchup_orientation(norm_sport, c_away, c_home, away_team, home_team)
+            if ori is False:
+                return cand
+            if ori is True:
+                mark_row_neutral_site(cur, c_id, norm_sport)
+                return cand
+    except Exception:
+        pass
 
     return None
 
@@ -574,9 +591,19 @@ def enrich_live_in_play_odds(cur, api_key, target_date=None, dry_run=False):
             continue
         seen_db_ids.add(db_id)
 
-        spread_c = [o for o in odds_list if o.get("is_live") and o.get("market_type") in SPREAD_MARKETS and o.get("selection_type") == "home"]
+        is_inv_live = False
+        try:
+            from matchup_dedup_ai import check_matchup_orientation, mark_row_neutral_site
+            if check_matchup_orientation(matched_row[1] or sport, matched_row[3] or "", matched_row[4] or "", raw_away, raw_home) is True:
+                is_inv_live = True
+                mark_row_neutral_site(cur, db_id, matched_row[1] or sport)
+        except Exception:
+            pass
+        live_home_sel = "away" if is_inv_live else "home"
+
+        spread_c = [o for o in odds_list if o.get("is_live") and o.get("market_type") in SPREAD_MARKETS and o.get("selection_type") == live_home_sel]
         total_c = [o for o in odds_list if o.get("is_live") and o.get("market_type") in TOTAL_MARKETS and o.get("selection_type") == "over"]
-        ml_c = [o for o in odds_list if o.get("is_live") and o.get("market_type") in ML_MARKETS and o.get("selection_type") == "home"]
+        ml_c = [o for o in odds_list if o.get("is_live") and o.get("market_type") in ML_MARKETS and o.get("selection_type") == live_home_sel]
 
         sp_line, sp_juice, sp_book = get_best_market_line(spread_c)
         tot_line, tot_juice, tot_book = get_best_market_line(total_c)
@@ -939,12 +966,24 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
         db_id, db_sport, db_date, db_away, db_home, db_dk_id = db_row
         matched_ids.add(db_id)
 
+        is_inv = False
+        try:
+            from matchup_dedup_ai import check_matchup_orientation, mark_row_neutral_site
+            if check_matchup_orientation(db_sport or sport, db_away or "", db_home or "", raw_away, raw_home) is True:
+                is_inv = True
+                if not dry_run:
+                    mark_row_neutral_site(cur, db_id, db_sport or sport)
+        except Exception:
+            pass
+        target_home_sel = "away" if is_inv else "home"
+
         if book != "odds_only":
             # Parse split fields
             spread = item.get("spread") or {}
-            spread_handle_away = spread.get("handle_pct", {}).get("away") if isinstance(spread.get("handle_pct"), dict) else None
-            spread_bets_away = spread.get("bets_pct", {}).get("away") if isinstance(spread.get("bets_pct"), dict) else None
-            home_spread_line = spread.get("home_odds") or spread.get("home_line")
+            spread_handle_away = spread.get("handle_pct", {}).get("home" if is_inv else "away") if isinstance(spread.get("handle_pct"), dict) else None
+            spread_bets_away = spread.get("bets_pct", {}).get("home" if is_inv else "away") if isinstance(spread.get("bets_pct"), dict) else None
+            raw_sp_line = spread.get("home_odds") or spread.get("home_line")
+            home_spread_line = (-float(raw_sp_line) if (is_inv and raw_sp_line is not None) else raw_sp_line)
 
             total = item.get("total") or {}
             total_handle_over = total.get("handle_pct", {}).get("over") if isinstance(total.get("handle_pct"), dict) else None
@@ -952,9 +991,9 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
             total_line = total.get("line")
 
             ml = item.get("moneyline") or {}
-            ml_handle_away = ml.get("handle_pct", {}).get("away") if isinstance(ml.get("handle_pct"), dict) else None
-            ml_bets_away = ml.get("bets_pct", {}).get("away") if isinstance(ml.get("bets_pct"), dict) else None
-            home_ml_line = ml.get("home_odds")
+            ml_handle_away = ml.get("handle_pct", {}).get("home" if is_inv else "away") if isinstance(ml.get("handle_pct"), dict) else None
+            ml_bets_away = ml.get("bets_pct", {}).get("home" if is_inv else "away") if isinstance(ml.get("bets_pct"), dict) else None
+            home_ml_line = ml.get("away_odds") if is_inv else ml.get("home_odds")
 
             # Convert to 0-100 ints
             sp_cash = to_percentage_int(spread_handle_away)
