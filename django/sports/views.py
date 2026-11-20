@@ -7238,7 +7238,7 @@ def board_autocomplete_api(request):
 
     items = []
     try:
-        with connections["default"].cursor() as cur:
+        with connection.cursor() as cur:
             cur.execute("""
                 WITH latest_nfl_sun AS (
                     SELECT COALESCE(
@@ -7472,7 +7472,7 @@ def find_similar_historical_games_api(request, sports_data_id):
     # Query settled historical games in the same sport
     hist_rows = []
     try:
-        with connections["default"].cursor() as cur:
+        with connection.cursor() as cur:
             cur.execute("""
                 SELECT
                     d.id,
@@ -7544,7 +7544,7 @@ def find_similar_historical_games_api(request, sports_data_id):
         except Exception:
             pass
         try:
-            with connections["default"].cursor() as cur:
+            with connection.cursor() as cur:
                 cur.execute("""
                     SELECT sports_data_id, COALESCE(ai_summary, '') || ' ' || COALESCE(prediction_claude_text, '')
                     FROM temp.picks
