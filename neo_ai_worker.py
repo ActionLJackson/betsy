@@ -475,17 +475,9 @@ def fetch_idle_tier2_prop(conn: Any) -> Optional[dict[str, Any]]:
               AND COALESCE(d.is_final, FALSE) IS FALSE
               AND LOWER(COALESCE(d.status, 'upcoming')) NOT IN ('inprogress', 'live', 'halftime', 'finished', 'final', 'closed')
               AND d.date >= (NOW() AT TIME ZONE 'America/New_York') - INTERVAL '5 minutes'
-              AND (
-                  (
-                      COALESCE(p.prop_source, 'vsin') IN ('dk_diff', 'pikkit_fade')
-                      AND d.start_time_confirmed IS TRUE
-                      AND d.date <= (NOW() AT TIME ZONE 'America/New_York') + INTERVAL '35 minutes'
-                  )
-                  OR (
-                      COALESCE(p.prop_source, 'vsin') IN ('chao', 'jd', 'vsin', 'user_ai')
-                      AND d.date <= (NOW() AT TIME ZONE 'America/New_York') + INTERVAL '240 minutes'
-                  )
-              )
+              AND COALESCE(p.prop_source, 'vsin') IN ('chao', 'jd', 'vsin', 'user_ai')
+              AND LOWER(TRIM(COALESCE(p.expert_name, ''))) NOT IN ('dk differential', 'goldmine props', 'propawinnabaego')
+              AND d.date <= (NOW() AT TIME ZONE 'America/New_York') + INTERVAL '240 minutes'
               AND (p.score_openai IS NULL OR p.score_claude IS NULL)
               AND NOT EXISTS (
                   SELECT 1 FROM pg_locks

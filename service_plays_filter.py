@@ -6,14 +6,22 @@ Controls which handicappers / service-play posts are permitted to post to
 Slack `#ai-service-plays` (`C0AKB9QPHJ8`).
 
 Active policy (enabled by default; set `AI_SERVICE_PLAYS_FILTER_ENABLED=0` to unpause all):
-  1. Explicit allowlist:
-       - "Steve Fezzik" (plus RX Forum spelling aliases: Fezzik / Fezzic / Fezzick)
-       - "Zachary Cohen" / "Zach Cohen"
+  1. Explicit trusted allowlist:
+       - "Zachary Cohen" / "Zach Cohen" (NBA, Tennis, Props)
+       - "Jonathan Davis" / "JD" (NHL — also dedicated `#vsin-nhl-ai-sorted`)
+       - "Mike Somich" (Horse Racing, MLB)
+       - "Nigel Seeley" (Soccer / EPL)
+       - "Lou Finocchiaro" (UFC — 18-8 / 69.2%)
+       - "Eric Cohen" (CFB — 50-33 / 60.2%)
+       - "Will Hill"
        - Any comma-separated names in `AI_SERVICE_PLAYS_ALLOWLIST`
+       - Note: `DrChao` is trusted on his dedicated `#sicsports` / `#sicscore` channel.
   2. Dynamic Long-Term History qualifier (`temp.picks` + `sports.data` outcomes):
-       - Automatically allows any capper (excluding `DrChao`, who posts to `#sicsports`)
-         with >= 100 graded plays and >= 57.5% win rate (either overall across all
-         graded plays or across full-game Sides/Totals).
+       - All other VSiN handicappers are silently recorded and graded in `temp.picks`
+         without posting to Slack or consuming AI model runs.
+       - Automatically promotes any capper (excluding `DrChao`, who posts to `#sicsports`)
+         who reaches >= 100 graded plays at >= 57.5% win rate (overall, full-game
+         Sides/Totals, or within a single sport).
 """
 
 from __future__ import annotations
@@ -27,22 +35,29 @@ AI_SERVICE_PLAYS_CHANNEL_ID = "C0AKB9QPHJ8"
 MIN_LONG_TERM_PLAYS = int(os.getenv("AI_SERVICE_PLAYS_MIN_PLAYS", "100"))
 MIN_LONG_TERM_WIN_PCT = float(os.getenv("AI_SERVICE_PLAYS_MIN_WIN_PCT", "57.5"))
 
-# Canonical normalized expert names always allowed on #ai-service-plays
+# Canonical normalized expert names explicitly trusted on #ai-service-plays
 BASE_ALLOWED_EXPERTS: Set[str] = {
-    "steve fezzik",
-    "fezzik",
     "zachary cohen",
     "zach cohen",
+    "jonathan davis",
+    "jd",
+    "mike somich",
+    "mike *somich",
+    "nigel seeley",
+    "lou finocchiaro",
+    "eric cohen",
+    "will hill",
 }
 
 # Regex patterns for matching unstructured RX Forum posts
 BASE_RXFORUM_PATTERNS = [
-    r"\bsteve\s+fezzik\b",
-    r"\bfezzik\b",
-    r"\bfezzic\b",
-    r"\bfezzick\b",
     r"\bzachary\s+cohen\b",
     r"\bzach\s+cohen\b",
+    r"\bmike\s+somich\b",
+    r"\bnigel\s+seeley\b",
+    r"\blou\s+finocchiaro\b",
+    r"\beric\s+cohen\b",
+    r"\bwill\s+hill\b",
 ]
 
 # Experts routed to dedicated channels (never auto-promoted into #ai-service-plays)
@@ -138,6 +153,28 @@ def get_long_term_qualified_cappers(
                             for r in gcur.fetchall():
                                 games_map[r[0]] = dict(zip(cols, r))
                     all_merged = merge_vsin_picks([], db_rows, games_map=games_map)
+                    # Persist any newly resolved full-game WIN/LOSS outcomes onto temp.picks.result
+                    # so non-posted cappers build complete 100+ game graded records directly in SQL.
+                    if db_conn is not None:
+                        try:
+                            win_mids = [
+                                int(r["mid"]) for r in all_merged
+                                if r.get("mid") and r.get("db_result") is None and (r.get("result_status") or r.get("result_label")) == "WIN"
+                            ]
+                            loss_mids = [
+                                int(r["mid"]) for r in all_merged
+                                if r.get("mid") and r.get("db_result") is None and (r.get("result_status") or r.get("result_label")) == "LOSS"
+                            ]
+                            if win_mids or loss_mids:
+                                with db_conn.cursor() as ucur:
+                                    if win_mids:
+                                        ucur.execute("UPDATE temp.picks SET result = TRUE WHERE mid = ANY(%s) AND result IS NULL", (win_mids,))
+                                    if loss_mids:
+                                        ucur.execute("UPDATE temp.picks SET result = FALSE WHERE mid = ANY(%s) AND result IS NULL", (loss_mids,))
+                                if not getattr(db_conn, "autocommit", False):
+                                    db_conn.commit()
+                        except Exception:
+                            pass
                     for scope_key, subset in (
                         ("all_plays", all_merged),
                         ("sides_totals", [r for r in all_merged if not r.get("is_prop")]),
@@ -160,6 +197,41 @@ def get_long_term_qualified_cappers(
                                         "win_pct": round(pct, 2),
                                         "scope": scope_key,
                                     }
+                    # Also check single-sport specialization (>= 100 plays at >= 57.5% in one sport)
+                    from collections import defaultdict
+                    sp_tally = defaultdict(lambda: [0, 0, ""])
+                    for r in all_merged:
+                        res_lbl = r.get("result_status") or r.get("result_label")
+                        if res_lbl not in ("WIN", "LOSS"):
+                            continue
+                        exp_name = (r.get("expert_name") or "").strip()
+                        norm = _norm_name(exp_name)
+                        if not norm or norm in DEDICATED_CHANNEL_EXPERTS or norm in qualified:
+                            continue
+                        sp_code = (r.get("sport") or "").strip().upper() or "UNK"
+                        if sp_code == "UNK":
+                            continue
+                        rec = sp_tally[(norm, sp_code)]
+                        rec[2] = exp_name
+                        if res_lbl == "WIN":
+                            rec[0] += 1
+                        else:
+                            rec[1] += 1
+                    for (norm, sp_code), (w_cnt, l_cnt, exp_name) in sp_tally.items():
+                        if norm in qualified:
+                            continue
+                        dec = w_cnt + l_cnt
+                        if dec >= min_plays:
+                            pct = (100.0 * w_cnt) / dec
+                            if pct >= min_win_pct:
+                                qualified[norm] = {
+                                    "name": exp_name,
+                                    "wins": w_cnt,
+                                    "losses": l_cnt,
+                                    "plays": dec,
+                                    "win_pct": round(pct, 2),
+                                    "scope": f"sport:{sp_code}",
+                                }
                     used_django_grading = True
             except Exception:
                 used_django_grading = False
@@ -179,7 +251,7 @@ def get_long_term_qualified_cappers(
                     FROM temp.picks
                     WHERE expert_name IS NOT NULL
                       AND TRIM(expert_name) != ''
-                      AND LOWER(TRIM(expert_name)) NOT IN ('unknown expert', 'dk differential')
+                      AND LOWER(TRIM(expert_name)) NOT IN ('unknown expert', 'dk differential', 'goldmine props', 'propawinnabaego', 'user_ai')
                     GROUP BY TRIM(expert_name)
                     HAVING COUNT(*) FILTER (WHERE result IS NOT NULL) >= %s
                     """,

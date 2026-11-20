@@ -442,17 +442,9 @@ def run_upcoming_curated_prop_ai(conn, ai_limit: int = 3, dry_run: bool = False)
               AND COALESCE(d.is_final, FALSE) IS FALSE
               AND LOWER(COALESCE(d.status, 'upcoming')) NOT IN ('inprogress', 'live', 'halftime', 'finished', 'final', 'closed')
               AND d.date >= (NOW() AT TIME ZONE 'America/New_York') - INTERVAL '5 minutes'
-              AND (
-                  (
-                      COALESCE(p.prop_source, 'vsin') IN ('dk_diff', 'pikkit_fade')
-                      AND d.start_time_confirmed IS TRUE
-                      AND d.date <= (NOW() AT TIME ZONE 'America/New_York') + INTERVAL '35 minutes'
-                  )
-                  OR (
-                      COALESCE(p.prop_source, 'vsin') IN ('chao', 'jd', 'vsin', 'user_ai')
-                      AND d.date <= (NOW() AT TIME ZONE 'America/New_York') + INTERVAL '240 minutes'
-                  )
-              )
+              AND COALESCE(p.prop_source, 'vsin') IN ('chao', 'jd', 'vsin', 'user_ai')
+              AND LOWER(TRIM(COALESCE(p.expert_name, ''))) NOT IN ('dk differential', 'goldmine props', 'propawinnabaego')
+              AND d.date <= (NOW() AT TIME ZONE 'America/New_York') + INTERVAL '240 minutes'
               AND (p.score_openai IS NULL OR p.score_claude IS NULL)
               AND NOT EXISTS (
                   SELECT 1 FROM pg_locks
@@ -854,74 +846,15 @@ def main() -> int:
                     ),
                 )
 
-            # ONLY record a Pikkit/DK prop as a pick in `temp.picks` when:
-            #   1. The game is within the ~30-minute pre-game window ([-5, 35] minutes before kickoff), AND
-            #   2. The prop meets the criteria to analyze for #goldmine-props or #propawinnabaego!
-            from pikkit_props_store import (
-                does_pikkit_prop_qualify_for_pregame_analysis,
-                upsert_qualifying_prop_to_temp_picks,
-            )
-            g_dt = bg[2]
-            now_et_naive = now_et.replace(tzinfo=None)
-            in_t30m_window = False
-            if isinstance(g_dt, dt.datetime) and g_dt.time() != dt.time(0, 0):
-                mins_to_start = (g_dt.replace(tzinfo=None) - now_et_naive).total_seconds() / 60.0
-                in_t30m_window = (-5.0 <= mins_to_start <= 35.0)
-
-            qual_dir = None
-            if in_t30m_window and pm_match is not None:
-                qual_dir = does_pikkit_prop_qualify_for_pregame_analysis(
-                    sport=sport,
-                    stat_canon=stat_canon,
-                    line_val=dk["line"],
-                    over_odds_am=dk.get("over_am"),
-                    under_odds_am=dk.get("under_am"),
-                    over_pick_pct=pk_over_pct,
-                    paired_picks=pk_slips,
-                )
-
-            if in_t30m_window and qual_dir:
-                direction = qual_dir
-                dk_odds_am = (dk.get("under_am") if direction == "UNDER" else dk.get("over_am")) or metrics.get("dk_odds_am") or -110
-                stat_label = STAT_LABELS.get(stat_canon, stat_canon.replace("_", " ").title())
-                mid = stable_prop_mid(sd_id, p_norm, stat_canon, direction)
-                pick_text = (
-                    f"{away_team} at {home_team} {entry['player_name']} "
-                    f"{direction} {dk['line']:g} ({int(dk_odds_am):+d}) [ {stat_label} ]"
-                )
-                if args.dry_run:
-                    print(f"  [DRY-RUN T-30m PROMOTE] mid={mid}: {pick_text}")
-                    promoted_count += 1
-                else:
-                    upsert_qualifying_prop_to_temp_picks(
-                        cur,
-                        sports_data_id=sd_id,
-                        sport=sport,
-                        away_team=away_team,
-                        home_team=home_team,
-                        player_name=entry["player_name"],
-                        stat_canon=stat_canon,
-                        direction=direction,
-                        line_val=float(dk["line"]),
-                        odds_am=int(dk_odds_am),
-                        vsingameid=str(dk_id),
-                        expert_name="DK Differential",
-                        prop_source="dk_diff",
-                        pk_prop_market_id=int(pm_match[0]) if pm_match else None,
-                        pk_over_pct=pk_over_pct,
-                        pk_total_picks=pk_slips,
-                        dk_prop_line=float(dk["line"]),
-                        dk_prop_odds=int(dk_odds_am),
-                        dk_consensus_line=metrics.get("consensus_line"),
-                        dk_line_diff=metrics.get("dk_line_diff"),
-                        dk_edge_pct=metrics.get("dk_edge_pct"),
-                    )
-                    promoted_count += 1
+            # Do NOT auto-promote synthetic `DK Differential` rows into `temp.picks` on every
+            # slip-% or DK/FD update. Raw prop telemetry stays in `sports.pikkit_prop_markets`,
+            # and ONLY official fired `#goldmine-props` / `#propawinnabaego` plays are recorded
+            # in `temp.picks` at alert time.
 
     sync_stats = sync_pikkit_props_to_temp_picks(conn, days=14)
     print(
-        f"[dk_props] Enriched {enriched_pm_count} Pikkit prop rows, promoted/updated "
-        f"{promoted_count} DK Differential props, synced temp.picks: {sync_stats}"
+        f"[dk_props] Enriched {enriched_pm_count} Pikkit prop rows (0 synthetic DK Differential picks created), "
+        f"synced temp.picks: {sync_stats}"
     )
 
     if args.run_ai:

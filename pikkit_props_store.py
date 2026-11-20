@@ -1160,11 +1160,13 @@ def does_pikkit_prop_qualify_for_pregame_analysis(
     direction: Optional[str] = None,
 ) -> Optional[str]:
     """
-    Returns the qualifying direction ('UNDER' or 'OVER') if a Pikkit/DK prop meets the
-    mathematical pre-game criteria to be analyzed for `#goldmine-props` (Engine 1 / Engine 2)
-    or `#propawinnabaego` (Factor 1 mainline criteria: paired_picks >= 25, true mainline juice,
-    and either >= 86% Public Over for UNDER or <= 34% Public Over for OVER).
-    Returns None if it does not meet the criteria.
+    Returns the qualifying direction ('UNDER' or 'OVER') ONLY if a Pikkit/DK prop meets the
+    tightened V3 'All Stars Align' criteria for `#goldmine-props` / `#propawinnabaego`:
+      • UNDER: NBA/NHL/MLB true mainline (`line_val > 0.5`, `-126 <= u_am <= -101`, `o_am > -135`),
+        `>= 94.0%` Over (`paired >= 44` in NBA) or `>= 93.5%` (`paired >= 60` in NHL/MLB),
+        AND (`o_am < u_am` cheap Under OR `stat == 'threes'` OR `>= 96.5%` Over with `>= 55` slips).
+      • OVER: NBA/MLB non-threes/non-rebounds `line_val >= 4.5`, `-132 <= o_am <= -105`,
+        `-114 <= u_am <= 110`, strict `o_am < u_am`, `10.0 <= over_pick_pct <= 28.0`, `paired >= 32`.
     """
     if line_val is None or over_pick_pct is None:
         return None
@@ -1172,33 +1174,41 @@ def does_pikkit_prop_qualify_for_pregame_analysis(
     if ln_f <= 0.5:
         return None
     paired_i = int(paired_picks or 0)
-    if paired_i < 25:
+    if paired_i < 32:
         return None
     sp = (sport or "").strip().upper()
     st_clean = (stat_canon or "").strip().lower()
     ob_f = float(over_pick_pct)
     o_am = int(over_odds_am) if over_odds_am is not None else -110
     u_am = int(under_odds_am) if under_odds_am is not None else -110
-    if o_am < -138 or u_am < -138 or o_am > 112 or u_am > 112:
+    if o_am < -135 or u_am < -135 or o_am > 112 or u_am > 112:
         return None
 
-    # 1. Goldmine Engine 1 or Propawinnabaego UNDER criteria:
+    # 1. V3 All-Stars-Align UNDER criteria:
     if (
         (direction in (None, "UNDER"))
         and sp in ("NBA", "NHL", "MLB")
-        and ob_f >= 86.0
-        and u_am <= -101
+        and o_am > -135
+        and -126 <= u_am <= -101
+        and (
+            (sp == "NBA" and ob_f >= 94.0 and paired_i >= 44)
+            or (sp in ("NHL", "MLB") and ob_f >= 93.5 and paired_i >= 60)
+        )
+        and (o_am < u_am or st_clean == "threes" or (ob_f >= 96.5 and paired_i >= 55))
     ):
         return "UNDER"
 
-    # 2. Goldmine Engine 2 or Propawinnabaego OVER criteria:
+    # 2. V3 All-Stars-Align Contrarian OVER criteria (NBA/MLB only, non-threes/non-rebounds, ln >= 4.5):
     if (
         (direction in (None, "OVER"))
-        and sp in ("NBA", "NHL", "MLB", "NFL")
-        and st_clean != "threes"
-        and ln_f >= 1.5
-        and ob_f <= 34.0
-        and o_am <= -101
+        and sp in ("NBA", "MLB")
+        and st_clean not in ("threes", "rebounds")
+        and ln_f >= 4.5
+        and -132 <= o_am <= -105
+        and -114 <= u_am <= 110
+        and o_am < u_am
+        and 10.0 <= ob_f <= 28.0
+        and paired_i >= 32
     ):
         return "OVER"
 

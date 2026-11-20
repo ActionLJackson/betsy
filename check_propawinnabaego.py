@@ -217,7 +217,7 @@ def load_jd_and_vsin_notes_for_teams(away_team: str, home_team: str) -> str:
     snippets: List[str] = []
     a_tok = (away_team or "").split()[-1].lower() if away_team else ""
     h_tok = (home_team or "").split()[-1].lower() if home_team else ""
-    for fname in ("jd_picks.md", "pikkit_nhl.md"):
+    for fname in ("jd_picks.md", "zach_nba_picks.md", "nigel_soccer_picks.md", "pikkit_nhl.md"):
         fpath = splits_dir / fname
         if fpath.is_file():
             try:
@@ -233,6 +233,26 @@ def load_jd_and_vsin_notes_for_teams(away_team: str, home_team: str) -> str:
     return "\n".join(snippets[:6])
 
 
+def _player_matches_capper_pick(player_name: str, pick_text: str) -> bool:
+    """
+    Strict player-name matcher preventing single-first-name collisions (e.g. 'Josh Giddey' != 'Josh Hart').
+    Requires full normalized player name substring OR (last_name >= 4 chars AND matching first initial).
+    """
+    p_toks = [t for t in re.sub(r"[^a-zA-Z\s]", " ", player_name or "").lower().split() if t not in {"jr", "sr", "ii", "iii", "iv"}]
+    if not p_toks:
+        return False
+    txt_clean = " " + re.sub(r"[^a-zA-Z\s]", " ", pick_text or "").lower() + " "
+    full_p = " ".join(p_toks)
+    if len(full_p) >= 5 and f" {full_p} " in txt_clean:
+        return True
+    if len(p_toks) >= 2:
+        first_i = p_toks[0][0]
+        last_n = p_toks[-1]
+        if len(last_n) >= 4 and re.search(rf"\b{re.escape(first_i)}[a-z]*\s+{re.escape(last_n)}\b", txt_clean):
+            return True
+    return False
+
+
 def query_openai_medium_prop_ranker(
     sport: str,
     away_team: str,
@@ -242,33 +262,33 @@ def query_openai_medium_prop_ranker(
     capper_notes: str,
     candidates: List[Dict[str, Any]],
     use_live_ai: bool = True,
-) -> Dict[str, Tuple[float, str]]:
+) -> Dict[str, Tuple[float, str, bool]]:
     """
-    Runs ONE batched OpenAI `reasoning_effort="medium"` query for the game's top candidate props,
-    evaluating:
-      1. Motivational / Human Angles (first return to former arena after trade -> teammates feeding
-         outlier SOG/shots, revenge narratives, milestone chases, beat-reporter lineup/usage notes).
-      2. Matchup & Pace/Differential Incentives (positional DvP, rim/perimeter injuries, NBA Cup
-         knockout/point-differential pace incentives, back-to-backs).
-    Returns `{candidate_id: (ai_score_0_to_10, one_sentence_rationale)}`.
+    Runs ONE batched OpenAI `reasoning_effort="medium"` query (`codex-gpt-astra`) for the game's
+    elite candidate props. Never fabricates a high fallback score if Codex fails/times out.
+    Returns `{candidate_id: (ai_score_0_to_10, one_sentence_rationale, ai_verified_bool)}`.
     """
-    results: Dict[str, Tuple[float, str]] = {}
+    results: Dict[str, Tuple[float, str, bool]] = {}
     if not candidates:
         return results
 
-    # Fallback deterministic + existing DB AI score if live AI is disabled or Codex binary is absent
     codex_bin = _find_codex_bin() if use_live_ai else None
     if not codex_bin:
         for c in candidates:
             cid = c["cand_id"]
             base_ai = c.get("db_ai_50_50")
-            if base_ai is None:
-                # Calibrated fallback from quant + stat physics
-                base_ai = min(8.8, max(5.5, round(c["quant_score"] * 0.92 + 0.5, 2)))
-            results[cid] = (
-                float(base_ai),
-                c.get("db_ai_summary") or f"Matchup & full-game pace alignment ({c['physics_note']}).",
-            )
+            if base_ai is not None:
+                results[cid] = (
+                    float(base_ai),
+                    c.get("db_ai_summary") or f"Verified DB 50/50 AI + stat physics ({c['physics_note']}).",
+                    True,
+                )
+            else:
+                results[cid] = (
+                    6.0,
+                    f"Unverified AI fallback ({c['physics_note']}).",
+                    False,
+                )
         return results
 
     schema = {
@@ -282,7 +302,7 @@ def query_openai_medium_prop_ranker(
                         "cand_id": {"type": "string"},
                         "ai_ev_score": {
                             "type": "number",
-                            "description": "0.0 to 10.0 EV & situational conviction rating (7.5+ = strong +EV play).",
+                            "description": "0.0 to 10.0 EV & situational conviction rating (7.7+ = elite All-Stars-Align play; penalize any trap, injury promotion against Under, or bad matchup below 6.5).",
                         },
                         "rationale": {
                             "type": "string",
@@ -307,21 +327,18 @@ def query_openai_medium_prop_ranker(
         )
 
     prompt = (
-        f"You are Betsy's #propawinnabaego Quantitative & Situational Player Prop Ranker.\n"
+        f"You are Betsy's #propawinnabaego 'All Stars Align' High-Precision Player Prop Ranker.\n"
         f"Game: {sport} — {away_team} @ {home_team} ({gdate_str})\n"
         f"Full-Game Market & Sharp Telemetry: {macro_summary}\n"
-        f"Human Handicapper (VSiN / JD / Dr. Chao) Notes:\n{capper_notes or 'None recorded'}\n\n"
+        f"Human Handicapper (VSiN / JD / Dr. Chao / Zach Cohen) Notes:\n{capper_notes or 'None recorded'}\n\n"
         f"Candidate Props to Rank:\n" + "\n".join(cand_lines) + "\n\n"
-        f"Evaluate and score each candidate prop on a 0.0 to 10.0 scale (where 7.6+ is a high-conviction +EV play) using:\n"
-        f"1. MOTIVATIONAL & HUMAN ANGLES: Check if any player is returning to their former team's arena after a trade "
-        f"(where teammates actively set them up for outlier Shots on Goal in NHL or usage in NBA), revenge spots, "
-        f"contract/statistical milestones, or beat-reporter injury/lineup promotions.\n"
-        f"2. MATCHUP & PACE / SCORE-DIFFERENTIAL DYNAMICS: Evaluate positional defensive matchup (DvP, rim protection, "
-        f"perimeter defender injuries) and whether part or all of the game will run at an unexpectedly faster or slower pace "
-        f"(e.g. NBA Cup group/knockout games where teams run up score differential late, hockey high-event pace driving SOG, "
-        f"or 4Q blowout risk).\n"
-        f"3. FULL-GAME STAT PHYSICS: Respect how Full-Game Total Sharp/RLM movement interacts with the specific stat "
-        f"(e.g. Game Over pressure helps Points/SOG Overs and creates more missed shots/'bricks' for Rebounds, while hurting Points Unders)."
+        f"BE STRICT AND SKEPTICAL — we only want near-lock 'All Stars Align' plays (score >= 7.70 ONLY when matchup, "
+        f"usage/minutes, bookmaker juice, and pace ALL align cleanly; score <= 6.50 if any teammate injury inflates usage against an UNDER "
+        f"or if the matchup/minutes are risky):\n"
+        f"1. LINEUP / INJURY USAGE CHECK (CRITICAL FOR UNDERS): Verify via live search if a star teammate is OUT tonight, "
+        f"which would spike this player's minutes/usage and bust an UNDER.\n"
+        f"2. MOTIVATIONAL & HUMAN ANGLES: Check former-team revenge games, milestone chases, and beat-reporter rotation notes.\n"
+        f"3. MATCHUP & FULL-GAME STAT PHYSICS: Check positional DvP, pace, blowout spread risk, and Full-Game Total RLM alignment."
     )
 
     try:
@@ -354,7 +371,7 @@ def query_openai_medium_prop_ranker(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            timeout=55,
+            timeout=65,
             check=False,
         )
         if Path(out_path).is_file():
@@ -363,10 +380,10 @@ def query_openai_medium_prop_ranker(
                 data = json.loads(raw)
                 for item in data.get("ranked_props") or []:
                     cid = str(item.get("cand_id") or "")
-                    sc = float(item.get("ai_ev_score") or 6.5)
+                    sc = float(item.get("ai_ev_score") or 6.0)
                     rat = str(item.get("rationale") or "").strip()
                     if cid:
-                        results[cid] = (min(10.0, max(0.0, round(sc, 2))), rat)
+                        results[cid] = (min(10.0, max(0.0, round(sc, 2))), rat, True)
     except Exception as exc:
         print(f"[propawinnabaego] OpenAI medium ranker note: {exc}")
     finally:
@@ -377,24 +394,30 @@ def query_openai_medium_prop_ranker(
                 except Exception:
                     pass
 
-    # Fill any missing candidates with calibrated fallback
+    # Never fabricate high AI scores on missing/failed Codex responses
     for c in candidates:
         cid = c["cand_id"]
         if cid not in results:
             base_ai = c.get("db_ai_50_50")
-            if base_ai is None:
-                base_ai = min(8.8, max(5.5, round(c["quant_score"] * 0.92 + 0.5, 2)))
-            results[cid] = (
-                float(base_ai),
-                c.get("db_ai_summary") or f"Matchup & full-game stat physics alignment ({c['physics_note']}).",
-            )
+            if base_ai is not None:
+                results[cid] = (
+                    float(base_ai),
+                    c.get("db_ai_summary") or f"Verified DB 50/50 AI + stat physics ({c['physics_note']}).",
+                    True,
+                )
+            else:
+                results[cid] = (
+                    6.0,
+                    f"Codex unavailable; holding neutral AI score ({c['physics_note']}).",
+                    False,
+                )
     return results
 
 
 def scan_live_propawinnabaego(
     min_minutes: int = 10,
     within_minutes: int = 35,
-    consensus_threshold: float = 7.55,
+    consensus_threshold: float = 7.95,
     channel: str = DEFAULT_CHANNEL,
     use_live_ai: bool = True,
     dry_run: bool = False,
@@ -493,6 +516,8 @@ def scan_live_propawinnabaego(
                 if sd_id is None:
                     continue
                 exp_clean = (exp or "").strip().lower()
+                if exp_clean in ("dk differential", "goldmine props", "propawinnabaego", "user_ai", "unknown expert"):
+                    continue
                 if exp_clean not in ("drchao", "jonathan davis", "jd") and not is_capper_allowed_for_ai_service_plays(exp or "", conn=conn):
                     continue
                 cappers_by_gid[int(sd_id)].append({
@@ -528,40 +553,101 @@ def scan_live_propawinnabaego(
                     continue
                 o_am_i = int(o_am)
                 u_am_i = int(u_am)
-                # True mainline filter: neither side worse than -138 or +112
-                if o_am_i < -138 or u_am_i < -138 or o_am_i > 112 or u_am_i > 112:
+                # True mainline filter: neither side worse than -135 or +110
+                if o_am_i < -135 or u_am_i < -135 or o_am_i > 110 or u_am_i > 110:
                     continue
 
                 paired_i = int(paired or 0)
-                if paired_i < 25:
+                if paired_i < 32:
                     continue
 
                 ob_f = float(ob_pct)
                 p_clean = (p_name or "").lower().strip()
                 st_clean = (st_type or "").lower().strip()
                 p_key = (gid, p_clean, st_clean)
+                if p_key in seen_ps:
+                    continue
                 lines_for_ps = active_lines.get(p_key, [ln_f])
                 max_active_ln = max(lines_for_ps) if lines_for_ps else ln_f
                 min_active_ln = min(lines_for_ps) if lines_for_ps else ln_f
 
-                # Determine candidate direction (UNDER fade vs Contrarian OVER)
+                # Pre-check Factor 2: Trusted Human Handicapper Score (strict player match, no first-name collisions)
+                direct_capper_dir: Optional[str] = None
+                opposite_capper_conflict = False
+                human_score = 6.3
+                human_notes: List[str] = []
+                db_ai_50 = float(pm_s50) if pm_s50 is not None else None
+                db_ai_sum = None
+
+                for cp in cappers_by_gid.get(gid, []):
+                    if cp["is_prop"] and _player_matches_capper_pick(p_name or "", cp["pick_text"]):
+                        direct_capper_dir = cp["direction"]
+                        if cp["score_openai"] and cp["score_claude"]:
+                            db_ai_50 = round(0.5 * cp["score_openai"] + 0.5 * cp["score_claude"], 2)
+                        db_ai_sum = cp.get("ai_summary")
+
+                tot_over_pressure = compute_full_game_total_pressure(lm_tot, c_circa_t)
+
+                # Determine V3 All-Stars-Align candidate direction (eliminating 86%..93.5% Over dead zone & NHL Overs)
                 cand_dir = None
                 base_quant = 0.0
-                if sp in ("NBA", "NHL", "MLB") and ob_f >= 86.0 and u_am_i <= -101 and (ln_f >= max_active_ln or ob_f >= 98.0):
+                if (
+                    sp in ("NBA", "NHL", "MLB")
+                    and -126 <= u_am_i <= -101
+                    and o_am_i > -135
+                    and (ln_f >= max_active_ln or ob_f >= 98.5)
+                    and not (tot_over_pressure >= 2.5 and "rebound" not in st_clean and ob_f < 97.0)
+                    and (
+                        (
+                            ((sp == "NBA" and ob_f >= 94.0 and paired_i >= 44) or (sp in ("NHL", "MLB") and ob_f >= 93.5 and paired_i >= 60))
+                            and (o_am_i < u_am_i or st_clean == "threes" or (ob_f >= 96.0 and paired_i >= 52))
+                        )
+                        or (direct_capper_dir == "UNDER" and ob_f >= 91.5 and paired_i >= 38)
+                    )
+                ):
                     cand_dir = "UNDER"
-                    # Scale 86%..99% Over -> 6.8..9.1 base quant score
-                    base_quant = 6.8 + (ob_f - 86.0) * 0.17 + min(paired_i / 100.0, 0.7)
-                    if u_am_i <= -108 and o_am_i >= -115:
-                        base_quant += 0.35  # Book shading Under against crowd Over
-                elif sp in ("NBA", "MLB", "NFL") and st_clean != "threes" and ln_f >= 1.5 and ob_f <= 34.0 and o_am_i <= -101 and (ln_f <= min_active_ln or ob_f <= 15.0):
+                    base_quant = 7.45 + (ob_f - 93.5) * 0.24 + min(paired_i / 110.0, 0.65)
+                    if o_am_i < u_am_i:
+                        base_quant += 0.45  # Discounted Under price while 94%+ public hammers Over (80.8% historical hit rate!)
+                    if st_clean == "threes":
+                        base_quant += 0.30
+                elif (
+                    sp in ("NBA", "MLB")
+                    and st_clean not in ("threes", "rebounds")
+                    and ln_f >= 4.5
+                    and -132 <= o_am_i <= -105
+                    and -114 <= u_am_i <= 110
+                    and o_am_i < u_am_i
+                    and ln_f <= min_active_ln
+                    and tot_over_pressure > -2.0
+                    and (
+                        (10.0 <= ob_f <= 28.0 and paired_i >= 32)
+                        or (direct_capper_dir == "OVER" and ob_f <= 34.0 and paired_i >= 28)
+                    )
+                ):
                     cand_dir = "OVER"
                     pub_u = 100.0 - ob_f
-                    # Scale 66%..95% Public Under -> 6.8..9.0 base quant score
-                    base_quant = 6.8 + (pub_u - 66.0) * 0.08 + min(paired_i / 80.0, 0.7)
-                    if o_am_i < u_am_i:
-                        base_quant += 0.40  # Reverse bookmaker juice shading on Over
+                    base_quant = 7.50 + (pub_u - 72.0) * 0.10 + min(paired_i / 90.0, 0.60) + 0.35
 
-                if not cand_dir or p_key in seen_ps:
+                if not cand_dir:
+                    continue
+
+                # Finalize Factor 2 Human Capper alignment & hard-veto any opposite-side trusted capper
+                for cp in cappers_by_gid.get(gid, []):
+                    if cp["is_prop"] and _player_matches_capper_pick(p_name or "", cp["pick_text"]):
+                        if cp["direction"] == cand_dir:
+                            human_score = 9.2
+                            human_notes.append(f"Trusted Capper `{cp['expert']}` ON `{cp['pick_text']}` (`+2.9`)")
+                        else:
+                            human_score = 2.0
+                            opposite_capper_conflict = True
+                            human_notes.append(f"Capper `{cp['expert']}` on OPPOSITE side (`{cp['pick_text']}`)")
+                    elif not cp["is_prop"]:
+                        if cp["direction"] == cand_dir and ("rebound" not in st_clean):
+                            human_score = max(human_score, 7.2)
+                            human_notes.append(f"`{cp['expert']}` on Full-Game `{cp['direction']}`")
+
+                if opposite_capper_conflict:
                     continue
 
                 # Apply Factor 1 Full-Game Macro Stat-Physics Adjustment
@@ -569,33 +655,8 @@ def scan_live_propawinnabaego(
                     sp, st_clean, cand_dir, lm_tot, c_circa_t, close_tot, close_sp
                 )
                 quant_score = min(9.8, max(3.0, round(base_quant + phys_adj, 2)))
-                if quant_score < 6.8:
+                if quant_score < 7.45:
                     continue
-
-                # Factor 2: Human Handicapper Score (VSiN / JD / DrChao)
-                human_score = 6.3
-                human_notes: List[str] = []
-                db_ai_50 = float(pm_s50) if pm_s50 is not None else None
-                db_ai_sum = None
-                p_toks = set(_norm_tokens(p_name or ""))
-
-                for cp in cappers_by_gid.get(gid, []):
-                    cp_toks = set(cp["tokens"])
-                    if cp["is_prop"] and p_toks and len(p_toks.intersection(cp_toks)) >= 1:
-                        if cp["direction"] == cand_dir:
-                            human_score = 9.1
-                            human_notes.append(f"Capper `{cp['expert']}` ON `{cp['pick_text']}` (`+2.8`)")
-                            if cp["score_openai"] and cp["score_claude"]:
-                                db_ai_50 = round(0.5 * cp["score_openai"] + 0.5 * cp["score_claude"], 2)
-                            db_ai_sum = cp.get("ai_summary")
-                        else:
-                            human_score = 2.5
-                            human_notes.append(f"Capper `{cp['expert']}` on OPPOSITE side (`{cp['pick_text']}`)")
-                    elif not cp["is_prop"]:
-                        # Full-game total/side alignment with prop stat physics
-                        if cp["direction"] == cand_dir and ("rebound" not in st_clean):
-                            human_score = max(human_score, 7.2)
-                            human_notes.append(f"`{cp['expert']}` on Full-Game `{cp['direction']}`")
 
                 seen_ps.add(p_key)
                 games_meta[gid] = {
@@ -624,18 +685,18 @@ def scan_live_propawinnabaego(
                     "physics_adj": phys_adj,
                     "physics_note": phys_note,
                     "human_score": round(human_score, 2),
-                    "human_note": (" | ".join(human_notes) if human_notes else "No direct VSiN/JD capper conflict (6.3 neutral)"),
+                    "human_note": (" | ".join(human_notes) if human_notes else "No trusted capper conflict (6.3 neutral)"),
                     "db_ai_50_50": db_ai_50,
                     "db_ai_summary": db_ai_sum,
-                    "prelim_rank": 0.65 * quant_score + 0.35 * human_score,
+                    "prelim_rank": 0.65 * quant_score + 0.35 * human_score + (0.40 if prop_key in goldmine_prop_keys else 0.0),
                 })
 
-            # Process each game: run OpenAI Medium-Effort Ranker on top 6 candidates & filter by Consensus Threshold
+            # Process each game: run single batched codex-gpt-astra call on top 4 elite candidates & require All-Stars-Align
             for gid, cands in sorted(prelim_by_gid.items(), key=lambda kv: games_meta[kv[0]]["gdate"]):
                 if not cands or gid in already_alerted_gids:
                     continue
                 cands.sort(key=lambda c: c["prelim_rank"], reverse=True)
-                top_cands = cands[:6]
+                top_cands = cands[:4]
 
                 meta = games_meta[gid]
                 sp = meta["sport"]
@@ -672,26 +733,35 @@ def scan_live_propawinnabaego(
 
                 qualifying: List[Dict[str, Any]] = []
                 for c in top_cands:
-                    ai_sc, ai_rat = ai_map.get(c["cand_id"], (6.8, c["physics_note"]))
+                    ai_sc, ai_rat, ai_verified = ai_map.get(c["cand_id"], (6.0, c["physics_note"], False))
                     c["ai_score"] = round(float(ai_sc), 2)
                     c["ai_rationale"] = ai_rat
+                    c["ai_verified"] = bool(ai_verified)
+                    if not c["ai_verified"]:
+                        continue
 
-                    # 3-Factor Consensus Formula:
-                    # 45% Quant+StatPhysics + 35% OpenAI Medium Matchup/Motivation + 20% Human Capper
-                    synergy = 0.35 if (c["quant_score"] >= 7.5 and c["ai_score"] >= 7.3 and c["human_score"] >= 6.3) else 0.0
+                    # 3-Factor All-Stars-Align Consensus Formula:
+                    # 45% Quant+StatPhysics + 35% Verified codex-gpt-astra + 20% Trusted Human Capper
+                    synergy = 0.35 if (c["quant_score"] >= 7.80 and c["ai_score"] >= 7.65 and c["human_score"] >= 6.3) else 0.0
                     consensus = round(
                         0.45 * c["quant_score"] + 0.35 * c["ai_score"] + 0.20 * c["human_score"] + synergy,
                         2,
                     )
                     c["consensus_score"] = consensus
-                    if consensus >= consensus_threshold:
+
+                    passes_all_stars = (
+                        (c["is_gold_bar"] and c["ai_score"] >= 7.45 and consensus >= 7.85)
+                        or (c["human_score"] >= 9.0 and c["ai_score"] >= 7.45 and consensus >= 7.85)
+                        or (c["quant_score"] >= 7.80 and c["ai_score"] >= 7.70 and consensus >= consensus_threshold)
+                    )
+                    if passes_all_stars:
                         qualifying.append(c)
 
                 if not qualifying:
                     continue
 
-                qualifying.sort(key=lambda c: c["consensus_score"], reverse=True)
-                # Deduplicate to at most 1 prop per player in a game
+                qualifying.sort(key=lambda c: (1 if c["is_gold_bar"] else 0, c["consensus_score"]), reverse=True)
+                # Deduplicate to at most 1 prop per player and cap at top 2 All-Stars-Align snipers per game
                 dedup_qual: List[Dict[str, Any]] = []
                 seen_p: Set[str] = set()
                 for q in qualifying:
@@ -700,9 +770,9 @@ def scan_live_propawinnabaego(
                         continue
                     seen_p.add(p_norm)
                     dedup_qual.append(q)
-                qualifying = dedup_qual
+                qualifying = dedup_qual[:2]
                 msg_lines = [
-                    f"🚌🎯 *#PROPAWINNABAEGO 3-FACTOR CONSENSUS ({sp}) — {away_t} @ {home_t} ({gdate.strftime('%I:%M %p EST').lstrip('0')})*",
+                    f"🚌🌟 *#PROPAWINNABAEGO ALL-STARS-ALIGN ({sp}) — {away_t} @ {home_t} ({gdate.strftime('%I:%M %p EST').lstrip('0')})*",
                     f"• *Full-Game Macro & Stat Physics*: `{macro_summary}`",
                 ]
 
@@ -715,8 +785,8 @@ def scan_live_propawinnabaego(
                         else f"`{100.0 - q['crowd_over_pct']:.1f}%` Public Under (`{q['crowd_picks']}` slips)"
                     )
                     msg_lines.append(
-                        f"*{idx}. {gold_bar}{dir_icon} {q['pick_text']}* — *3-Factor Consensus: `{q['consensus_score']:.2f}/10`*\n"
-                        f"   • *3-Factor Breakdown*: Quant+Physics `{q['quant_score']:.2f}` | OpenAI Medium `{q['ai_score']:.2f}` | Human/VSiN `{q['human_score']:.2f}`\n"
+                        f"*{idx}. {gold_bar}{dir_icon} {q['pick_text']}* — *All-Stars Consensus: `{q['consensus_score']:.2f}/10`*\n"
+                        f"   • *3-Factor Breakdown*: Quant+Physics `{q['quant_score']:.2f}` | Codex Astra `{q['ai_score']:.2f}` | Trusted Capper `{q['human_score']:.2f}`\n"
                         f"   • *Pikkit & Book Juice*: {pub_str} | Odds `O {q['over_odds_am']:+d} / U {q['under_odds_am']:+d}` | {q['physics_note']}\n"
                         f"   • *Matchup / Pace / Motivation*: {q['ai_rationale']}"
                     )
@@ -787,7 +857,7 @@ def scan_live_propawinnabaego(
                                 direction=q["direction"],
                                 line_val=float(q["line_value"]),
                                 odds_am=int(active_odds),
-                                expert_name="DK Differential",
+                                expert_name="Propawinnabaego",
                                 prop_source="pikkit_fade",
                                 pk_over_pct=q.get("crowd_over_pct"),
                                 pk_total_picks=q.get("crowd_picks"),
@@ -817,10 +887,10 @@ def scan_live_propawinnabaego(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Scan and post #propawinnabaego 3-Factor Consensus prop alerts.")
+    parser = argparse.ArgumentParser(description="Scan and post #propawinnabaego All-Stars-Align 3-Factor Consensus prop alerts.")
     parser.add_argument("--min-minutes", type=int, default=10, help="Minimum minutes before game start (default: 10)")
     parser.add_argument("--within-minutes", type=int, default=35, help="Maximum minutes before game start (default: 35)")
-    parser.add_argument("--threshold", type=float, default=7.55, help="3-Factor Consensus threshold (default: 7.55)")
+    parser.add_argument("--threshold", type=float, default=7.95, help="3-Factor All-Stars-Align Consensus threshold (default: 7.95)")
     parser.add_argument("--channel", default=DEFAULT_CHANNEL)
     parser.add_argument("--no-live-ai", action="store_true", help="Skip live Codex medium call and use DB/deterministic AI score")
     parser.add_argument("--dry-run", action="store_true")

@@ -605,21 +605,21 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
     else:
         print("⏸️ [VSiN Pause / CAPTCHA Guard] Skipping update_dk_circa_browser.py.")
 
-    # Run J.D. NHL and Dr. Chao AI pick pipelines asynchronously on their dedicated Playwright MCP pool servers
-    # (8935 for J.D., 8931 for Chao) with PID lock deduplication so multi-minute LLM pick scoring never blocks
-    # check_starting_soon_alerts.py from firing immediately after raw board splits refresh.
-    jd_script = os.path.join(repo_dir, "monitor_jd.py")
+    # Run Unified VSiN Blog Monitor (J.D. NHL daily, Zach Cohen NBA daily, Nigel Seeley Soccer Wed-Fri 3h,
+    # Mike Somich Horse Racing Thu-Sat 3h) + Dr. Chao AI pick pipeline asynchronously with PID lock deduplication
+    vsin_blogs_script = os.path.join(repo_dir, "monitor_vsin_blogs.py")
+    jd_script = vsin_blogs_script if os.path.exists(vsin_blogs_script) else os.path.join(repo_dir, "monitor_jd.py")
     if os.path.exists(jd_script) and not skip_jd and not vsin_paused and not is_vsin_captcha_tripped():
         jd_cmd = [sys.executable, "-u", jd_script]
         if dry_run:
             jd_cmd.append("--dry-run")
         jd_task = {
-            "name": "VSiN NHL Picks Monitor (J.D.)",
+            "name": "Unified VSiN Blogs Monitor (JD NHL / Zach NBA / Nigel EPL / Somich)",
             "cmd": jd_cmd,
             "log": "monitor_jd.log",
             "channel": "vsin-nhl-ai-sorted",
         }
-        start_background_task(jd_task, repo_dir, env, slug="monitor_jd", max_age_sec=780)
+        start_background_task(jd_task, repo_dir, env, slug="monitor_jd", max_age_sec=900)
 
     chao_script = os.path.join(repo_dir, "monitor_chao.py")
     if os.path.exists(chao_script):

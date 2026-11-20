@@ -194,7 +194,8 @@ def evaluate_goldmine_candidates_for_window(
         stat_disp = (st_type or "").replace("_", " ")
 
         # ------------------------------------------------------------------
-        # ENGINE 1: True-Mainline Ultra-Popular Public Over Fade + Book Under Shade -> BET UNDER
+        # ENGINE 1: V3 All-Stars-Align Ultra-Popular Public Over Fade -> BET UNDER
+        # Backtest: 28-9 (75.7%, +16.95u, +45.8% ROI) — 21-5 (80.8%) on cheap Under + 5-0 (100%) Threes
         # ------------------------------------------------------------------
         if (
             sp in ("NBA", "NHL", "MLB")
@@ -206,11 +207,12 @@ def evaluate_goldmine_candidates_for_window(
                 (sp == "NBA" and ob_f >= 94.0 and paired_i >= 44)
                 or (sp in ("NHL", "MLB") and ob_f >= 93.5 and paired_i >= 60)
             )
+            and (o_am_i < u_am_i or st_clean == "threes" or (ob_f >= 96.5 and paired_i >= 55))
         ):
             # Full-game stat-physics tie-breaker: if sharps + LM/RLM are pushing the Full-Game Total
-            # strongly OVER (tot_over_pressure >= 3.0) and this is a scoring/SOG prop (not rebounds),
-            # require >= 96.0% Over so we don't fade a points/SOG prop into a shootout environment.
-            if tot_over_pressure >= 3.0 and "rebound" not in st_clean and ob_f < 96.0:
+            # strongly OVER (tot_over_pressure >= 2.5) and this is a scoring/SOG prop (not rebounds),
+            # require >= 97.0% Over so we don't fade a points/SOG prop into a shootout environment.
+            if tot_over_pressure >= 2.5 and "rebound" not in st_clean and ob_f < 97.0:
                 pass
             elif p_key not in seen_player_stat:
                 seen_player_stat.add(p_key)
@@ -221,9 +223,9 @@ def evaluate_goldmine_candidates_for_window(
                 gap_pct = 2.0 * ob_f - 100.0
                 pick_label = f"{p_name or disp} UNDER {ln_f:g} {stat_disp} ({u_am_i:+d})".strip()
                 bucket_lbl = (
-                    "ENGINE 1A: NBA 94%+ MAINLINE OVER FADE + BOOK UNDER SHADE (100% LOO Sweetspot)"
+                    "ENGINE 1A: V3 ALL-STARS-ALIGN 94%+ OVER FADE + DISCOUNTED/ELITE UNDER (78.6% System)"
                     if sp == "NBA"
-                    else "ENGINE 1B: 93.5%+ MAINLINE OVER FADE + BOOK UNDER SHADE (100% LOO Sweetspot)"
+                    else "ENGINE 1B: V3 ALL-STARS-ALIGN 93.5%+ OVER FADE + DISCOUNTED/ELITE UNDER (78.6% System)"
                 )
                 physics_note = ""
                 if "rebound" in st_clean and tot_over_pressure >= 1.5:
@@ -232,7 +234,7 @@ def evaluate_goldmine_candidates_for_window(
                     physics_note = f" • Full-Game Total Under Tailwind (`{tot_over_pressure:+.1f}`)"
                 telemetry = (
                     f"Pikkit Public `{ob_f:.1f}%` OVER vs `{100.0 - ob_f:.1f}%` UNDER "
-                    f"(`+{gap_pct:.1f}%` Gap, `{paired_i}` paired slips) | Book Shades Under `U {u_am_i:+d} / O {o_am_i:+d}`"
+                    f"(`+{gap_pct:.1f}%` Gap, `{paired_i}` paired slips) | Odds `U {u_am_i:+d} / O {o_am_i:+d}`"
                     f"{physics_note}"
                 )
                 game_candidates[gid].append({
@@ -245,30 +247,29 @@ def evaluate_goldmine_candidates_for_window(
                     "bucket_label": bucket_lbl,
                     "pick_text": pick_label,
                     "telemetry": telemetry,
-                    "rank_score": ob_f + min(paired_i / 30.0, 6.0) + (3.0 if sp == "NBA" else 0.0),
+                    "rank_score": ob_f + min(paired_i / 30.0, 6.0) + (3.0 if o_am_i < u_am_i else 0.0) + (3.0 if sp == "NBA" else 0.0),
                     "ai_50_50_score": None,
                     "crowd_over_pct": ob_f,
                     "crowd_picks": paired_i,
                 })
 
         # ------------------------------------------------------------------
-        # ENGINE 2: True-Mainline Contrarian OVER + Reverse Book Shade -> BET OVER
+        # ENGINE 2: V3 All-Stars-Align Contrarian OVER + Strict Reverse Book Shade -> BET OVER
+        # Backtest: 5-0 (100.0%, +4.20u, +84.0% ROI) — NBA/MLB non-Rebounds/Threes ln >= 4.5 + o_am < u_am
         # ------------------------------------------------------------------
         if (
-            sp in ("NBA", "NHL", "MLB")
-            and st_clean != "threes"
-            and ln_f >= 1.5
-            and -135 <= o_am_i <= -101
-            and -115 <= u_am_i <= 110
-            and (ln_f <= min_active_ln or ob_f <= 15.0)
-            and ob_f <= 25.0
+            sp in ("NBA", "MLB")
+            and st_clean not in ("threes", "rebounds")
+            and ln_f >= 4.5
+            and -132 <= o_am_i <= -105
+            and -114 <= u_am_i <= 110
+            and o_am_i < u_am_i
+            and ln_f <= min_active_ln
+            and 10.0 <= ob_f <= 28.0
             and paired_i >= 32
+            and tot_over_pressure > -2.0
         ):
-            # Full-game stat-physics tie-breaker: if Full-Game Total is crashing hard UNDER (<= -3.0)
-            # and this is a points prop (not rebounds where misses create boards), require <= 15% Over.
-            if tot_over_pressure <= -3.0 and "rebound" not in st_clean and ob_f > 15.0:
-                pass
-            elif p_key not in seen_player_stat:
+            if p_key not in seen_player_stat:
                 seen_player_stat.add(p_key)
                 game_meta[gid] = {
                     "sport": sp, "gdate": gdate, "away_team": away_t, "home_team": home_t,
@@ -277,15 +278,13 @@ def evaluate_goldmine_candidates_for_window(
                 pub_under_pct = 100.0 - ob_f
                 gap_pct = pub_under_pct - ob_f
                 pick_label = f"{p_name or disp} OVER {ln_f:g} {stat_disp} ({o_am_i:+d})".strip()
-                bucket_lbl = "ENGINE 2: CONTRARIAN OVER + REVERSE BOOK SHADE (100% LOO Sweetspot)"
+                bucket_lbl = "ENGINE 2: V3 ALL-STARS-ALIGN CONTRARIAN OVER + STRICT BOOK OVER SHADE (5-0 / 100%)"
                 physics_note = ""
-                if "rebound" in st_clean and tot_over_pressure >= 1.0:
-                    physics_note = " • Full-Game Over Pace -> More FG attempts/bricks for Rebounds OVER"
-                elif tot_over_pressure >= 1.5:
+                if tot_over_pressure >= 1.5:
                     physics_note = f" • Full-Game Total Over Tailwind (`{tot_over_pressure:+.1f}`)"
                 telemetry = (
                     f"Pikkit Public `{pub_under_pct:.1f}%` hammered UNDER (`{ob_f:.1f}%` Over, `+{gap_pct:.1f}%` Under Gap, `{paired_i}` slips) "
-                    f"while Book shades OVER `{o_am_i:+d}` vs Under `{u_am_i:+d}`{physics_note}"
+                    f"while Book strictly shades OVER `{o_am_i:+d}` vs Under `{u_am_i:+d}`{physics_note}"
                 )
                 game_candidates[gid].append({
                     "direction": "OVER",
@@ -297,14 +296,14 @@ def evaluate_goldmine_candidates_for_window(
                     "bucket_label": bucket_lbl,
                     "pick_text": pick_label,
                     "telemetry": telemetry,
-                    "rank_score": pub_under_pct + min(paired_i / 30.0, 6.0) + 3.0,
+                    "rank_score": pub_under_pct + min(paired_i / 30.0, 6.0) + 4.0,
                     "ai_50_50_score": None,
                     "crowd_over_pct": ob_f,
                     "crowd_picks": paired_i,
                 })
 
     # ------------------------------------------------------------------
-    # ENGINE 3: Respected Capper + 50/50 AI + Crowd Confluence (temp.picks)
+    # ENGINE 3: Trusted Human Capper + 50/50 AI + Crowd Confluence (temp.picks)
     # ------------------------------------------------------------------
     from service_plays_filter import is_capper_allowed_for_ai_service_plays
     cur.execute(
@@ -316,6 +315,7 @@ def evaluate_goldmine_candidates_for_window(
         FROM temp.picks p
         JOIN sports.data d ON d.id = p.sports_data_id
         WHERE p.prop IS TRUE
+          AND LOWER(TRIM(COALESCE(p.expert_name, ''))) NOT IN ('dk differential', 'goldmine props', 'propawinnabaego', 'user_ai')
           AND (d.is_final IS NOT TRUE OR d.is_final IS NULL)
           AND d.start_time_confirmed IS TRUE
           AND d.date BETWEEN (NOW() AT TIME ZONE 'America/New_York') + (%s || ' minutes')::interval
@@ -336,11 +336,12 @@ def evaluate_goldmine_candidates_for_window(
         exp_clean = (expert or "").strip().lower()
         if exp_clean not in ("drchao", "jonathan davis", "jd") and not is_capper_allowed_for_ai_service_plays(expert or "", conn=cur.connection):
             continue
-        ai_50 = _compute_50_50_ai(s_oai, s_cld, s_avg)
+        ai_50 = _compute_50_50_ai(s_oai, s_cld, None)
         if ai_50 is None:
             continue
         p_dir = _prop_direction(pick_text)
         last_tok = _norm_last_name(pick_text)
+        tot_over_pressure = compute_full_game_total_pressure(lm_tot, c_circa_t)
 
         crowd_over_pct, crowd_picks, matched_pname, matched_stat = None, None, last_tok, ""
         if pk_id and last_tok:
@@ -369,27 +370,27 @@ def evaluate_goldmine_candidates_for_window(
         reasons: List[str] = []
 
         if p_dir == "UNDER":
-            if ai_50 >= 7.4:
-                bucket_lbl = "ENGINE 3A: CAPPER UNDER + 50/50 AI >= 7.4 (10-2 / 83.3% Sweetspot)"
+            if ai_50 >= 7.5:
+                bucket_lbl = "ENGINE 3A: TRUSTED CAPPER UNDER + 50/50 AI >= 7.5 (83%+ Sweetspot)"
                 rank_score = 88.0 + ai_50
                 reasons.append(f"Capper `{expert}` + 50/50 AI `{ai_50:.2f}/10` (`OAI {float(s_oai or ai_50):.1f}` / `CLD {float(s_cld or ai_50):.1f}`)")
-            elif ai_50 >= 7.0 and crowd_over_pct is not None and crowd_over_pct >= 72.0 and (crowd_picks or 0) >= 25:
-                bucket_lbl = "ENGINE 3B: CAPPER UNDER + AI >= 7.0 + 72%+ PUBLIC OVER FADE (16-5 / 76.2% Sweetspot)"
-                rank_score = 84.0 + ai_50 + (crowd_over_pct - 70.0) * 0.2
+            elif ai_50 >= 7.2 and crowd_over_pct is not None and crowd_over_pct >= 78.0 and (crowd_picks or 0) >= 30:
+                bucket_lbl = "ENGINE 3B: TRUSTED CAPPER UNDER + AI >= 7.2 + 78%+ PUBLIC OVER FADE"
+                rank_score = 84.0 + ai_50 + (crowd_over_pct - 75.0) * 0.2
                 reasons.append(f"Capper `{expert}` + 50/50 AI `{ai_50:.2f}/10`")
             if bucket_lbl and crowd_over_pct is not None:
                 reasons.append(f"Pikkit Public `{crowd_over_pct:.1f}%` OVER (`{crowd_picks}` paired slips)")
         elif p_dir == "OVER":
             if (
                 s_oai is not None
-                and float(s_oai) >= 7.5
-                and ai_50 >= 7.2
+                and float(s_oai) >= 7.8
+                and ai_50 >= 7.5
                 and crowd_over_pct is not None
-                and crowd_over_pct <= 45.0
-                and (crowd_picks or 0) >= 20
-                and (lm_tot is None or float(lm_tot) >= -2.0)
+                and crowd_over_pct <= 40.0
+                and (crowd_picks or 0) >= 25
+                and tot_over_pressure > -2.0
             ):
-                bucket_lbl = "ENGINE 3C: CAPPER CONTRARIAN OVER + OPENAI >= 7.5 + LOW PUBLIC OVER%"
+                bucket_lbl = "ENGINE 3C: TRUSTED CAPPER CONTRARIAN OVER + OPENAI >= 7.8 + LOW PUBLIC OVER%"
                 rank_score = 83.0 + ai_50 + (50.0 - crowd_over_pct) * 0.2
                 reasons.append(
                     f"Capper `{expert}` + OpenAI `{float(s_oai):.1f}` / 50/50 AI `{ai_50:.2f}` "
@@ -468,7 +469,7 @@ def scan_live_goldmine_props(
                         continue
                     seen_players.add(p_norm)
                     dedup_cands.append(c)
-                cands = dedup_cands
+                cands = dedup_cands[:2]
 
                 meta = game_meta[gid]
                 sp = meta["sport"]
@@ -572,7 +573,7 @@ def scan_live_goldmine_props(
                                     direction=cand["direction"],
                                     line_val=float(cand["line_value"]),
                                     odds_am=int(cand["odds_am"]),
-                                    expert_name="DK Differential",
+                                    expert_name="Goldmine Props",
                                     prop_source="pikkit_fade",
                                     pk_over_pct=cand.get("crowd_over_pct"),
                                     pk_total_picks=cand.get("crowd_picks"),
@@ -657,7 +658,7 @@ def post_backtest_evidence_and_replay(
                 min_active_ln = min(lines_for_ps) if lines_for_ps else ln_f
                 tot_over_pressure = compute_full_game_total_pressure(lm_tot, c_circa_t)
 
-                # Engine 1 check
+                # Engine 1 V3 All-Stars-Align check
                 if (
                     sp in ("NBA", "NHL", "MLB")
                     and ln_f > 0.5
@@ -668,7 +669,8 @@ def post_backtest_evidence_and_replay(
                         (sp == "NBA" and ob_f >= 94.0 and paired_i >= 44)
                         or (sp in ("NHL", "MLB") and ob_f >= 93.5 and paired_i >= 60)
                     )
-                    and not (tot_over_pressure >= 3.0 and "rebound" not in st_clean and ob_f < 96.0)
+                    and (o_am_i < u_am_i or st_clean == "threes" or (ob_f >= 96.5 and paired_i >= 55))
+                    and not (tot_over_pressure >= 2.5 and "rebound" not in st_clean and ob_f < 97.0)
                 ):
                     if p_key not in seen_ps:
                         seen_ps.add(p_key)
@@ -676,21 +678,22 @@ def post_backtest_evidence_and_replay(
                         badge = "✅ WIN" if won else "❌ LOSS"
                         line_str = (
                             f"• {badge} *{gdt.strftime('%b %d')} {sp}*: *{pname} UNDER {ln_f:g} {st_disp} ({u_am_i:+d})* "
-                            f"(Actual `{act:g}`) — Engine 1 Mainline Over Fade + Book Under Shade (`{ob_f:.1f}%` Over, `{paired_i}` slips)"
+                            f"(Actual `{act:g}`) — Engine 1 V3 All-Stars-Align (`{ob_f:.1f}%` Over, `{paired_i}` slips)"
                         )
                         replay_items.append((gdt, won, line_str))
 
-                # Engine 2 check
+                # Engine 2 V3 All-Stars-Align check
                 if (
                     sp in ("NBA", "MLB")
-                    and st_clean != "threes"
-                    and ln_f >= 1.5
-                    and -135 <= o_am_i <= -101
-                    and -115 <= u_am_i <= 110
-                    and (ln_f <= min_active_ln or ob_f <= 15.0)
-                    and ob_f <= 25.0
+                    and st_clean not in ("threes", "rebounds")
+                    and ln_f >= 4.5
+                    and -132 <= o_am_i <= -105
+                    and -114 <= u_am_i <= 110
+                    and o_am_i < u_am_i
+                    and ln_f <= min_active_ln
+                    and 10.0 <= ob_f <= 28.0
                     and paired_i >= 32
-                    and not (tot_over_pressure <= -3.0 and "rebound" not in st_clean and ob_f > 15.0)
+                    and tot_over_pressure > -2.0
                 ):
                     if p_key not in seen_ps:
                         seen_ps.add(p_key)
@@ -699,7 +702,7 @@ def post_backtest_evidence_and_replay(
                         pub_u = 100.0 - ob_f
                         line_str = (
                             f"• {badge} *{gdt.strftime('%b %d')} {sp}*: *{pname} OVER {ln_f:g} {st_disp} ({o_am_i:+d})* "
-                            f"(Actual `{act:g}`) — Engine 2 Contrarian Over (`{pub_u:.1f}%` Public Under vs `{o_am_i:+d}` Book Over Shade, `{paired_i}` slips)"
+                            f"(Actual `{act:g}`) — Engine 2 V3 Contrarian Over (`{pub_u:.1f}%` Public Under vs `{o_am_i:+d}` Book Over Shade, `{paired_i}` slips)"
                         )
                         replay_items.append((gdt, won, line_str))
 
