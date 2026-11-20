@@ -1080,7 +1080,7 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                 is_reasonable_juice = (o_juice is not None and -250 <= o_juice <= 250)
 
                 if is_live:
-                    if o_market in spread_markets and o_sel == "home":
+                    if o_market in spread_markets and o_sel == target_home_sel:
                         if is_main or (live_spread is None and is_reasonable_juice):
                             live_spread = o_line
                             live_spread_juice = o_juice
@@ -1091,14 +1091,14 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                             live_total_juice = o_juice
                             if not live_book:
                                 live_book = o_book
-                    elif o_market in ml_markets and o_sel == "home":
+                    elif o_market in ml_markets and o_sel == target_home_sel:
                         if is_main or live_moneyline is None:
                             live_moneyline = o_juice
                             if not live_book:
                                 live_book = o_book
                 else:
                     if o_book == "draftkings":
-                        if o_market in spread_markets and o_sel == "home":
+                        if o_market in spread_markets and o_sel == target_home_sel:
                             if is_main:
                                 pre_spread_line_dk = o_line
                                 pre_spread_juice_dk = o_juice
@@ -1112,12 +1112,12 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                             elif is_reasonable_juice and (pre_total_line_dk is None or abs(o_juice - (-110)) < abs((pre_total_juice_dk or 9999) - (-110))):
                                 pre_total_line_dk = o_line
                                 pre_total_juice_dk = o_juice
-                        elif o_market in ml_markets and o_sel == "home":
+                        elif o_market in ml_markets and o_sel == target_home_sel:
                             if pre_ml_dk is None or is_main:
                                 pre_ml_dk = o_juice
 
                     if o_book == "betmgm":
-                        if o_market in spread_markets and o_sel == "home":
+                        if o_market in spread_markets and o_sel == target_home_sel:
                             if is_main:
                                 pre_spread_line_mgm = o_line
                                 pre_spread_juice_mgm = o_juice
@@ -1131,12 +1131,12 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                             elif is_reasonable_juice and (pre_total_line_mgm is None or abs(o_juice - (-110)) < abs((pre_total_juice_mgm or 9999) - (-110))):
                                 pre_total_line_mgm = o_line
                                 pre_total_juice_mgm = o_juice
-                        elif o_market in ml_markets and o_sel == "home":
+                        elif o_market in ml_markets and o_sel == target_home_sel:
                             if pre_ml_mgm is None or is_main:
                                 pre_ml_mgm = o_juice
 
                     prio = LIVE_BOOK_PRIORITY.get(o_book, 99)
-                    if o_market in spread_markets and o_sel == "home" and is_reasonable_juice:
+                    if o_market in spread_markets and o_sel == target_home_sel and is_reasonable_juice:
                         if prio < best_spread_prio or (is_main and best_spread_juice is None):
                             best_spread_prio = prio
                             best_spread_juice = o_juice
@@ -1144,7 +1144,7 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                         if prio < best_total_prio or (is_main and best_total_juice is None):
                             best_total_prio = prio
                             best_total_juice = o_juice
-                    if o_market in ml_markets and o_sel == "home" and o_juice is not None:
+                    if o_market in ml_markets and o_sel == target_home_sel and o_juice is not None:
                         if prio < best_ml_prio:
                             best_ml_prio = prio
                             best_ml_juice = o_juice

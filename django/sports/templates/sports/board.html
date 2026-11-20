@@ -1737,6 +1737,7 @@ function triggerRefreshScores(btn) {
                                 {% endif %}
                                 <span class="pill">{{ row.date_label }}</span>
                                 {% if row.time_label %}<span class="pill">{{ row.time_label }}</span>{% endif %}
+                                {% if row.is_neutral_site %}<span class="pill" style="background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); font-weight: 800;" title="Neutral-site game — splits &amp; lines from all books are auto-oriented to this Road/Home listing">🏟️ Neutral</span>{% endif %}
                                 {% if row.rot %}<span class="pill">Rot {{ row.rot }}</span>{% endif %}
                                 {% if not is_public_paid and row.vsin_count %}
                                     <a href="{% url 'vsin_picks' %}?date={{ selected_date }}&sport={{ row.sport_prefix }}" class="pill pill-vsin" title="{{ row.vsin_tooltip }}">
@@ -2099,6 +2100,7 @@ function triggerRefreshScores(btn) {
                         {% endif %}
                         <span class="pill">{{ row.date_label }}</span>
                         {% if row.time_label %}<span class="pill">{{ row.time_label }}</span>{% endif %}
+                        {% if row.is_neutral_site %}<span class="pill" style="background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); font-weight: 800;" title="Neutral-site game — splits &amp; lines from all books are auto-oriented to this Road/Home listing">🏟️ Neutral</span>{% endif %}
                         {% if row.rot %}<span class="pill">Rot {{ row.rot }}</span>{% endif %}
                         {% if not is_public_paid and row.vsin_count %}
                             <a href="{% url 'vsin_picks' %}?date={{ selected_date }}&sport={{ row.sport_prefix }}" class="pill pill-vsin">⚡ VSiN ({{ row.vsin_count }})</a>
