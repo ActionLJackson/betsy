@@ -458,6 +458,20 @@
                 Summaries</button>
             {% endif %}
             <button class="primary-button" type="button" data-run-all>{% if is_public_paid %}Run MoE Analysis{% else %}Run all models{% endif %}</button>
+            {% if bovada_prep_url %}
+            <a href="{{ bovada_prep_url }}" target="_blank" rel="noopener noreferrer" class="link-button"
+                style="text-decoration: none; font-weight: 800; background: linear-gradient(135deg, rgba(239, 68, 68, 0.22), rgba(185, 28, 28, 0.28)); border: 1px solid rgba(248, 113, 113, 0.6); color: #fecaca;"
+                title="Load this game & pre-loaded stake on Bovada">🎰 Load on Bovada</a>
+            {% endif %}
+            {% if covers_odds_url %}
+            <button type="button" class="link-button" id="btn-toggle-covers-odds-iframe"
+                onclick="toggleCoversOddsIframe()"
+                style="font-weight: 800; background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(217, 119, 6, 0.28)); border: 1px solid rgba(251, 191, 36, 0.6); color: #fde68a; cursor: pointer;"
+                title="Embed Covers Best Odds & Exchange Comparison right on this page">🏷️ Best Odds Picker (Iframe)</button>
+            <a href="{{ covers_odds_url }}" target="_blank" rel="noopener noreferrer" class="link-button"
+                style="text-decoration: none; font-weight: 700; border-color: rgba(251, 191, 36, 0.45); color: #fcd34d;"
+                title="Open Covers Best Odds & Exchange Prices in a new tab">↗ Covers Odds</a>
+            {% endif %}
             <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend" class="link-button"
                 style="text-decoration: none; font-weight: 700;">📖 Glossary</a>
             {% if not is_public_paid %}
@@ -532,6 +546,39 @@
             {% if refresh %}Refresh: {{ refresh.status_label }}{% else %}Market data ready{% endif %}
         </span>
     </div>
+
+    {% if covers_odds_url %}
+    <!-- Inline Covers Best Odds & Exchange Prices Iframe Drawer -->
+    <section class="detail-section" id="covers-odds-iframe-section" style="display: none; border: 1px solid rgba(251, 191, 36, 0.45); background: rgba(15, 23, 42, 0.92); margin-bottom: 1rem;">
+        <div class="section-heading" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.75rem;">
+            <div>
+                <p class="eyebrow" style="color: #fbbf24;">🏷️ Best Odds Picker &amp; Exchange Prices</p>
+                <h2 style="margin: 0; font-size: 1.05rem;">{{ game.away_team }} @ {{ game.home_team }} — Live Odds &amp; Exchange Comparison (Click Any Price to Open Book)</h2>
+            </div>
+            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                {% if bovada_prep_url %}
+                <a href="{{ bovada_prep_url }}" target="_blank" rel="noopener noreferrer" class="link-button"
+                    style="text-decoration: none; font-weight: 800; font-size: 0.78rem; border-color: rgba(248, 113, 113, 0.55); color: #fecaca;">
+                    🎰 Load on Bovada
+                </a>
+                {% endif %}
+                <a href="{{ covers_odds_url }}" target="_blank" rel="noopener noreferrer" class="link-button"
+                    style="text-decoration: none; font-weight: 800; font-size: 0.78rem; border-color: rgba(251, 191, 36, 0.55); color: #fde68a;">
+                    ↗ Open Full Covers Odds Page
+                </a>
+                <button type="button" class="link-button" onclick="toggleCoversOddsIframe()"
+                    style="font-size: 0.78rem; font-weight: 800; color: #cbd5e1; cursor: pointer;">
+                    ✕ Hide Iframe
+                </button>
+            </div>
+        </div>
+        <div style="border-radius: 10px; overflow: hidden; border: 1px solid rgba(71, 85, 105, 0.7); background: #ffffff;">
+            <iframe id="covers-odds-iframe" data-src="{{ covers_embed_url }}" src="about:blank"
+                style="width: 100%; height: 680px; border: 0; display: block;"
+                title="Covers Best Odds Picker &amp; Exchange Comparison"></iframe>
+        </div>
+    </section>
+    {% endif %}
     {% if not is_public_paid %}
     <div class="archived-snapshot" data-ai-summary-container {% if follow_latest and not ai_summary and not super_grok_fable_summary_text and not full_summary_text %}hidden{% endif %}
         style="flex-direction: column; gap: 0.65rem;">
@@ -1323,6 +1370,26 @@
     function getGameCsrfToken() {
         const m = document.cookie.match(/csrftoken=([^;]+)/);
         return m ? m[1] : '';
+    }
+
+    function toggleCoversOddsIframe() {
+        const sec = document.getElementById('covers-odds-iframe-section');
+        const iframe = document.getElementById('covers-odds-iframe');
+        const btn = document.getElementById('btn-toggle-covers-odds-iframe');
+        if (!sec) return;
+        const isHidden = sec.style.display === 'none' || !sec.style.display;
+        if (isHidden) {
+            sec.style.display = 'block';
+            if (iframe && (!iframe.getAttribute('src') || iframe.getAttribute('src') === 'about:blank')) {
+                const targetSrc = iframe.getAttribute('data-src');
+                if (targetSrc) iframe.setAttribute('src', targetSrc);
+            }
+            if (btn) btn.textContent = '🏷️ Hide Best Odds Picker';
+            setTimeout(() => sec.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+        } else {
+            sec.style.display = 'none';
+            if (btn) btn.textContent = '🏷️ Best Odds Picker (Iframe)';
+        }
     }
 
     function collectCurrentHandicapProse() {

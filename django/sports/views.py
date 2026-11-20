@@ -4440,6 +4440,140 @@ def bovada_bet_prep(request, sports_data_id):
     return HttpResponse(html)
 
 
+def _resolve_covers_odds_url(sports_data_id, raw_game=None):
+    """
+    Resolves the Covers.com Best Odds Picker / Exchange Comparison URL for a game:
+    - Uses `covers_matchup_url` (appending `/odds`) or `covers_id` from `sports.data` when available.
+    - Falls back to the league's Covers Odds page if the specific matchup URL is not yet linked.
+    """
+    covers_url = ""
+    covers_id = ""
+    sport = ""
+    if isinstance(raw_game, dict):
+        covers_url = str(raw_game.get("covers_matchup_url") or "").strip()
+        covers_id = str(raw_game.get("covers_id") or "").strip()
+        sport = str(raw_game.get("sport") or raw_game.get("sport_prefix") or "").upper().strip()
+
+    if (not covers_url or not sport) and sports_data_id:
+        try:
+            with connection.cursor() as cur:
+                cur.execute(
+                    "SELECT sport, covers_id, covers_matchup_url FROM sports.data WHERE id = %s",
+                    (int(sports_data_id),),
+                )
+                row = cur.fetchone()
+                if row:
+                    if not sport and row[0]:
+                        sport = str(row[0]).upper().strip()
+                    if not covers_id and row[1]:
+                        covers_id = str(row[1]).strip()
+                    if not covers_url and row[2]:
+                        covers_url = str(row[2]).strip()
+        except Exception:
+            pass
+
+    sport_path_map = {
+        "CBB": ("basketball", "ncaab"),
+        "NCAAB": ("basketball", "ncaab"),
+        "NBA": ("basketball", "nba"),
+        "WNBA": ("basketball", "wnba"),
+        "NFL": ("football", "nfl"),
+        "CFB": ("football", "ncaaf"),
+        "NCAAF": ("football", "ncaaf"),
+        "NHL": ("hockey", "nhl"),
+        "MLB": ("baseball", "mlb"),
+        "UFC": ("mma", "ufc"),
+        "CFL": ("football", "cfl"),
+        "SOC": ("soccer", "mls"),
+    }
+    sp_cat, sp_lg = sport_path_map.get(sport[:5], sport_path_map.get(sport[:3], ("basketball", "ncaab")))
+
+    if covers_url and "covers.com" in covers_url:
+        base_u = covers_url.split("?", 1)[0].split("#", 1)[0].rstrip("/")
+        if base_u.endswith("/picks"):
+            base_u = base_u[:-6]
+        if not base_u.endswith("/odds"):
+            return f"{base_u}/odds"
+        return base_u
+
+    if covers_id and covers_id.isdigit():
+        return f"https://www.covers.com/sport/{sp_cat}/{sp_lg}/matchup/{covers_id}/odds"
+
+    return f"https://www.covers.com/sport/{sp_cat}/{sp_lg}/odds"
+
+
+@login_required
+def covers_odds_embed(request, sports_data_id):
+    """
+    Same-origin iframe proxy for the Covers Best Odds Picker & Exchange Prices page.
+    Bypasses Covers' X-Frame-Options: SAMEORIGIN / CSP frame-ancestors restriction by
+    fetching the matchup `/odds` HTML server-side, injecting `<base href="https://www.covers.com/" target="_blank">`
+    so all sportsbook/exchange click-through links open directly in a new tab, and trimming
+    outer site chrome so the embedded view focuses on the Best Odds comparison table.
+    """
+    import requests as ext_requests
+    from django.views.decorators.clickjacking import xframe_options_sameorigin
+
+    target_url = _resolve_covers_odds_url(sports_data_id)
+    try:
+        resp = ext_requests.get(
+            target_url,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                ),
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept-Language": "en-US,en;q=0.9",
+            },
+            timeout=12,
+        )
+        html_text = resp.text or ""
+    except Exception as exc:
+        fallback_html = f"""<!doctype html>
+<html><body style="background:#0f172a;color:#f8fafc;font-family:sans-serif;padding:1.5rem;text-align:center;">
+  <p>Could not load inline Covers Odds view ({exc}).</p>
+  <p><a href="{target_url}" target="_blank" rel="noopener" style="color:#38bdf8;font-weight:700;">↗ Open Covers Best Odds Picker in New Tab</a></p>
+</body></html>"""
+        out = HttpResponse(fallback_html)
+        out["X-Frame-Options"] = "SAMEORIGIN"
+        return out
+
+    # Strip meta CSP tags if any
+    html_text = re.sub(
+        r'<meta[^>]+http-equiv=["\']?Content-Security-Policy["\']?[^>]*>',
+        "",
+        html_text,
+        flags=re.IGNORECASE,
+    )
+
+    inject_head = """
+    <base href="https://www.covers.com/" target="_blank">
+    <style>
+      #CybotCookiebotDialog, #CybotCookiebotDialogBodyUnderlay,
+      .covers-GlobalHeader, header.covers-header, #covers-header,
+      .covers-CoversSubNav, footer, .covers-GlobalFooter,
+      #Commercial_Interlinking, .cover-CoversMatchupHub-SidebarBrick {
+        display: none !important;
+      }
+      body {
+        padding-top: 0 !important;
+        margin-top: 0 !important;
+      }
+    </style>
+    """
+    if "<head>" in html_text:
+        html_text = html_text.replace("<head>", "<head>" + inject_head, 1)
+    elif "<HEAD>" in html_text:
+        html_text = html_text.replace("<HEAD>", "<HEAD>" + inject_head, 1)
+    else:
+        html_text = inject_head + html_text
+
+    out = HttpResponse(html_text)
+    out["X-Frame-Options"] = "SAMEORIGIN"
+    return out
+
+
 @login_required
 def game_analysis_detail(request, sports_data_id, market, pick):
     if is_free_user(request.user, request):
@@ -4690,6 +4824,8 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         "run_in_play_url": reverse("run_live_in_play_game", args=[sports_data_id]),
         "delete_all_in_play_url": reverse("delete_all_live_in_play_game", args=[sports_data_id]),
         "bovada_prep_url": reverse("bovada_bet_prep", args=[sports_data_id]) + f"?stake=250&market={market}&pick={pick}",
+        "covers_odds_url": _resolve_covers_odds_url(sports_data_id, raw_game=context_data or game),
+        "covers_embed_url": reverse("covers_odds_embed", args=[sports_data_id]) if sports_data_id else "",
         "continue_conversation_url": reverse("continue_game_conversation", args=[sports_data_id]),
         "similar_games_url": reverse("find_similar_historical_games_api", args=[sports_data_id]),
         "is_open_mode": True,
@@ -4885,6 +5021,8 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         "delete_snapshot_url": reverse("delete_analysis_snapshot", args=[snapshot.id]) if snapshot.id else "",
         "delete_all_in_play_url": reverse("delete_all_live_in_play_game", args=[snapshot.sports_data_id]) if snapshot.sports_data_id else "",
         "bovada_prep_url": reverse("bovada_bet_prep", args=[snapshot.sports_data_id]) + f"?stake=250&market={snapshot.market}&pick={snapshot.pick}",
+        "covers_odds_url": _resolve_covers_odds_url(snapshot.sports_data_id, raw_game=current_game or eval_game),
+        "covers_embed_url": reverse("covers_odds_embed", args=[snapshot.sports_data_id]) if snapshot.sports_data_id else "",
         "continue_conversation_url": reverse("continue_analysis_conversation", args=[snapshot.id]) if snapshot.id else "",
         "similar_games_url": reverse("find_similar_historical_games_api", args=[snapshot.sports_data_id]) if snapshot.sports_data_id else "",
         "is_open_mode": bool((request.GET.get("mode") or "").strip().lower() == "open"),

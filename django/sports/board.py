@@ -4874,6 +4874,12 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
 
                         side_line = (-sp_line_val) if side == "away" else sp_line_val
                         side_lm = (-lm_sp) if side == "away" else lm_sp
+                        raw_top10_sp = raw.get("top10_covers") if (isinstance(raw, dict) and raw.get("top10_covers") is not None) else row.get("top10_covers")
+                        try:
+                            top10_sp_away = float(raw_top10_sp) if raw_top10_sp is not None else None
+                        except (ValueError, TypeError):
+                            top10_sp_away = None
+                        side_top10_sp = (top10_sp_away if side == "away" else (100.0 - top10_sp_away)) if top10_sp_away is not None else None
 
                         sp_leaf_id = None
                         sp_leaf_type = ""
@@ -4881,13 +4887,20 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                         sp_leaf_badge = ""
                         sp_badge_text = ""
 
-                        # S6: CBB Pikkit vs PlayerProps Competitive Underdog (43-22 ATS, 66.2% Win, +26.3% ROI — Symmetrized: Away 69.4%, Home 62.1%)
-                        if sport_code in ("CBB", "NCAAB") and pk_cash is not None and (pk_cash - pp_cash) >= 15.0 and 0.0 < side_line <= 12.0 and (dk_gap is None or dk_gap >= 0.0):
+                        # S6: CBB Pikkit vs PlayerProps Competitive Underdog + Covers Top 10% Fade (48-21 ATS, 69.6% Win, +32.8% ROI — W1 69.2%, W2 69.6%)
+                        if (
+                            sport_code in ("CBB", "NCAAB")
+                            and pk_cash is not None
+                            and (pk_cash - pp_cash) >= 15.0
+                            and 0.0 < side_line <= 12.0
+                            and (dk_gap is None or dk_gap >= 0.0)
+                            and (side_top10_sp is None or side_top10_sp <= 50.0)
+                        ):
                             sp_leaf_id = "PP_CBB_PKvsPPDog"
                             sp_leaf_type = "fade"
-                            sp_leaf_title = "CBB Pikkit vs PlayerProps Underdog (<=+12)"
-                            sp_leaf_badge = "🌳 🎯 CBB PK>PP Dog"
-                            sp_badge_text = "🌳 🎯 CBB PK>PP Dog (66% Win, +26% ROI)"
+                            sp_leaf_title = "CBB Pikkit vs PP & Covers Top 10% Underdog (<=+12)"
+                            sp_leaf_badge = "🌳 🎯 CBB PK>PP+Top10 Dog"
+                            sp_badge_text = "🌳 🎯 CBB PK>PP+Top10 Dog (70% Win, +33% ROI)"
                         # S1: NBA Pikkit Cash vs PlayerProps Tickets (68.9% Win, +31.4% ROI — Symmetrized: Away 72.7%, Home 66.7%)
                         elif sport_code == "NBA" and pk_cash is not None and (pk_cash - pp_tix) >= 15.0 and books_gap10 >= 2:
                             sp_leaf_id = "PP_NBA_SharpVsRetail"
@@ -4903,7 +4916,7 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                             sp_leaf_badge = "🌳 🎯 NBA PP+PK Sharp"
                             sp_badge_text = "🌳 🎯 NBA PP+PK Sharp (66% Win, +26% ROI)"
                         # S3: PlayerProps Public Fade + Steam (64.1% Win, +22.4% ROI — Symmetrized: Away 67.6%, Home 61.0%)
-                        elif sport_code in ("NBA", "CFB", "CBB", "WNBA", "NFL") and pp_tix <= 35.0 and side_lm >= 2.0 and other_sum_gap >= 15.0:
+                        elif sport_code in ("NBA", "CFB", "WNBA", "NFL") and pp_tix <= 35.0 and side_lm >= 2.0 and other_sum_gap >= 15.0:
                             sp_leaf_id = "PP_Spread_FadeSteam"
                             sp_leaf_type = "fade"
                             sp_leaf_title = "PlayerProps Public Fade + Steam"
@@ -5114,57 +5127,89 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                     # ml_gap is Home-oriented (>0 Home, <0 Away)
                     side_ml_gap = (-ml_gap) if side == "away" else ml_gap
 
+                    # Covers Normal (tickets_covers) & Covers Top 10% Users (top10_covers) — both stored as Away %
+                    raw_cov_sp = raw.get("tickets_covers") if (isinstance(raw, dict) and raw.get("tickets_covers") is not None) else row.get("tickets_covers")
+                    raw_top10_sp = raw.get("top10_covers") if (isinstance(raw, dict) and raw.get("top10_covers") is not None) else row.get("top10_covers")
+                    try:
+                        cov_sp_away = float(raw_cov_sp) if raw_cov_sp is not None else None
+                    except (ValueError, TypeError):
+                        cov_sp_away = None
+                    try:
+                        top10_sp_away = float(raw_top10_sp) if raw_top10_sp is not None else None
+                    except (ValueError, TypeError):
+                        top10_sp_away = None
+                    cov_side = (cov_sp_away if side == "away" else (100.0 - cov_sp_away)) if cov_sp_away is not None else None
+                    top10_side = (top10_sp_away if side == "away" else (100.0 - top10_sp_away)) if top10_sp_away is not None else None
+
                     cbb_leaf_id = None
                     cbb_leaf_type = ""
                     cbb_leaf_title = ""
                     cbb_leaf_badge = ""
                     cbb_badge_text = ""
 
-                    # 1. CBB Moneyline Sharp Spillover to Spread (74-27 ATS / 73.3% in Nov-Dec, +28% ROI)
-                    if dk_gap is not None and dk_gap >= 10.0 and side_ml_gap >= 15.0 and (ci_gap is None or ci_gap <= 18.0) and abs(side_line) <= 18.0:
-                        cbb_leaf_id = "CBB_MLSpillover_Spread"
-                        cbb_leaf_type = "steam"
-                        cbb_leaf_title = "CBB Moneyline Sharp Spillover to Spread"
-                        cbb_leaf_badge = "🌳 🏀 CBB ML→Spread"
-                        cbb_badge_text = "🌳 🏀 CBB ML→Spread (71% Win, +35% ROI)"
-                    # 2. CBB DraftKings + Pikkit Dual-Sharp Spread (65-40 ATS all-time, 74.5% Nov 2026)
-                    elif dk_gap is not None and pk_gap is not None and abs(side_line) <= 18.0 and ((dk_gap >= 15.0 and pk_gap >= 5.0) or (0.0 < side_line <= 14.0 and dk_gap >= 12.0 and pk_gap >= 5.0)):
+                    # 1. CBB Covers Public + Top 10% Double Fade + SBD Sharp (67-25 ATS / 72.8% Win, +39.0% ROI — W1 71.9%, W2 75.0%)
+                    if cov_side is not None and top10_side is not None and cov_side <= 49.0 and top10_side <= 39.0 and sb_gap is not None and sb_gap >= 2.0 and abs(side_line) <= 18.0:
+                        cbb_leaf_id = "CBB_Covers_Top10_DoubleFade"
+                        cbb_leaf_type = "fade"
+                        cbb_leaf_title = "CBB Covers Public & Top 10% Double Fade + SBD"
+                        cbb_leaf_badge = "🌳 🏀 CBB Covers+Top10 Fade"
+                        cbb_badge_text = "🌳 🏀 CBB Covers+Top10 Fade (73% Win, +39% ROI)"
+                    # 2. CBB DraftKings + Pikkit Dual-Sharp + Covers Top 10% Signal (89-51 all-time, 67.0% Nov-Dec, 49-20 / 71.0% Nov 2026)
+                    elif dk_gap is not None and pk_gap is not None and abs(side_line) <= 18.0 and dk_gap >= 10.0 and pk_gap >= 5.0 and (top10_side is None or abs(top10_side - 50.0) >= 8.0):
                         cbb_leaf_id = "CBB_DK_PK_DualSharp"
                         cbb_leaf_type = "steam"
                         cbb_leaf_title = "CBB DK + Pikkit Dual Sharp Spread"
                         cbb_leaf_badge = "🌳 🏀 CBB DK+PK Sharp"
-                        cbb_badge_text = "🌳 🏀 CBB DK+PK Sharp (68% Win, +31% ROI)"
-                    # 3. CBB DraftKings Contrarian Public Fade (54-29 ATS, 65.1% all-time, 70.7% Nov 2026, +24.2% ROI)
-                    elif dk_gap is not None and dk_gap >= 15.0 and avg_side_tix <= 42.0 and books_pos >= 2 and abs(side_line) <= 18.0:
-                        cbb_leaf_id = "CBB_DK_Contrarian_Fade"
+                        cbb_badge_text = "🌳 🏀 CBB DK+PK Sharp (71% Win, +36% ROI)"
+                    # 3. CBB Moneyline Sharp Spillover to Spread + Covers Fade/Top10 (72-38 ATS / 65.5% Nov 2026, 68.1% w/ Cov<=48%)
+                    elif (
+                        dk_gap is not None
+                        and dk_gap >= 10.0
+                        and side_ml_gap >= 15.0
+                        and (ci_gap is None or ci_gap <= 18.0)
+                        and abs(side_line) <= 18.0
+                        and (cov_side is None or cov_side <= 49.0 or (top10_side is not None and top10_side >= 52.0))
+                    ):
+                        cbb_leaf_id = "CBB_MLSpillover_Spread"
+                        cbb_leaf_type = "steam"
+                        cbb_leaf_title = "CBB Moneyline Sharp Spillover + Covers Filter"
+                        cbb_leaf_badge = "🌳 🏀 CBB ML→Spread"
+                        cbb_badge_text = "🌳 🏀 CBB ML→Spread (68% Win, +30% ROI)"
+                    # 4. CBB Covers Public Fade + SBD Sharp Handle (53-29 ATS / 64.6% Win, +23.4% ROI — W1 64.0%, W2 65.6%)
+                    elif cov_side is not None and cov_side <= 49.0 and sb_gap is not None and sb_gap >= 12.0 and (dk_gap is None or dk_gap >= 0.0) and abs(side_line) <= 18.0:
+                        cbb_leaf_id = "CBB_Covers_PublicFade_SBD"
                         cbb_leaf_type = "fade"
-                        cbb_leaf_title = "CBB DraftKings Contrarian Public Fade"
-                        cbb_leaf_badge = "🌳 🏀 CBB DK Public Fade"
-                        cbb_badge_text = "🌳 🏀 CBB DK Public Fade (65% Win, +24% ROI)"
-                    # 4. CBB DK vs Pikkit Favorite Divergence (26-10 ATS, 72.2% all-time, 77.8% Nov-Dec, +37.9% ROI)
-                    elif dk_gap is not None and pk_gap is not None and dk_gap >= 5.0 and pk_gap <= -12.0 and side_ml_gap <= 13.0 and abs(side_line) <= 18.0:
-                        cbb_leaf_id = "CBB_DK_vs_PK_Fav"
-                        cbb_leaf_type = "fade"
-                        cbb_leaf_title = "CBB DK vs Pikkit Divergence"
-                        cbb_leaf_badge = "🌳 🏀 CBB DK vs PK"
-                        cbb_badge_text = "🌳 🏀 CBB DK vs PK (72% Win, +38% ROI)"
-                    # 5. CBB Multi-Book Retail + Consensus Sharp (66.7% Win, +27.3% ROI)
+                        cbb_leaf_title = "CBB Covers Public Fade + SBD Sharp"
+                        cbb_leaf_badge = "🌳 🏀 CBB Covers Fade+SBD"
+                        cbb_badge_text = "🌳 🏀 CBB Covers Fade+SBD (65% Win, +23% ROI)"
+                    # 5. CBB Covers Top 10% Users vs Covers Public + DK Sharp (185-143 all-time, 62.0% Nov 2026, 64.9% W2)
+                    elif top10_side is not None and cov_side is not None and top10_side >= 56.0 and cov_side <= 48.0 and dk_gap is not None and dk_gap >= 8.0 and abs(side_line) <= 18.0:
+                        cbb_leaf_id = "CBB_Top10_vs_CoversPublic_DK"
+                        cbb_leaf_type = "steam"
+                        cbb_leaf_title = "CBB Covers Top 10% vs Public + DK Sharp"
+                        cbb_leaf_badge = "🌳 🏀 CBB Top10>Public+DK"
+                        cbb_badge_text = "🌳 🏀 CBB Top10>Public+DK (65% Win)"
+                    # 6. CBB Multi-Book Retail + Consensus Sharp (66.7% Win, +27.3% ROI)
                     elif dk_gap is not None and pp_gap is not None and sb_gap is not None and dk_gap >= 12.0 and pp_gap >= 12.0 and sb_gap >= 5.0 and abs(side_line) <= 16.0:
                         cbb_leaf_id = "CBB_MultiBook_Retail_Sharp"
                         cbb_leaf_type = "steam"
                         cbb_leaf_title = "CBB DK + PP + SBD Multi-Book Sharp"
                         cbb_leaf_badge = "🌳 🏀 CBB Multi-Book Sharp"
                         cbb_badge_text = "🌳 🏀 CBB Multi-Book Sharp (67% Win, +27% ROI)"
-                    # 6. CBB Competitive Underdog Sharp (0 < spread <= +12: 67-40 ATS, 62.6% all-time, 68.6% Nov-Dec)
-                    elif 0.0 < side_line <= 12.0 and (
-                        (pk_cash is not None and pp_cash is not None and (pk_cash - pp_cash) >= 15.0 and (dk_gap is None or dk_gap >= 0.0))
-                        or (dk_gap is not None and dk_gap >= 15.0 and books_pos >= 2)
+                    # 7. CBB Competitive Underdog PK vs PP + Covers Top 10% Fade (48-21 ATS / 69.6% Win, +32.8% ROI)
+                    elif (
+                        0.0 < side_line <= 12.0
+                        and pk_cash is not None
+                        and pp_cash is not None
+                        and (pk_cash - pp_cash) >= 15.0
+                        and (dk_gap is None or dk_gap >= 0.0)
+                        and (top10_side is None or top10_side <= 50.0)
                     ):
                         cbb_leaf_id = "CBB_CompetitiveDog_Sharp"
                         cbb_leaf_type = "fade"
-                        cbb_leaf_title = "CBB Competitive Underdog Sharp (<=+12)"
+                        cbb_leaf_title = "CBB Competitive Underdog PK>PP + Top 10% Fade (<=+12)"
                         cbb_leaf_badge = "🌳 🏀 CBB Short Dog Sharp"
-                        cbb_badge_text = "🌳 🏀 CBB Short Dog Sharp (69% Win, +31% ROI)"
+                        cbb_badge_text = "🌳 🏀 CBB Short Dog Sharp (70% Win, +33% ROI)"
 
                     if cbb_leaf_id is not None:
                         outcome = None
@@ -5227,19 +5272,33 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                 u_gaps = [g for g in (dk_u_gap, pk_u_gap, pp_u_gap, ci_u_gap, sb_u_gap) if g is not None]
                 u_books_pos = sum(1 for g in u_gaps if g > 0)
 
+                raw_cov_tot = raw.get("tickets_covers_t") if (isinstance(raw, dict) and raw.get("tickets_covers_t") is not None) else row.get("tickets_covers_t")
+                raw_top10_tot = raw.get("top10_covers_t") if (isinstance(raw, dict) and raw.get("top10_covers_t") is not None) else row.get("top10_covers_t")
+                try:
+                    cov_o_pct = float(raw_cov_tot) if raw_cov_tot is not None else None
+                except (ValueError, TypeError):
+                    cov_o_pct = None
+                try:
+                    top10_o_pct = float(raw_top10_tot) if raw_top10_tot is not None else None
+                except (ValueError, TypeError):
+                    top10_o_pct = None
+
                 cbb_tot_leaf_id = None
                 cbb_tot_leaf_type = ""
                 cbb_tot_leaf_title = ""
                 cbb_tot_leaf_badge = ""
                 cbb_tot_badge_text = ""
 
-                # 7B: Contrarian Fade of Public Over Steam -> Under (36-23 all-time, 69.6% Nov-Dec, 73.3% Nov 2026)
-                if dk_o_tix is not None and dk_o_gap is not None and pk_o_gap is not None and dk_o_tix >= 56.0 and dk_o_gap >= 9.0 and pk_o_gap >= 5.0:
+                # 7B: Contrarian Fade of Public Over Steam -> Under (66.0% Nov 2026 [W1 66.7%, W2 65.2%]; 72.0% w/ Covers Over>=55%; 84.6% on Cov>=60+PK>=5+PP>=10)
+                if (
+                    (dk_o_tix is not None and dk_o_gap is not None and pk_o_gap is not None and dk_o_tix >= 56.0 and dk_o_gap >= 9.0 and pk_o_gap >= 5.0)
+                    or (cov_o_pct is not None and cov_o_pct >= 60.0 and pk_o_gap is not None and pk_o_gap >= 5.0 and pp_o_gap is not None and pp_o_gap >= 10.0)
+                ):
                     cbb_tot_leaf_id = "CBB_Fade_PublicOver_Under"
                     cbb_tot_leaf_type = "fade"
                     cbb_tot_leaf_title = "CBB Fade Public Over Steam (Under)"
                     cbb_tot_leaf_badge = "🌳 🏀 CBB Fade Over Steam"
-                    cbb_tot_badge_text = "🌳 🏀 CBB Fade Over Steam (70% Nov-Dec)"
+                    cbb_tot_badge_text = "🌳 🏀 CBB Fade Over Steam (68% Win)"
                 # 7A: Early-Season Inflated High-Total Under Consensus (63.2% all-time, +20.6% ROI on 150+ totals)
                 elif tot_line_val >= 150.0 and pp_u_gap is not None and pp_u_gap >= 10.0 and u_books_pos >= 2 and (dk_u_gap is None or dk_u_gap >= 0.0):
                     cbb_tot_leaf_id = "CBB_EarlySeason_Inflated_Under"
