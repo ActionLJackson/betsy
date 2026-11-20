@@ -467,6 +467,7 @@ def run_setup():
         FOR EACH ROW
         EXECUTE FUNCTION sports.sync_active_search_board_fn();
     """)
+    cur.execute("ALTER TABLE sports.data ENABLE ALWAYS TRIGGER trg_sync_active_search_board;")
 
     # Populate / refresh all active-window games right now
     cur.execute("TRUNCATE TABLE sports.active_search_board;")

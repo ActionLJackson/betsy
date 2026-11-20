@@ -405,7 +405,7 @@ def get_postgres_metrics():
         cur = conn.cursor(cursor_factory=psycopg2.extras.DictCursor)
         data["status"] = "ok"
 
-        # 1. Connections
+        # 1. Connections & Logical Replication Subscription Health
         cur.execute("SELECT state, count(*) FROM pg_stat_activity GROUP BY state;")
         for row in cur.fetchall():
             state = row["state"] or "idle"
@@ -415,6 +415,35 @@ def get_postgres_metrics():
                 data["active_connections"] += count
             else:
                 data["idle_connections"] += count
+
+        try:
+            cur.execute("""
+                SELECT s.subname, st.pid, st.received_lsn::text AS received_lsn, st.latest_end_lsn::text AS latest_end_lsn
+                FROM pg_subscription s
+                LEFT JOIN pg_stat_subscription st ON st.subid = s.oid
+                WHERE s.subenabled = TRUE;
+            """)
+            subs = cur.fetchall()
+            data["logical_subscriptions"] = []
+            for srow in subs:
+                sub_pid = srow["pid"]
+                healed = 0
+                if sub_pid is None:
+                    # Auto-heal subscriber-local team_translations rows (id >= 50000000) that block betsy_data_sub
+                    cur.execute("DELETE FROM sports.team_translations WHERE id >= 50000000;")
+                    healed = cur.rowcount or 0
+                    if healed > 0:
+                        conn.commit()
+                        print(f"[watchdog] Auto-healed {healed} subscriber-local sports.team_translations row(s) blocking {srow['subname']}")
+                data["logical_subscriptions"].append({
+                    "subname": srow["subname"],
+                    "pid": sub_pid,
+                    "received_lsn": srow["received_lsn"],
+                    "latest_end_lsn": srow["latest_end_lsn"],
+                    "auto_healed_translations": healed,
+                })
+        except Exception:
+            pass
 
         # 2. Long running queries (> 15s for active queries, > 60s for uncommitted idle transactions)
         cur.execute("""

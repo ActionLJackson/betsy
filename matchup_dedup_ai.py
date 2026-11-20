@@ -112,10 +112,32 @@ def canonicalize_school_or_team(name: str, sport: str = "") -> Set[str]:
     return keys
 
 
+_SUBSCRIBER_CONN_CACHE: Dict[int, bool] = {}
+
+
+def _is_logical_replication_subscriber(cur) -> bool:
+    conn_id = id(getattr(cur, "connection", cur))
+    if conn_id in _SUBSCRIBER_CONN_CACHE:
+        return _SUBSCRIBER_CONN_CACHE[conn_id]
+    is_sub = False
+    try:
+        cur.execute("SELECT EXISTS (SELECT 1 FROM pg_subscription WHERE subenabled = TRUE);")
+        row = cur.fetchone()
+        is_sub = bool(row and row[0])
+    except Exception:
+        is_sub = False
+    _SUBSCRIBER_CONN_CACHE[conn_id] = is_sub
+    return is_sub
+
+
 def save_learned_translation(cur, sport: str, raw_name: str, canonical_name: str, source: str = "agy") -> None:
     r_clean = re.sub(r"\s*\(N\)\s*$", "", (raw_name or "").strip(), flags=re.IGNORECASE).strip()
     c_clean = (canonical_name or "").strip()
     if not r_clean or not c_clean or r_clean.upper() == c_clean.upper():
+        return
+    # Never insert directly into sports.team_translations on a logical replication subscriber
+    # (e.g. betsy:5432), which would cause `conflict=insert_exists` when Primary (15432) replicates!
+    if _is_logical_replication_subscriber(cur):
         return
     try:
         cur.execute(
