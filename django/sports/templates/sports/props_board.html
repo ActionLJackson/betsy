@@ -779,9 +779,9 @@
                             DK {{ pm.dk_line }} <span style="font-weight: 500; color: #cbd5e1;">(O {{ pm.dk_over_am|default:"—" }} / U {{ pm.dk_under_am|default:"—" }})</span>
                         </div>
                         <div style="font-size: 11.5px; color: #94a3b8;">
-                            {% if pm.fd_line is not None %}FD {{ pm.fd_line }} · {% endif %}
+                            {% if pm.fd_line is not None %}FD {{ pm.fd_line }}{% if pm.dk_line_diff is not None or pm.dk_edge_pct is not None %} · {% endif %}{% elif pm.dk_line_diff is not None %}PK Main {{ pm.line_value }} · {% endif %}
                             {% if pm.dk_line_diff is not None %}Diff: <strong>{{ pm.dk_line_diff|floatformat:1 }}</strong>{% endif %}
-                            {% if pm.dk_edge_pct is not None %} · Edge: <strong style="color: #6ee7b7;">{{ pm.dk_edge_pct|floatformat:1 }}%</strong>{% endif %}
+                            {% if pm.dk_edge_pct is not None %} · Edge: <strong style="color: {% if pm.dk_edge_pct > 0 %}#6ee7b7{% else %}#94a3b8{% endif %};">{% if pm.dk_edge_pct > 0 %}+{% endif %}{{ pm.dk_edge_pct|floatformat:1 }}%</strong>{% endif %}
                         </div>
                     {% else %}
                         <span class="muted">—</span>
@@ -917,7 +917,7 @@
                             {% if row.fd_prop_line is not None %}
                                 <span title="FanDuel comparison line">FD: <strong>{{ row.fd_prop_line }}</strong></span> ·
                             {% elif row.dk_consensus_line is not None %}
-                                <span title="Market consensus comparison line">FD/Cons: <strong>{{ row.dk_consensus_line }}</strong></span> ·
+                                <span title="Verified main-line consensus benchmark">PK Main: <strong>{{ row.dk_consensus_line }}</strong></span> ·
                             {% endif %}
                             {% if row.dk_line_diff is not None %}
                                 <span title="Line cushion in stat units between DK and FD">Cushion: <strong style="color: {% if row.dk_line_diff > 0 %}#6ee7b7{% else %}#cbd5e1{% endif %};">{{ row.dk_line_diff|floatformat:1 }}</strong></span>

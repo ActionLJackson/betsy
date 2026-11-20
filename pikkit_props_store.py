@@ -171,6 +171,8 @@ def ensure_pikkit_prop_table(cur) -> None:
         "ALTER TABLE sports.pikkit_prop_markets ADD COLUMN IF NOT EXISTS dk_over_odds_am INTEGER",
         "ALTER TABLE sports.pikkit_prop_markets ADD COLUMN IF NOT EXISTS dk_under_odds_am INTEGER",
         "ALTER TABLE sports.pikkit_prop_markets ADD COLUMN IF NOT EXISTS fd_line DOUBLE PRECISION",
+        "ALTER TABLE sports.pikkit_prop_markets ADD COLUMN IF NOT EXISTS fd_over_odds_am INTEGER",
+        "ALTER TABLE sports.pikkit_prop_markets ADD COLUMN IF NOT EXISTS fd_under_odds_am INTEGER",
         "ALTER TABLE sports.pikkit_prop_markets ADD COLUMN IF NOT EXISTS dk_line_diff DOUBLE PRECISION",
         "ALTER TABLE sports.pikkit_prop_markets ADD COLUMN IF NOT EXISTS dk_edge_pct DOUBLE PRECISION",
         "ALTER TABLE sports.pikkit_prop_markets ADD COLUMN IF NOT EXISTS linked_mid INTEGER",
@@ -1024,7 +1026,11 @@ def sync_pikkit_props_to_temp_picks(conn, days: int = 35) -> Dict[str, int]:
                         continue
                     if not _stat_compatible(p_stat or "other", pm[6] or "other"):
                         continue
-                    line_dist = abs(float(pm[7]) - float(p_line)) if (pm[7] is not None and p_line is not None) else 9.9
+                    line_dist = abs(float(pm[7]) - float(p_line)) if (pm[7] is not None and p_line is not None) else 0.0
+                    max_link_dist = 12.0 if "yards" in str(pm[6] or "") else 2.5
+                    if pm[7] is not None and p_line is not None and line_dist > max_link_dist:
+                        # Do not attach an SGP alternate milestone (e.g. 14.5 @ -441) onto a 21.5 main-line prop
+                        continue
                     has_pct = 1 if pm[11] is not None else 0
                     slips = int(pm[10] or 0)
                     scored_cands.append((1 if exact_name else 0, has_pct, -line_dist, slips, pm))

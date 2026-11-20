@@ -176,6 +176,49 @@ def fetch_sharp_prop_page(
     return [], False
 
 
+MAX_SANE_MAIN_LINE_GAP: Dict[str, float] = {
+    "points": 6.5,
+    "rebounds": 4.0,
+    "assists": 4.0,
+    "threes": 2.5,
+    "shots": 2.5,
+    "pitcher_strikeouts": 2.5,
+    "receptions": 2.5,
+    "total_bases": 2.5,
+    "hits": 2.0,
+    "passing_yards": 45.0,
+    "rushing_yards": 20.0,
+    "receiving_yards": 20.0,
+}
+
+
+def is_valid_pikkit_main_line(
+    pk_line: Optional[float],
+    pk_over_am: Optional[int],
+    pk_under_am: Optional[int],
+    pk_source_type: str = "",
+) -> bool:
+    """
+    Returns True ONLY when Pikkit's recorded prop line has genuine ~50/50 main-line juice,
+    rejecting watered-down SGP/parlay alternate milestones (e.g. Over 14.5 @ -441, Under 24.5 @ -3085,
+    or +200 escalator milestones).
+    """
+    if pk_line is None:
+        return False
+    src = (pk_source_type or "").strip().lower()
+    if pk_over_am is not None and pk_under_am is not None:
+        if pk_over_am == 0 or pk_under_am == 0:
+            return False
+        return (-155 <= int(pk_over_am) <= 130) and (-155 <= int(pk_under_am) <= 130)
+    # Single-sided odds on 'popular_pick' rows are almost always SGP alt milestones
+    if src == "popular_pick":
+        return False
+    single_am = pk_over_am if pk_over_am is not None else pk_under_am
+    if single_am is None or single_am == 0:
+        return False
+    return -130 <= int(single_am) <= 110
+
+
 def compute_dk_differential_metrics(
     stat_canon: str,
     dk_line: float,
@@ -187,14 +230,36 @@ def compute_dk_differential_metrics(
     pk_line: Optional[float],
     pk_over_pct: Optional[float],
     pk_slips: int,
+    pk_over_am: Optional[int] = None,
+    pk_under_am: Optional[int] = None,
+    pk_source_type: str = "",
 ) -> Dict[str, Any]:
     """
-    Evaluates both OVER and UNDER directions on DraftKings vs FanDuel/Pikkit consensus,
-    returning the best side's line cushion (`dk_line_diff`), estimated edge % (`dk_edge_pct`),
-    and whether it qualifies as a promoted `DK Differential` prop.
+    Evaluates both OVER and UNDER directions on DraftKings vs FanDuel main line (primary)
+    or verified two-way Pikkit main line (fallback when FD is unavailable). Never averages
+    FanDuel with Pikkit and never compares DraftKings main lines against Pikkit alt/SGP milestones.
     """
-    ref_lines = [x for x in (fd_line, pk_line) if x is not None]
-    consensus_line = round(sum(ref_lines) / len(ref_lines), 2) if ref_lines else dk_line
+    max_gap = MAX_SANE_MAIN_LINE_GAP.get(stat_canon, 5.0)
+    has_valid_fd = (
+        fd_line is not None
+        and fd_over_am is not None
+        and fd_under_am is not None
+        and -175 <= int(fd_over_am) <= 150
+        and -175 <= int(fd_under_am) <= 150
+        and abs(float(dk_line) - float(fd_line)) <= max_gap
+    )
+    has_valid_pk = (
+        is_valid_pikkit_main_line(pk_line, pk_over_am, pk_under_am, pk_source_type)
+        and pk_line is not None
+        and abs(float(dk_line) - float(pk_line)) <= max_gap
+    )
+
+    if has_valid_fd:
+        consensus_line: Optional[float] = float(fd_line)
+    elif has_valid_pk and pk_line is not None:
+        consensus_line = float(pk_line)
+    else:
+        consensus_line = None
 
     # Typical value of 1.0 stat unit in win-probability percentage points by stat category
     unit_prob_weight = {
@@ -221,20 +286,28 @@ def compute_dk_differential_metrics(
         if dk_imp is None:
             continue
 
-        line_cushion = (dk_line - consensus_line) if side == "UNDER" else (consensus_line - dk_line)
+        line_cushion: Optional[float] = None
+        price_edge_pct: Optional[float] = None
 
-        # Fair probability estimate from FanDuel if available
-        price_edge_pct = 0.0
-        if fd_line is not None and fd_over_am is not None and fd_under_am is not None:
-            fd_o_imp = american_to_implied(fd_over_am) or 0.52
-            fd_u_imp = american_to_implied(fd_under_am) or 0.52
+        if has_valid_fd and fd_line is not None and fd_over_am is not None and fd_under_am is not None:
+            fd_o_imp = american_to_implied(fd_over_am) or 0.5238
+            fd_u_imp = american_to_implied(fd_under_am) or 0.5238
             vig_sum = fd_o_imp + fd_u_imp
             fd_fair_side = (fd_u_imp / vig_sum) if side == "UNDER" else (fd_o_imp / vig_sum)
-            fd_cushion = (dk_line - fd_line) if side == "UNDER" else (fd_line - dk_line)
-            est_win_prob = min(0.82, max(0.18, fd_fair_side + (fd_cushion * unit_prob_weight / 100.0)))
+            line_cushion = (dk_line - fd_line) if side == "UNDER" else (fd_line - dk_line)
+            est_win_prob = min(0.82, max(0.18, fd_fair_side + (line_cushion * unit_prob_weight / 100.0)))
             price_edge_pct = round((est_win_prob - dk_imp) * 100.0, 2)
-        else:
-            price_edge_pct = round(line_cushion * unit_prob_weight, 2)
+        elif has_valid_pk and pk_line is not None:
+            line_cushion = (dk_line - pk_line) if side == "UNDER" else (pk_line - dk_line)
+            if pk_over_am is not None and pk_under_am is not None:
+                pk_o_imp = american_to_implied(pk_over_am) or 0.5238
+                pk_u_imp = american_to_implied(pk_under_am) or 0.5238
+                vig_sum = pk_o_imp + pk_u_imp
+                pk_fair_side = (pk_u_imp / vig_sum) if side == "UNDER" else (pk_o_imp / vig_sum)
+            else:
+                pk_fair_side = 0.50
+            est_win_prob = min(0.80, max(0.20, pk_fair_side + (line_cushion * unit_prob_weight / 100.0)))
+            price_edge_pct = round((est_win_prob - dk_imp) * 100.0, 2)
 
         # Check promotion eligibility
         qualifies = False
@@ -253,57 +326,78 @@ def compute_dk_differential_metrics(
             "pitcher_strikeouts": 4.5,
         }.get(stat_canon, 1.5)
 
-        if playable_juice and dk_line >= min_line_floor:
+        ref_lbl = f"FD {consensus_line}" if has_valid_fd else f"PK {consensus_line}"
+        if playable_juice and dk_line >= min_line_floor and line_cushion is not None and price_edge_pct is not None:
             if stat_canon in ("passing_yards", "rushing_yards", "receiving_yards"):
                 min_diff = 8.0 if stat_canon == "passing_yards" else 4.0
                 if line_cushion >= min_diff and price_edge_pct >= 3.5:
                     qualifies = True
-                    reason_tag = f"DK {line_cushion:+.1f} yd cushion vs {consensus_line}"
+                    reason_tag = f"DK {line_cushion:+.1f} yd cushion vs {ref_lbl}"
             elif stat_canon == "points":
                 if line_cushion >= 1.0 and price_edge_pct >= 3.5:
                     qualifies = True
-                    reason_tag = f"DK {line_cushion:+.1f} pt cushion vs {consensus_line}"
+                    reason_tag = f"DK {line_cushion:+.1f} pt cushion vs {ref_lbl}"
             else:
                 if line_cushion >= 1.0 and price_edge_pct >= 4.0:
                     qualifies = True
-                    reason_tag = f"DK {line_cushion:+.1f} line cushion vs {consensus_line}"
+                    reason_tag = f"DK {line_cushion:+.1f} line cushion vs {ref_lbl}"
                 elif line_cushion >= 0.5 and price_edge_pct >= 6.5:
                     qualifies = True
-                    reason_tag = f"DK +{price_edge_pct:.1f}% edge vs FD ({consensus_line})"
+                    reason_tag = f"DK +{price_edge_pct:.1f}% edge vs {ref_lbl}"
 
             # Same-line major DraftKings price outlier vs FanDuel (>= 6.5% EV edge)
-            if not qualifies and fd_line is not None and abs(dk_line - fd_line) < 0.05 and price_edge_pct >= 6.5 and dk_am >= -125:
+            if not qualifies and has_valid_fd and fd_line is not None and abs(dk_line - fd_line) < 0.05 and price_edge_pct >= 6.5 and dk_am >= -125:
                 qualifies = True
                 fd_comp_am = fd_under_am if side == "UNDER" else fd_over_am
                 reason_tag = f"DK {dk_am:+d} vs FD {fd_comp_am:+d} (+{price_edge_pct:.1f}% edge)"
 
-            # Pikkit Ultra-Popular Public Over Crowd Fade with playable DK Under juice
-            if (
-                not qualifies
-                and side == "UNDER"
-                and pk_over_pct is not None
-                and dk_am >= -130
-                and (pk_line is None or dk_line >= pk_line)
-            ):
-                if (pk_over_pct >= 85.0 and pk_slips >= 25) or (pk_over_pct >= 65.0 and pk_slips >= 350):
-                    qualifies = True
-                    price_edge_pct = max(price_edge_pct, round((pk_over_pct - 50.0) * 0.22, 1))
-                    reason_tag = f"DK {dk_am:+d} Fade {pk_over_pct:.0f}% Public Over ({pk_slips} slips)"
+        # Pikkit Ultra-Popular Public Over Crowd Fade with playable DK Under juice
+        # ONLY valid when Pikkit's crowd split is on the SAME line (within 1.0 stat unit of DK's line),
+        # never when public bettors took a watered-down alt milestone!
+        same_line_crowd = (
+            pk_line is not None
+            and abs(float(dk_line) - float(pk_line)) <= (3.5 if "yards" in stat_canon else 1.0)
+            and float(dk_line) >= float(pk_line)
+        )
+        if (
+            playable_juice
+            and dk_line >= min_line_floor
+            and not qualifies
+            and side == "UNDER"
+            and pk_over_pct is not None
+            and dk_am >= -130
+            and same_line_crowd
+        ):
+            if (pk_over_pct >= 85.0 and pk_slips >= 25) or (pk_over_pct >= 65.0 and pk_slips >= 350):
+                qualifies = True
+                crowd_edge = round((pk_over_pct - 50.0) * 0.22, 1)
+                price_edge_pct = max(price_edge_pct, crowd_edge) if price_edge_pct is not None else crowd_edge
+                if line_cushion is None and pk_line is not None:
+                    line_cushion = round(float(dk_line) - float(pk_line), 2)
+                    consensus_line = float(pk_line)
+                reason_tag = f"DK {dk_am:+d} Fade {pk_over_pct:.0f}% Public Over ({pk_slips} slips)"
 
         candidates.append({
             "direction": side,
             "dk_odds_am": dk_am,
             "consensus_line": consensus_line,
-            "dk_line_diff": round(line_cushion, 2),
+            "dk_line_diff": round(line_cushion, 2) if line_cushion is not None else None,
             "dk_edge_pct": price_edge_pct,
             "qualifies": qualifies,
             "reason_tag": reason_tag,
         })
 
     if not candidates:
-        return {"qualifies": False, "dk_line_diff": 0.0, "dk_edge_pct": 0.0, "consensus_line": consensus_line}
+        return {"qualifies": False, "dk_line_diff": None, "dk_edge_pct": None, "consensus_line": consensus_line}
 
-    candidates.sort(key=lambda c: (1 if c["qualifies"] else 0, c["dk_edge_pct"], c["dk_line_diff"]), reverse=True)
+    candidates.sort(
+        key=lambda c: (
+            1 if c["qualifies"] else 0,
+            c["dk_edge_pct"] if c["dk_edge_pct"] is not None else -999.0,
+            c["dk_line_diff"] if c["dk_line_diff"] is not None else -999.0,
+        ),
+        reverse=True,
+    )
     return candidates[0]
 
 
@@ -601,16 +695,20 @@ def main() -> int:
 
     # Load Pikkit prop markets for matched games so we can join Pikkit lines/crowds with DK/FD
     sd_ids = list({bg[0] for bg in board_games})
-    pk_lookup: Dict[Tuple[int, str, str], Tuple[Any, ...]] = {}
+    pk_lookup_all: Dict[Tuple[int, str, str], List[Tuple[Any, ...]]] = {}
     if sd_ids:
         with conn.cursor() as cur:
             cur.execute(
                 """
                 SELECT id, sports_data_id, player_name, stat_type, line_value,
-                       over_pick_pct, COALESCE(paired_picks, market_total_picks, pop_pick_count, 0) AS slips
+                       over_pick_pct, COALESCE(paired_picks, market_total_picks, pop_pick_count, 0) AS slips,
+                       over_odds_am, under_odds_am, COALESCE(source_type, '') AS source_type
                 FROM sports.pikkit_prop_markets
                 WHERE sports_data_id = ANY(%s)
-                ORDER BY COALESCE(paired_picks, market_total_picks, pop_pick_count, 0) DESC
+                ORDER BY
+                    CASE WHEN over_odds_am IS NOT NULL AND under_odds_am IS NOT NULL THEN 0 ELSE 1 END ASC,
+                    CASE WHEN COALESCE(source_type, '') = 'popular_pick' THEN 1 ELSE 0 END ASC,
+                    COALESCE(paired_picks, market_total_picks, pop_pick_count, 0) DESC
                 """,
                 (sd_ids,),
             )
@@ -618,8 +716,8 @@ def main() -> int:
                 pm_sd = int(pm_row[1])
                 pm_pnorm = norm_player(pm_row[2] or "")
                 pm_stat = str(pm_row[3] or "")
-                if pm_pnorm and (pm_sd, pm_pnorm, pm_stat) not in pk_lookup:
-                    pk_lookup[(pm_sd, pm_pnorm, pm_stat)] = pm_row
+                if pm_pnorm:
+                    pk_lookup_all.setdefault((pm_sd, pm_pnorm, pm_stat), []).append(pm_row)
 
     promoted_count = 0
     enriched_pm_count = 0
@@ -636,10 +734,14 @@ def main() -> int:
             home_team = bg[4]
             dk_id = bg[5] or f"{today_str.replace('-', '')}{sport}{sd_id}"
 
-            pm_match = pk_lookup.get((sd_id, p_norm, stat_canon))
+            pm_rows = pk_lookup_all.get((sd_id, p_norm, stat_canon), [])
+            pm_match = pm_rows[0] if pm_rows else None
             pk_line = float(pm_match[4]) if (pm_match and pm_match[4] is not None) else None
             pk_over_pct = float(pm_match[5]) if (pm_match and pm_match[5] is not None) else None
             pk_slips = int(pm_match[6] or 0) if pm_match else 0
+            pk_over_am = int(pm_match[7]) if (pm_match and pm_match[7] is not None) else None
+            pk_under_am = int(pm_match[8]) if (pm_match and pm_match[8] is not None) else None
+            pk_src_type = str(pm_match[9] or "") if pm_match else ""
 
             metrics = compute_dk_differential_metrics(
                 stat_canon=stat_canon,
@@ -652,38 +754,67 @@ def main() -> int:
                 pk_line=pk_line,
                 pk_over_pct=pk_over_pct,
                 pk_slips=pk_slips,
+                pk_over_am=pk_over_am,
+                pk_under_am=pk_under_am,
+                pk_source_type=pk_src_type,
             )
 
-            if pm_match and not args.dry_run:
-                u_pct = round(100.0 - pk_over_pct, 2) if pk_over_pct is not None else None
-                c_diff = round(abs(2.0 * pk_over_pct - 100.0), 2) if pk_over_pct is not None else None
-                cur.execute(
-                    """
-                    UPDATE sports.pikkit_prop_markets
-                    SET dk_line = %s,
-                        dk_over_odds_am = %s,
-                        dk_under_odds_am = %s,
-                        fd_line = %s,
-                        dk_line_diff = %s,
-                        dk_edge_pct = %s,
-                        under_pick_pct = COALESCE(%s, under_pick_pct),
-                        crowd_diff_pct = COALESCE(%s, crowd_diff_pct),
-                        updated_at = NOW()
-                    WHERE id = %s
-                    """,
-                    (
-                        dk["line"],
-                        dk.get("over_am"),
-                        dk.get("under_am"),
-                        fd.get("line"),
-                        metrics.get("dk_line_diff"),
-                        metrics.get("dk_edge_pct"),
-                        u_pct,
-                        c_diff,
-                        int(pm_match[0]),
-                    ),
-                )
-                enriched_pm_count += 1
+            if pm_rows and not args.dry_run:
+                for row_pm in pm_rows:
+                    r_pk_line = float(row_pm[4]) if row_pm[4] is not None else None
+                    r_pk_opct = float(row_pm[5]) if row_pm[5] is not None else None
+                    r_pk_slips = int(row_pm[6] or 0)
+                    r_pk_oam = int(row_pm[7]) if row_pm[7] is not None else None
+                    r_pk_uam = int(row_pm[8]) if row_pm[8] is not None else None
+                    r_pk_src = str(row_pm[9] or "")
+                    row_metrics = compute_dk_differential_metrics(
+                        stat_canon=stat_canon,
+                        dk_line=dk["line"],
+                        dk_over_am=dk.get("over_am"),
+                        dk_under_am=dk.get("under_am"),
+                        fd_line=fd.get("line"),
+                        fd_over_am=fd.get("over_am"),
+                        fd_under_am=fd.get("under_am"),
+                        pk_line=r_pk_line,
+                        pk_over_pct=r_pk_opct,
+                        pk_slips=r_pk_slips,
+                        pk_over_am=r_pk_oam,
+                        pk_under_am=r_pk_uam,
+                        pk_source_type=r_pk_src,
+                    )
+                    u_pct = round(100.0 - r_pk_opct, 2) if r_pk_opct is not None else None
+                    c_diff = round(abs(2.0 * r_pk_opct - 100.0), 2) if r_pk_opct is not None else None
+                    cur.execute(
+                        """
+                        UPDATE sports.pikkit_prop_markets
+                        SET dk_line = %s,
+                            dk_over_odds_am = %s,
+                            dk_under_odds_am = %s,
+                            fd_line = %s,
+                            fd_over_odds_am = %s,
+                            fd_under_odds_am = %s,
+                            dk_line_diff = %s,
+                            dk_edge_pct = %s,
+                            under_pick_pct = COALESCE(%s, under_pick_pct),
+                            crowd_diff_pct = COALESCE(%s, crowd_diff_pct),
+                            updated_at = NOW()
+                        WHERE id = %s
+                        """,
+                        (
+                            dk["line"],
+                            dk.get("over_am"),
+                            dk.get("under_am"),
+                            fd.get("line"),
+                            fd.get("over_am"),
+                            fd.get("under_am"),
+                            row_metrics.get("dk_line_diff"),
+                            row_metrics.get("dk_edge_pct"),
+                            u_pct,
+                            c_diff,
+                            int(row_pm[0]),
+                        ),
+                    )
+                    enriched_pm_count += 1
 
             # Also enrich any existing VSiN / DrChao / JD prop in temp.picks matching this player+stat+game
             if not args.dry_run:

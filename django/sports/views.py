@@ -1827,10 +1827,10 @@ def props_board(request):
             continue
         o_pct_f = float(o_pct) if o_pct is not None else None
         u_pct_f = round(100.0 - o_pct_f, 1) if o_pct_f is not None else None
-        # Determine direction: if dk_line_diff < 0 or public heavily on Over (>=65%), lean UNDER; else if dk_line_diff > 0 or Under heavy, determine best edge side
-        if dk_diff is not None and float(dk_diff) != 0:
-            # In pikkit_prop_markets, dk_line > fd_line favors UNDER on DK; dk_line < fd_line favors OVER on DK
-            p_dir = "UNDER" if (dk_l is not None and fd_l is not None and float(dk_l) >= float(fd_l)) else "OVER"
+        # Determine direction: compare DK line against reference benchmark (FD primary, Pikkit fallback)
+        ref_cmp = float(fd_l) if fd_l is not None else (float(l_val) if l_val is not None else None)
+        if dk_diff is not None and float(dk_diff) != 0 and dk_l is not None and ref_cmp is not None:
+            p_dir = "UNDER" if float(dk_l) >= ref_cmp else "OVER"
         elif o_pct_f is not None:
             p_dir = "UNDER" if o_pct_f >= 58.0 else ("OVER" if o_pct_f <= 42.0 else "UNDER")
         else:
@@ -1879,7 +1879,8 @@ def props_board(request):
             "pk_under_odds": u_am,
             "pk_crowd_delta": c_delta,
             "dk_prop_line": float(dk_l) if dk_l is not None else None,
-            "fd_prop_line": float(fd_l) if fd_l is not None else (float(l_val) if l_val is not None else None),
+            "fd_prop_line": float(fd_l) if fd_l is not None else None,
+            "dk_consensus_line": float(fd_l) if fd_l is not None else (float(l_val) if (dk_diff is not None and l_val is not None) else None),
             "dk_prop_odds": disp_odds,
             "dk_line_diff": abs(float(dk_diff)) if dk_diff is not None else None,
             "dk_edge_pct": float(dk_edge) if dk_edge is not None else None,
