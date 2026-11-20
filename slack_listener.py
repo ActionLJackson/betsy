@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 import logging
-logging.basicConfig(level=logging.DEBUG)
 import sys
+try:
+    sys.stdout.reconfigure(line_buffering=True)
+    sys.stderr.reconfigure(line_buffering=True)
+except Exception:
+    pass
+logging.basicConfig(level=logging.INFO)
+logging.getLogger("slack_sdk").setLevel(logging.INFO)
 import os
 import json
 import subprocess
@@ -740,19 +746,71 @@ def launch_analysis_provider(provider_key, pick, mid, message_ts, gameid, sport,
     subprocess.Popen(cmd, cwd=cwd_path, env=env)
     print(f"Successfully launched background {provider['label']} analysis.")
 
-def add_slack_reaction(channel, timestamp, name):
-    try:
-        web_client.reactions_add(channel=channel, name=name, timestamp=timestamp)
-        print(f"Added reaction :{name}: to message {timestamp}")
-    except Exception as e:
-        print(f"Error adding reaction :{name}: {e}")
+def add_slack_reaction(channel, timestamp, name, preferred_client=None):
+    clients = []
+    for cl in (preferred_client, web_client, gemini_web_client, openai_web_client, read_web_client):
+        if cl and cl not in clients:
+            clients.append(cl)
+    last_err = None
+    for cl in clients:
+        try:
+            cl.reactions_add(channel=channel, name=name, timestamp=timestamp)
+            print(f"Added reaction :{name}: to message {timestamp}")
+            return
+        except Exception as e:
+            err_code = getattr(e, "response", {}).get("error") if hasattr(e, "response") else ""
+            if err_code == "already_reacted":
+                return
+            last_err = e
+            if err_code in ("channel_not_found", "not_in_channel", "missing_scope"):
+                continue
+            break
+    if last_err:
+        print(f"Error adding reaction :{name}: {last_err}")
 
-def remove_slack_reaction(channel, timestamp, name):
+def remove_slack_reaction(channel, timestamp, name, preferred_client=None):
+    for cl in (preferred_client, web_client, gemini_web_client, openai_web_client, read_web_client):
+        if not cl:
+            continue
+        try:
+            cl.reactions_remove(channel=channel, name=name, timestamp=timestamp)
+            print(f"Removed reaction :{name}: from message {timestamp}")
+        except Exception as e:
+            err_code = getattr(e, "response", {}).get("error") if hasattr(e, "response") else ""
+            if err_code in ("no_reaction", "channel_not_found", "not_in_channel", "missing_scope"):
+                continue
+            print(f"Error removing reaction :{name}: {e}")
+
+
+def post_bot_chat_reply(bot_client, bot_user_id: str, bot_label: str, channel: str, thread_ts: str, text: str):
     try:
-        web_client.reactions_remove(channel=channel, name=name, timestamp=timestamp)
-        print(f"Removed reaction :{name}: from message {timestamp}")
+        return bot_client.chat_postMessage(channel=channel, thread_ts=thread_ts, text=text)
     except Exception as e:
-        print(f"Error removing reaction :{name}: {e}")
+        err_code = getattr(e, "response", {}).get("error") if hasattr(e, "response") else ""
+        if err_code in ("not_in_channel", "channel_not_found"):
+            try:
+                bot_client.conversations_join(channel=channel)
+            except Exception:
+                pass
+            if bot_user_id:
+                try:
+                    web_client.conversations_invite(channel=channel, users=bot_user_id)
+                    print(f"Auto-invited {bot_label} ({bot_user_id}) into channel {channel}")
+                except Exception as inv_err:
+                    print(f"Auto-invite info for {bot_label} on {channel}: {inv_err}")
+            try:
+                return bot_client.chat_postMessage(channel=channel, thread_ts=thread_ts, text=text)
+            except Exception:
+                pass
+        # Final fallback via main web_client or read_web_client so reply is never lost
+        prefixed = f"*[{bot_label}]*\n{text}"
+        for fallback_cl in (web_client, read_web_client, gemini_web_client):
+            if fallback_cl and fallback_cl is not bot_client:
+                try:
+                    return fallback_cl.chat_postMessage(channel=channel, thread_ts=thread_ts, text=prefixed)
+                except Exception:
+                    continue
+        raise e
 
 def env_timeout(name, default):
     try:
@@ -869,8 +927,7 @@ def handle_ai_thread_request(channel, thread_ts, user_msg_ts, requested_provider
         # Fallback: match by parent message text if slack_message_id not matched
         if not pick_row:
             try:
-                res = web_client.conversations_replies(channel=channel, ts=thread_ts, limit=1)
-                messages = res.get("messages", [])
+                messages = fetch_slack_thread_messages(channel=channel, thread_ts=thread_ts, limit=1)
                 if messages:
                     p_text = messages[0].get("text", "")
                     c.execute("""
@@ -999,8 +1056,7 @@ def _lookup_thread_pick_context(channel: str, thread_ts: str | None) -> str:
         )
         pick_row = c.fetchone()
         if not pick_row:
-            res = web_client.conversations_replies(channel=channel, ts=thread_ts, limit=1)
-            messages = res.get("messages", [])
+            messages = fetch_slack_thread_messages(channel=channel, thread_ts=thread_ts, limit=1)
             if messages:
                 p_text = messages[0].get("text", "")
                 c.execute(
@@ -1102,6 +1158,7 @@ def _run_agy_chat_prompt(prompt: str, model: str, effort: str, machine: str) -> 
     """
     target_machine = normalize_machine_label(machine)
     is_on_mac = sys.platform == "darwin"
+    cli_model = resolve_agy_cli_model(model, effort)
 
     def _run_on_lightsail() -> tuple[str, str]:
         if not is_on_mac:
@@ -1110,20 +1167,20 @@ def _run_agy_chat_prompt(prompt: str, model: str, effort: str, machine: str) -> 
                 agy_bin,
                 "--print",
                 prompt,
-                f"--model={model}",
-                f"--effort={effort}",
+                f"--model={cli_model}",
                 "--print-timeout=240s",
                 "--dangerously-skip-permissions",
             ]
             res = subprocess.run(cmd, cwd=REPO_DIR, capture_output=True, text=True, timeout=255)
             if res.returncode == 0 and (res.stdout or "").strip():
                 return res.stdout.strip(), "Lightsail"
+            print(f"[gemini-chat] Lightsail agy exited rc={res.returncode}: {(res.stderr or res.stdout or '')[:300]}")
             return "", ""
         else:
             remote_py = (
                 "import subprocess, sys; p = sys.stdin.read(); "
-                f"r = subprocess.run(['/usr/local/bin/agy', '--print', p, '--model={model}', '--effort={effort}', '--print-timeout=240s', '--dangerously-skip-permissions'], capture_output=True, text=True, timeout=250); "
-                "sys.stdout.write(r.stdout or ''); sys.exit(0 if (r.returncode == 0 and (r.stdout or '').strip()) else 1)"
+                f"r = subprocess.run(['/usr/local/bin/agy', '--print', p, '--model={cli_model}', '--print-timeout=240s', '--dangerously-skip-permissions'], capture_output=True, text=True, timeout=250); "
+                "sys.stdout.write(r.stdout or ''); sys.stderr.write(r.stderr or ''); sys.exit(0 if (r.returncode == 0 and (r.stdout or '').strip()) else 1)"
             )
             res = subprocess.run(
                 [
@@ -1138,6 +1195,7 @@ def _run_agy_chat_prompt(prompt: str, model: str, effort: str, machine: str) -> 
             )
             if res.returncode == 0 and (res.stdout or "").strip():
                 return res.stdout.strip(), "Lightsail"
+            print(f"[gemini-chat] Remote Lightsail agy exited rc={res.returncode}: {(res.stderr or res.stdout or '')[:300]}")
             return "", ""
 
     def _run_on_mac_studio(runner: str = "agy") -> tuple[str, str]:
@@ -1147,17 +1205,17 @@ def _run_agy_chat_prompt(prompt: str, model: str, effort: str, machine: str) -> 
                 agy_bin,
                 "--print",
                 prompt,
-                f"--model={model}",
-                f"--effort={effort}",
+                f"--model={cli_model}",
                 "--print-timeout=240s",
                 "--dangerously-skip-permissions",
             ]
             res = subprocess.run(cmd, cwd=REPO_DIR, capture_output=True, text=True, timeout=255)
             if res.returncode == 0 and (res.stdout or "").strip():
                 return res.stdout.strip(), "Mac Studio"
+            print(f"[gemini-chat] Local Mac Studio agy exited rc={res.returncode}: {(res.stderr or res.stdout or '')[:300]}")
             return "", ""
         else:
-            return _call_mac_studio_over_tunnel(prompt=prompt, model=model, effort=effort, runner=runner)
+            return _call_mac_studio_over_tunnel(prompt=prompt, model=cli_model, effort=effort, runner=runner)
 
     if target_machine == "Lightsail":
         try:
@@ -1234,41 +1292,47 @@ def _run_openai_chat_prompt(prompt: str, cfg: dict, force_codex: bool = False, m
         codex_bin = shutil.which("codex") or "/usr/bin/codex" or "/usr/local/bin/codex"
         if os.path.exists(codex_bin):
             import tempfile
-            out_f = tempfile.NamedTemporaryFile(delete=False, suffix=".md")
-            out_f.close()
-            try:
-                res = subprocess.run(
-                    [
-                        codex_bin, "exec", "-m", codex_model,
-                        "-c", f"model_reasoning_effort={effort}",
-                        "-c", 'web_search="disabled"',
-                        "--ephemeral", "--dangerously-bypass-approvals-and-sandbox",
-                        "-o", out_f.name,
-                    ],
-                    input=prompt,
-                    cwd=REPO_DIR,
-                    capture_output=True,
-                    text=True,
-                    timeout=220,
-                )
-                txt = ""
-                if os.path.exists(out_f.name):
-                    with open(out_f.name, "r", encoding="utf-8", errors="replace") as f:
-                        txt = f.read().strip()
-                if res.returncode == 0 and txt:
-                    cfg["codex_calls_today"] = calls_today + 1
-                    save_gemini_chat_config(cfg)
-                    mach_lbl = "Mac Studio" if is_on_mac else "Lightsail"
-                    return txt, f"codex:{codex_model}", mach_lbl
-                else:
-                    print(f"[openai-chat] Codex CLI returned rc={res.returncode} stderr={(res.stderr or '')[:200]}; falling back to free LLM.")
-            except Exception as e:
-                print(f"[openai-chat] Codex CLI error: {e}")
-            finally:
+            candidate_models = []
+            for cm in (codex_model, "gpt-6-luna", "gpt-6.1-sol", "gpt-5.6-sol", "gpt-6-astra"):
+                if cm and cm not in candidate_models:
+                    candidate_models.append(cm)
+            for cand_m in candidate_models:
+                out_f = tempfile.NamedTemporaryFile(delete=False, suffix=".md")
+                out_f.close()
                 try:
-                    os.unlink(out_f.name)
-                except Exception:
-                    pass
+                    res = subprocess.run(
+                        [
+                            codex_bin, "exec", "-m", cand_m,
+                            "-c", f"model_reasoning_effort={effort}",
+                            "-c", 'web_search="disabled"',
+                            "--ephemeral", "--dangerously-bypass-approvals-and-sandbox",
+                            "-o", out_f.name,
+                        ],
+                        input=prompt,
+                        cwd=REPO_DIR,
+                        capture_output=True,
+                        text=True,
+                        timeout=220,
+                    )
+                    txt = ""
+                    if os.path.exists(out_f.name):
+                        with open(out_f.name, "r", encoding="utf-8", errors="replace") as f:
+                            txt = f.read().strip()
+                    if res.returncode == 0 and txt:
+                        cfg["codex_calls_today"] = calls_today + 1
+                        save_gemini_chat_config(cfg)
+                        mach_lbl = "Mac Studio" if is_on_mac else "Lightsail"
+                        return txt, f"codex:{cand_m}", mach_lbl
+                    else:
+                        print(f"[openai-chat] Codex CLI ({cand_m}) returned rc={res.returncode} stderr={(res.stderr or '')[:200]}")
+                except Exception as e:
+                    print(f"[openai-chat] Codex CLI ({cand_m}) error: {e}")
+                finally:
+                    try:
+                        os.unlink(out_f.name)
+                    except Exception:
+                        pass
+            print("[openai-chat] All Codex CLI candidates failed; falling back to free LLM.")
 
     # Economical / Free LLM path: try Mac Studio free local LLM / GPT-OSS 120B first, then Lightsail GPT-OSS 120B
     free_model = model_override if (model_override and not use_codex) else "gpt-oss-120b-medium"
@@ -1286,44 +1350,93 @@ def _run_openai_chat_prompt(prompt: str, cfg: dict, force_codex: bool = False, m
     return "", free_model, target_machine
 
 
+def _build_clean_thread_history(channel: str, reply_thread_ts: str, current_msg_ts: str) -> list[str]:
+    history_lines = []
+    try:
+        msgs = fetch_slack_thread_messages(channel=channel, thread_ts=reply_thread_ts, limit=25)
+        prior = [m for m in msgs if str(m.get("ts") or "") != str(current_msg_ts or "")]
+        for m in prior[-12:]:
+            raw_m_txt = m.get("text") or ""
+            # Strip trailing metadata signature footer from prior bot replies
+            m_txt = re.sub(r"\n+_\`[^\`]+\` • [^\n]+_\s*$", "", raw_m_txt).strip()
+            m_txt = re.sub(rf"<@{re.escape(GEMINI_BOT_USER_ID)}>", "@Gemini", m_txt, flags=re.IGNORECASE)
+            m_txt = re.sub(rf"<@{re.escape(OPENAI_BOT_USER_ID)}>", "@OpenAI", m_txt, flags=re.IGNORECASE)
+            m_txt = re.sub(rf"<@{re.escape(READ_BOT_USER_ID)}>", "@OpenAI", m_txt, flags=re.IGNORECASE)
+            m_txt = m_txt.strip()
+            if not m_txt:
+                continue
+            u_id = m.get("user") or ""
+            if u_id == GEMINI_BOT_USER_ID:
+                speaker = "Gemini"
+            elif u_id == OPENAI_BOT_USER_ID:
+                speaker = "OpenAI"
+            elif bool(m.get("bot_id")) or u_id in ALL_OUR_BOT_USER_IDS:
+                speaker = "Alert/Bot"
+            else:
+                speaker = "User"
+            history_lines.append(f"{speaker}: {m_txt[:1500]}")
+    except Exception as th_err:
+        print(f"[chat-history] Thread history fetch warning: {th_err}")
+    return history_lines
+
+
 def handle_gemini_chat_request(channel: str, reply_thread_ts: str, user_msg_ts: str, raw_text: str, user_id: str | None = None):
     print(f"[gemini-chat] Handling @Gemini chat in channel={channel}, thread={reply_thread_ts}, user_ts={user_msg_ts}")
-    add_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand")
+    add_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand", preferred_client=gemini_web_client)
     try:
-        # Strip @bot mention tags (<@U0B9KM5JP2L>) and leading @gemini / @gemini2
-        cleaned = re.sub(rf"<@{re.escape(GEMINI_BOT_USER_ID)}>", "", raw_text or "").strip()
+        # Strip @bot mention tags (<@U0B9KM5JP2L>) and @gemini / @gemini2
+        cleaned = re.sub(rf"<@{re.escape(GEMINI_BOT_USER_ID)}>", "", raw_text or "", flags=re.IGNORECASE).strip()
         cleaned = re.sub(r"^@?gemini2?\b[:,\s-]*", "", cleaned, flags=re.IGNORECASE).strip()
 
         cfg = load_gemini_chat_config()
+        cmd_lower = cleaned.lower()
+
+        if cmd_lower in ("/stop", "stop chat", "/end", "/unfollow"):
+            remove_active_chat_thread(channel, reply_thread_ts)
+            post_bot_chat_reply(
+                gemini_web_client, GEMINI_BOT_USER_ID, "Gemini", channel, reply_thread_ts,
+                "🛑 Ended automatic multi-turn follow-ups in this thread. Tag `@Gemini` anytime to resume.",
+            )
+            add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=gemini_web_client)
+            return
+
+        # Bind this thread as an active multi-turn Gemini conversation
+        record_active_chat_thread(channel, reply_thread_ts, "gemini")
 
         # Inline slash / config commands: /status, /help, /model <m>, /effort <e>, /machine <lightsail|mac>
-        cmd_lower = cleaned.lower()
         if cmd_lower in ("/status", "status", "/help", "help", "/models", "models"):
+            resolved_cli_m = resolve_agy_cli_model(cfg["model"], cfg["effort"])
             status_msg = (
                 f"*🤖 Gemini Slack Chat Bot Status*\n"
-                f"• *Active Model:* `{cfg['model']}`\n"
+                f"• *Active Model:* `{resolved_cli_m}` (base: `{cfg['model']}`)\n"
                 f"• *Reasoning Effort:* `{cfg['effort']}` (`low` | `medium` | `high` | `xhigh` | `max`)\n"
-                f"• *Active Machine:* `{cfg['machine']}` (`Lightsail` or `Mac Studio`)\n\n"
+                f"• *Active Machine:* `{cfg['machine']}` (`Lightsail` or `Mac Studio`)\n"
+                f"• *Multi-Turn Thread:* Active — just reply in this thread without needing to re-tag `@Gemini`!\n\n"
                 f"*Commands you can send me:*\n"
-                f"• `@gemini2 /model gemini-4-argon-high` (or shortcuts: `argon`, `carbon`, `neon`, `hydrogen`, `flash`, `opus`, `sonnet`, `gpt-oss`)\n"
-                f"• `@gemini2 /effort high` (`low`, `medium`, `high`, `xhigh`, `max`)\n"
-                f"• `@gemini2 /machine lightsail` (or `@gemini2 /machine mac`)\n"
-                f"• `@gemini2 [model=neon] [machine=mac] <question>` (one-off override for a single message)\n"
-                f"• `@gemini2 /grade` (inside a pick thread to run full v2 pick grading & update DB score)"
+                f"• `@Gemini /model gemini-4-argon-high` (or shortcuts: `argon`, `carbon`, `neon`, `hydrogen`, `flash`, `opus`, `sonnet`, `gpt-oss`)\n"
+                f"• `@Gemini /effort high` (`low`, `medium`, `high`, `xhigh`, `max`)\n"
+                f"• `@Gemini /machine lightsail` (or `@Gemini /machine mac`)\n"
+                f"• `@Gemini [model=neon] [machine=mac] <question>` (one-off override for a single message)\n"
+                f"• `@Gemini /grade` (inside a pick thread to run full v2 pick grading & update DB score)\n"
+                f"• `/stop` (in thread to stop auto-replying to unmentioned messages)"
             )
-            gemini_web_client.chat_postMessage(channel=channel, thread_ts=reply_thread_ts, text=status_msg)
+            post_bot_chat_reply(gemini_web_client, GEMINI_BOT_USER_ID, "Gemini", channel, reply_thread_ts, status_msg)
+            add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=gemini_web_client)
             return
 
         m_model_cmd = re.match(r"^/?model\s+([A-Za-z0-9_.-]+)$", cleaned, flags=re.IGNORECASE)
         if m_model_cmd:
             new_model = resolve_agy_model_name(m_model_cmd.group(1))
             cfg["model"] = new_model
+            m_eff_suffix = re.search(r"-(low|medium|high|xhigh)$", new_model)
+            if m_eff_suffix:
+                cfg["effort"] = m_eff_suffix.group(1)
             save_gemini_chat_config(cfg)
-            gemini_web_client.chat_postMessage(
-                channel=channel,
-                thread_ts=reply_thread_ts,
-                text=f"✅ Switched Gemini Slack chat model to *`{new_model}`* (effort: `{cfg['effort']}`, machine: `{cfg['machine']}`).",
+            post_bot_chat_reply(
+                gemini_web_client, GEMINI_BOT_USER_ID, "Gemini", channel, reply_thread_ts,
+                f"✅ Switched Gemini Slack chat model to *`{resolve_agy_cli_model(cfg['model'], cfg['effort'])}`* (effort: `{cfg['effort']}`, machine: `{cfg['machine']}`).",
             )
+            add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=gemini_web_client)
             return
 
         m_effort_cmd = re.match(r"^/?effort\s+(low|medium|high|xhigh|max)$", cleaned, flags=re.IGNORECASE)
@@ -1331,22 +1444,22 @@ def handle_gemini_chat_request(channel: str, reply_thread_ts: str, user_msg_ts: 
             new_effort = m_effort_cmd.group(1).lower()
             cfg["effort"] = new_effort
             save_gemini_chat_config(cfg)
-            gemini_web_client.chat_postMessage(
-                channel=channel,
-                thread_ts=reply_thread_ts,
-                text=f"✅ Switched Gemini reasoning effort to *`{new_effort}`* (model: `{cfg['model']}`, machine: `{cfg['machine']}`).",
+            post_bot_chat_reply(
+                gemini_web_client, GEMINI_BOT_USER_ID, "Gemini", channel, reply_thread_ts,
+                f"✅ Switched Gemini reasoning effort to *`{new_effort}`* (resolved model: `{resolve_agy_cli_model(cfg['model'], new_effort)}`, machine: `{cfg['machine']}`).",
             )
+            add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=gemini_web_client)
             return
 
         m_mach_cmd = re.match(r"^/?(?:machine|account|host)\s+(.+)$", cleaned, flags=re.IGNORECASE)
         if m_mach_cmd:
             cfg["machine"] = normalize_machine_label(m_mach_cmd.group(1))
             save_gemini_chat_config(cfg)
-            gemini_web_client.chat_postMessage(
-                channel=channel,
-                thread_ts=reply_thread_ts,
-                text=f"✅ Switched Gemini target machine to *`{cfg['machine']}`* (model: `{cfg['model']}`, effort: `{cfg['effort']}`).",
+            post_bot_chat_reply(
+                gemini_web_client, GEMINI_BOT_USER_ID, "Gemini", channel, reply_thread_ts,
+                f"✅ Switched Gemini target machine to *`{cfg['machine']}`* (model: `{resolve_agy_cli_model(cfg['model'], cfg['effort'])}`, effort: `{cfg['effort']}`).",
             )
+            add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=gemini_web_client)
             return
 
         if cmd_lower in ("/grade", "grade", "grade pick"):
@@ -1363,6 +1476,9 @@ def handle_gemini_chat_request(channel: str, reply_thread_ts: str, user_msg_ts: 
             tv = tag_val.strip()
             if tk == "model":
                 active_model = resolve_agy_model_name(tv)
+                m_sfx = re.search(r"-(low|medium|high|xhigh)$", active_model)
+                if m_sfx:
+                    active_effort = m_sfx.group(1)
             elif tk == "effort" and tv.lower() in ("low", "medium", "high", "xhigh", "max"):
                 active_effort = tv.lower()
             elif tk in ("machine", "account", "host"):
@@ -1372,33 +1488,20 @@ def handle_gemini_chat_request(channel: str, reply_thread_ts: str, user_msg_ts: 
         if not cleaned:
             cleaned = "Hello! How can you help me handicap today's slate?"
 
-        # Collect prior messages in this Slack thread for multi-turn chat memory
-        thread_history_lines = []
-        try:
-            res = web_client.conversations_replies(channel=channel, ts=reply_thread_ts, limit=15)
-            msgs = res.get("messages", [])
-            for m in msgs[:-1][-10:]:
-                m_txt = re.sub(rf"<@{re.escape(GEMINI_BOT_USER_ID)}>", "@Gemini", m.get("text") or "").strip()
-                if not m_txt:
-                    continue
-                is_bot = bool(m.get("bot_id")) or m.get("user") == GEMINI_BOT_USER_ID
-                speaker = "Gemini" if is_bot else "User"
-                thread_history_lines.append(f"{speaker}: {m_txt[:1200]}")
-        except Exception as th_err:
-            print(f"[gemini-chat] Thread history fetch warning: {th_err}")
-
+        thread_history_lines = _build_clean_thread_history(channel, reply_thread_ts, user_msg_ts)
         pick_ctx = _lookup_thread_pick_context(channel, reply_thread_ts)
         prompt_parts = [
-            "You are Gemini, Betsy's sharp sports handicapping & quantitative assistant chatting with the user in Slack.",
-            "Respond directly, conversationally, and concisely in Slack-friendly Markdown (`*bold*`, bullet points).",
+            "You are Gemini, Betsy's sharp sports handicapping & quantitative assistant in a multi-turn Slack conversation with the user.",
+            "Respond directly, conversationally, and concisely in Slack-friendly Markdown (`*bold*`, bullet points). Do NOT run shell commands unless needed to check live DB/splits data.",
         ]
         if pick_ctx:
             prompt_parts.append(f"Linked Betsy Pick / Game Context for this thread:\n{pick_ctx}")
         if thread_history_lines:
-            prompt_parts.append("Prior Messages in this Slack Thread:\n" + "\n".join(thread_history_lines))
+            prompt_parts.append("Prior Conversation in this Slack Thread:\n" + "\n".join(thread_history_lines))
         prompt_parts.append(f"User's New Message:\n{cleaned}")
 
         full_chat_prompt = "\n\n".join(prompt_parts)
+        resolved_model_display = resolve_agy_cli_model(active_model, active_effort)
         reply_text, machine_used = _run_agy_chat_prompt(
             prompt=full_chat_prompt,
             model=active_model,
@@ -1409,31 +1512,41 @@ def handle_gemini_chat_request(channel: str, reply_thread_ts: str, user_msg_ts: 
         if not reply_text:
             reply_text = "⚠️ Sorry, I couldn't generate a response right now."
         else:
-            footer = f"\n\n_`{active_model}` • effort `{active_effort}` • `{machine_used}`_"
+            footer = f"\n\n_`{resolved_model_display}` • effort `{active_effort}` • `{machine_used}`_"
             reply_text = f"{reply_text}{footer}"
 
-        gemini_web_client.chat_postMessage(
-            channel=channel,
-            thread_ts=reply_thread_ts,
-            text=reply_text,
-        )
-        add_slack_reaction(channel, user_msg_ts, "white_check_mark")
+        post_bot_chat_reply(gemini_web_client, GEMINI_BOT_USER_ID, "Gemini", channel, reply_thread_ts, reply_text)
+        record_active_chat_thread(channel, reply_thread_ts, "gemini")
+        add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=gemini_web_client)
     except Exception as exc:
         print(f"[gemini-chat] Error in handle_gemini_chat_request: {exc}")
-        add_slack_reaction(channel, user_msg_ts, "warning")
+        add_slack_reaction(channel, user_msg_ts, "warning", preferred_client=gemini_web_client)
     finally:
-        remove_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand")
+        remove_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand", preferred_client=gemini_web_client)
 
 
 def handle_openai_chat_request(channel: str, reply_thread_ts: str, user_msg_ts: str, raw_text: str):
-    print(f"[openai-chat] Handling @betsy2 chat in channel={channel}, thread={reply_thread_ts}, user_ts={user_msg_ts}")
-    add_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand")
+    print(f"[openai-chat] Handling @OpenAI/@betsy2 chat in channel={channel}, thread={reply_thread_ts}, user_ts={user_msg_ts}")
+    add_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand", preferred_client=openai_web_client)
     try:
-        cleaned = re.sub(rf"<@{re.escape(OPENAI_BOT_USER_ID)}>", "", raw_text or "").strip()
-        cleaned = re.sub(r"^@?(?:betsy2?|openai|chatgpt)\b[:,\s-]*", "", cleaned, flags=re.IGNORECASE).strip()
+        cleaned = re.sub(rf"<@{re.escape(OPENAI_BOT_USER_ID)}>", "", raw_text or "", flags=re.IGNORECASE).strip()
+        cleaned = re.sub(rf"<@{re.escape(READ_BOT_USER_ID)}>", "", cleaned, flags=re.IGNORECASE).strip()
+        cleaned = re.sub(r"^@?(?:betsy[23]?|open[_-]?ai|chatgpt|codex)\b[:,\s-]*", "", cleaned, flags=re.IGNORECASE).strip()
 
         cfg = load_gemini_chat_config()
         cmd_lower = cleaned.lower()
+
+        if cmd_lower in ("/stop", "stop chat", "/end", "/unfollow"):
+            remove_active_chat_thread(channel, reply_thread_ts)
+            post_bot_chat_reply(
+                openai_web_client, OPENAI_BOT_USER_ID, "OpenAI", channel, reply_thread_ts,
+                "🛑 Ended automatic multi-turn follow-ups in this thread. Tag `@openAI` or `@betsy2` anytime to resume.",
+            )
+            add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=openai_web_client)
+            return
+
+        # Bind this thread as an active multi-turn OpenAI conversation
+        record_active_chat_thread(channel, reply_thread_ts, "openai")
 
         if cmd_lower in ("/status", "status", "/help", "help"):
             status_msg = (
@@ -1441,17 +1554,20 @@ def handle_openai_chat_request(channel: str, reply_thread_ts: str, user_msg_ts: 
                 f"• *Mode:* `{cfg.get('openai_mode', 'economical')}` (`economical` = free Mac Studio / GPT-OSS 120B by default; `codex` = Codex CLI)\n"
                 f"• *Codex CLI Model:* `{cfg.get('openai_model', 'gpt-5.6-sol')}` (effort: `{cfg.get('openai_effort', 'low')}`)\n"
                 f"• *Target Machine:* `{cfg.get('openai_machine', 'Lightsail')}`\n"
-                f"• *Today's Codex CLI Chat Calls:* `{cfg.get('codex_calls_today', 0)} / {cfg.get('daily_codex_limit', 12)}`\n\n"
+                f"• *Today's Codex CLI Chat Calls:* `{cfg.get('codex_calls_today', 0)} / {cfg.get('daily_codex_limit', 12)}`\n"
+                f"• *Multi-Turn Thread:* Active — just reply in this thread without needing to re-tag `@openAI`!\n\n"
                 f"*Commands:*\n"
-                f"• `@betsy2 [codex] <question>` — use real Codex CLI for this message only\n"
-                f"• `@betsy2 /mode economical` (default, saves Codex credits) or `@betsy2 /mode codex`\n"
-                f"• `@betsy2 /model gpt-5.6-sol` (or `gpt-6-astra`, `gpt-5.6-luna`, `gpt-oss`)\n"
-                f"• `@betsy2 /effort low` (`low`, `medium`, `high`)\n"
-                f"• `@betsy2 /machine lightsail` (or `@betsy2 /machine mac`)\n"
-                f"• `@betsy2 /limit 15` (set daily Codex chat call cap)\n"
-                f"• `@betsy2 /grade` (inside a pick thread to run full v2 pick grading)"
+                f"• `@openAI [codex] <question>` — use real Codex CLI for this message only\n"
+                f"• `@openAI /mode economical` (default, saves Codex credits) or `@openAI /mode codex`\n"
+                f"• `@openAI /model gpt-6-luna` (or `gpt-6.1-sol`, `gpt-5.6-sol`, `gpt-oss`)\n"
+                f"• `@openAI /effort low` (`low`, `medium`, `high`)\n"
+                f"• `@openAI /machine lightsail` (or `@openAI /machine mac`)\n"
+                f"• `@openAI /limit 15` (set daily Codex chat call cap)\n"
+                f"• `@openAI /grade` (inside a pick thread to run full v2 pick grading)\n"
+                f"• `/stop` (in thread to stop auto-replying to unmentioned messages)"
             )
-            openai_web_client.chat_postMessage(channel=channel, thread_ts=reply_thread_ts, text=status_msg)
+            post_bot_chat_reply(openai_web_client, OPENAI_BOT_USER_ID, "OpenAI", channel, reply_thread_ts, status_msg)
+            add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=openai_web_client)
             return
 
         m_mode = re.match(r"^/?mode\s+(economical|free|codex)$", cleaned, flags=re.IGNORECASE)
@@ -1459,55 +1575,55 @@ def handle_openai_chat_request(channel: str, reply_thread_ts: str, user_msg_ts: 
             val = m_mode.group(1).lower()
             cfg["openai_mode"] = "codex" if val == "codex" else "economical"
             save_gemini_chat_config(cfg)
-            openai_web_client.chat_postMessage(
-                channel=channel,
-                thread_ts=reply_thread_ts,
-                text=f"✅ Switched OpenAI chat mode to *`{cfg['openai_mode']}`* (Codex calls today: `{cfg['codex_calls_today']}/{cfg['daily_codex_limit']}`).",
+            post_bot_chat_reply(
+                openai_web_client, OPENAI_BOT_USER_ID, "OpenAI", channel, reply_thread_ts,
+                f"✅ Switched OpenAI chat mode to *`{cfg['openai_mode']}`* (Codex calls today: `{cfg['codex_calls_today']}/{cfg['daily_codex_limit']}`).",
             )
+            add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=openai_web_client)
             return
 
         m_lim = re.match(r"^/?limit\s+(\d+)$", cleaned, flags=re.IGNORECASE)
         if m_lim:
             cfg["daily_codex_limit"] = int(m_lim.group(1))
             save_gemini_chat_config(cfg)
-            openai_web_client.chat_postMessage(
-                channel=channel,
-                thread_ts=reply_thread_ts,
-                text=f"✅ Set daily Codex CLI chat limit to *`{cfg['daily_codex_limit']}`* calls/day.",
+            post_bot_chat_reply(
+                openai_web_client, OPENAI_BOT_USER_ID, "OpenAI", channel, reply_thread_ts,
+                f"✅ Set daily Codex CLI chat limit to *`{cfg['daily_codex_limit']}`* calls/day.",
             )
+            add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=openai_web_client)
             return
 
         m_mod = re.match(r"^/?model\s+([A-Za-z0-9_.-]+)$", cleaned, flags=re.IGNORECASE)
         if m_mod:
             cfg["openai_model"] = resolve_agy_model_name(m_mod.group(1))
             save_gemini_chat_config(cfg)
-            openai_web_client.chat_postMessage(
-                channel=channel,
-                thread_ts=reply_thread_ts,
-                text=f"✅ Switched OpenAI Codex model to *`{cfg['openai_model']}`*.",
+            post_bot_chat_reply(
+                openai_web_client, OPENAI_BOT_USER_ID, "OpenAI", channel, reply_thread_ts,
+                f"✅ Switched OpenAI Codex model to *`{cfg['openai_model']}`*.",
             )
+            add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=openai_web_client)
             return
 
         m_eff = re.match(r"^/?effort\s+(low|medium|high|xhigh|max)$", cleaned, flags=re.IGNORECASE)
         if m_eff:
             cfg["openai_effort"] = m_eff.group(1).lower()
             save_gemini_chat_config(cfg)
-            openai_web_client.chat_postMessage(
-                channel=channel,
-                thread_ts=reply_thread_ts,
-                text=f"✅ Switched OpenAI reasoning effort to *`{cfg['openai_effort']}`*.",
+            post_bot_chat_reply(
+                openai_web_client, OPENAI_BOT_USER_ID, "OpenAI", channel, reply_thread_ts,
+                f"✅ Switched OpenAI reasoning effort to *`{cfg['openai_effort']}`*.",
             )
+            add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=openai_web_client)
             return
 
         m_mach = re.match(r"^/?(?:machine|account|host)\s+(.+)$", cleaned, flags=re.IGNORECASE)
         if m_mach:
             cfg["openai_machine"] = normalize_machine_label(m_mach.group(1))
             save_gemini_chat_config(cfg)
-            openai_web_client.chat_postMessage(
-                channel=channel,
-                thread_ts=reply_thread_ts,
-                text=f"✅ Switched OpenAI target machine to *`{cfg['openai_machine']}`*.",
+            post_bot_chat_reply(
+                openai_web_client, OPENAI_BOT_USER_ID, "OpenAI", channel, reply_thread_ts,
+                f"✅ Switched OpenAI target machine to *`{cfg['openai_machine']}`*.",
             )
+            add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=openai_web_client)
             return
 
         if cmd_lower in ("/grade", "grade", "grade pick"):
@@ -1534,29 +1650,16 @@ def handle_openai_chat_request(channel: str, reply_thread_ts: str, user_msg_ts: 
         if not cleaned:
             cleaned = "Hello! How can I help you handicap today's slate?"
 
-        thread_history_lines = []
-        try:
-            res = web_client.conversations_replies(channel=channel, ts=reply_thread_ts, limit=15)
-            msgs = res.get("messages", [])
-            for m in msgs[:-1][-10:]:
-                m_txt = re.sub(rf"<@{re.escape(OPENAI_BOT_USER_ID)}>", "@Betsy", m.get("text") or "").strip()
-                if not m_txt:
-                    continue
-                is_bot = bool(m.get("bot_id")) or m.get("user") == OPENAI_BOT_USER_ID
-                speaker = "Assistant" if is_bot else "User"
-                thread_history_lines.append(f"{speaker}: {m_txt[:1200]}")
-        except Exception:
-            pass
-
+        thread_history_lines = _build_clean_thread_history(channel, reply_thread_ts, user_msg_ts)
         pick_ctx = _lookup_thread_pick_context(channel, reply_thread_ts)
         prompt_parts = [
-            "You are Betsy, a sharp sports handicapping & quantitative assistant chatting with the user in Slack.",
-            "Respond directly, conversationally, and concisely in Slack-friendly Markdown (`*bold*`, bullet points).",
+            "You are Betsy (OpenAI), a sharp sports handicapping & quantitative assistant in a multi-turn Slack conversation with the user.",
+            "Respond directly, conversationally, and concisely in Slack-friendly Markdown (`*bold*`, bullet points). Do NOT run shell commands unless needed to check live DB/splits data.",
         ]
         if pick_ctx:
             prompt_parts.append(f"Linked Betsy Pick / Game Context for this thread:\n{pick_ctx}")
         if thread_history_lines:
-            prompt_parts.append("Prior Messages in this Slack Thread:\n" + "\n".join(thread_history_lines))
+            prompt_parts.append("Prior Conversation in this Slack Thread:\n" + "\n".join(thread_history_lines))
         prompt_parts.append(f"User's New Message:\n{cleaned}")
 
         full_chat_prompt = "\n\n".join(prompt_parts)
@@ -1575,17 +1678,315 @@ def handle_openai_chat_request(channel: str, reply_thread_ts: str, user_msg_ts: 
             footer = f"\n\n_`{model_used}` • `{machine_used}`_"
             reply_text = f"{reply_text}{footer}"
 
-        openai_web_client.chat_postMessage(
-            channel=channel,
-            thread_ts=reply_thread_ts,
-            text=reply_text,
-        )
-        add_slack_reaction(channel, user_msg_ts, "white_check_mark")
+        post_bot_chat_reply(openai_web_client, OPENAI_BOT_USER_ID, "OpenAI", channel, reply_thread_ts, reply_text)
+        record_active_chat_thread(channel, reply_thread_ts, "openai")
+        add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=openai_web_client)
     except Exception as exc:
         print(f"[openai-chat] Error in handle_openai_chat_request: {exc}")
-        add_slack_reaction(channel, user_msg_ts, "warning")
+        add_slack_reaction(channel, user_msg_ts, "warning", preferred_client=openai_web_client)
     finally:
-        remove_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand")
+        remove_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand", preferred_client=openai_web_client)
+
+
+def _infer_active_chat_provider_from_thread(channel: str, thread_ts: str | None) -> str | None:
+    if not channel or not thread_ts:
+        return None
+    key = f"{channel}:{thread_ts}"
+    with _CHAT_EVENT_LOCK:
+        entry = ACTIVE_CHAT_THREADS.get(key)
+        if entry and entry.get("provider") in ("gemini", "openai"):
+            return entry["provider"]
+
+    msgs = fetch_slack_thread_messages(channel=channel, thread_ts=thread_ts, limit=15)
+    for m in reversed(msgs):
+        txt = m.get("text") or ""
+        if "• effort `" in txt or "*🤖 Gemini Slack Chat Bot Status*" in txt or "Switched Gemini " in txt:
+            record_active_chat_thread(channel, thread_ts, "gemini")
+            return "gemini"
+        if "_`codex:" in txt or "_`gpt-oss-" in txt or "*🟢 OpenAI / Betsy2 Slack Chat Status*" in txt or "Switched OpenAI " in txt:
+            record_active_chat_thread(channel, thread_ts, "openai")
+            return "openai"
+    return None
+
+
+def dispatch_incoming_message_event(event: dict, source: str = "socket") -> None:
+    if not isinstance(event, dict):
+        return
+    if event.get("subtype") or event.get("bot_id"):
+        return
+    sender_user = event.get("user") or ""
+    if not sender_user or sender_user in ALL_OUR_BOT_USER_IDS or sender_user == "USLACKBOT":
+        return
+
+    channel = event.get("channel")
+    text = event.get("text", "") or ""
+    user_msg_ts = event.get("ts")
+    thread_ts = event.get("thread_ts")
+    reply_thread_ts = thread_ts or user_msg_ts
+    channel_type = event.get("channel_type", "") or ("im" if str(channel or "").startswith("D") else "")
+
+    if not channel or not user_msg_ts:
+        return
+
+    text_lower = text.lower().strip()
+    is_gemini_tag = bool(
+        f"<@{GEMINI_BOT_USER_ID.lower()}>" in text_lower
+        or re.search(r"(?:^|[\s(\[])@gemini2?\b", text_lower)
+        or text_lower.startswith(("gemini ", "gemini:", "gemini,", "gemini2 ", "gemini2:"))
+    )
+    is_openai_tag = bool(
+        f"<@{OPENAI_BOT_USER_ID.lower()}>" in text_lower
+        or f"<@{READ_BOT_USER_ID.lower()}>" in text_lower
+        or re.search(r"(?:^|[\s(\[])@(?:open[_-]?ai|chatgpt|betsy[23]?|codex)\b", text_lower)
+        or text_lower.startswith(("openai ", "openai:", "openai,", "chatgpt ", "chatgpt:", "betsy2 ", "betsy2:"))
+    )
+
+    # In a 1:1 DM with Gemini (unless explicitly tagging @openAI), route to Gemini
+    if channel_type == "im" and not is_gemini_tag and not is_openai_tag:
+        is_gemini_tag = True
+
+    # Multi-turn continuation: if user replies in an active @Gemini or @openAI thread without re-tagging
+    active_thread_provider = None
+    if not is_gemini_tag and not is_openai_tag and thread_ts:
+        if not ("@claude" in text_lower or "<@u0b9mtnsvlg>" in text_lower):
+            active_thread_provider = _infer_active_chat_provider_from_thread(channel, thread_ts)
+            if active_thread_provider == "gemini":
+                is_gemini_tag = True
+            elif active_thread_provider == "openai":
+                is_openai_tag = True
+
+    if is_gemini_tag or is_openai_tag:
+        dedup_key = f"{channel}:{user_msg_ts}"
+        with _CHAT_EVENT_LOCK:
+            if dedup_key in _PROCESSED_CHAT_EVENTS:
+                return
+            _PROCESSED_CHAT_EVENTS.add(dedup_key)
+            if len(_PROCESSED_CHAT_EVENTS) > 1000:
+                # Keep most recent half
+                for old_k in list(_PROCESSED_CHAT_EVENTS)[:500]:
+                    _PROCESSED_CHAT_EVENTS.discard(old_k)
+
+        if is_gemini_tag:
+            print(f"[gemini-chat] ({source}) Triggered conversational @Gemini reply in {channel} (thread={reply_thread_ts})")
+            Thread(
+                target=handle_gemini_chat_request,
+                args=(channel, reply_thread_ts, user_msg_ts, text, sender_user),
+                daemon=True,
+            ).start()
+        if is_openai_tag:
+            print(f"[openai-chat] ({source}) Triggered conversational @OpenAI reply in {channel} (thread={reply_thread_ts})")
+            Thread(
+                target=handle_openai_chat_request,
+                args=(channel, reply_thread_ts, user_msg_ts, text),
+                daemon=True,
+            ).start()
+        return
+
+    if thread_ts:
+        requested = []
+        if "openai" in text_lower or "chatgpt" in text_lower:
+            requested.append("openai")
+        if "gemini" in text_lower:
+            requested.append("gemini")
+        if "claude" in text_lower or "@claude" in text_lower or "<@u0b9mtnsvlg>" in text_lower:
+            requested.append("claude")
+
+        if requested:
+            dedup_key = f"grade:{channel}:{user_msg_ts}"
+            with _CHAT_EVENT_LOCK:
+                if dedup_key in _PROCESSED_CHAT_EVENTS:
+                    return
+                _PROCESSED_CHAT_EVENTS.add(dedup_key)
+            print(f"Recognized AI thread request ({source}) for {requested} in channel {channel}, thread {thread_ts}")
+            Thread(
+                target=handle_ai_thread_request,
+                args=(channel, thread_ts, user_msg_ts, requested, text),
+                daemon=True,
+            ).start()
+
+
+def poll_slack_channels_loop() -> None:
+    """
+    Lightweight background poller using `read_web_client` (`betsy3`, which has `channels:history`
+    and `groups:history`) + `gemini_web_client` (for `@Gemini` 1:1 DMs).
+    Catches:
+      1. `@openAI` / `@betsy2` / `@Gemini` mentions across private & public channels even when
+         Slack Socket Mode cannot deliver cross-app mentions or plain-text `@openAI` tags.
+      2. Unmentioned multi-turn thread follow-ups inside active `@Gemini` and `@openAI` threads!
+    """
+    primary_channels = [
+        "CJ6HJ8GAD",    # #betsy
+        "C0AKB9QPHJ8",  # #ai-service-plays
+        "C02L4QT5GGZ",  # #betsy-knn
+        "CJCTM9SBA",    # #general
+    ]
+    secondary_channels = [
+        "C0BSJDBTV1D",  # #cbb
+        "C0BSXP38762",  # #nba
+        "C0BSZNJKPR8",  # #nfl
+        "C0BTU2YQQ3A",  # #hockey
+        "C0C2JCDNTLK",  # #betsy-live
+        "C0CHGFTG9AN",  # #goldmine-props
+        "C0C5KRJ2SGK",  # #player-props
+        "C0BTU54LMME",  # #sicsports
+        "C04CE1FSSHE",  # #worldcup
+    ]
+
+    boot_watermark = time.time() - 30.0
+    last_top_ts: dict[str, float] = {}
+    last_reply_ts: dict[str, float] = {}
+    unavailable_channels: set[str] = set()
+    cached_gemini_ims: list[str] = []
+    last_im_refresh = 0.0
+    sec_idx = 0
+
+    print("[slack-poller] Started background multi-turn @Gemini / @OpenAI channel & thread poller.")
+    while True:
+        try:
+            now = time.time()
+            # Refresh @Gemini 1:1 IM channels every 120s
+            if now - last_im_refresh > 120.0:
+                last_im_refresh = now
+                try:
+                    ims = gemini_web_client.conversations_list(types="im", limit=50).get("channels", [])
+                    cached_gemini_ims = [
+                        im["id"] for im in ims
+                        if im.get("id") and im.get("user") not in ("USLACKBOT", None)
+                    ]
+                except Exception:
+                    pass
+
+            # Build this tick's channel batch: all primary + active-thread channels + 3 rotating secondary channels
+            with _CHAT_EVENT_LOCK:
+                recent_active_entries = [
+                    dict(v) for v in ACTIVE_CHAT_THREADS.values()
+                    if now - float(v.get("updated_at") or 0) < 14400
+                ]
+            active_cids = [
+                e["channel"] for e in recent_active_entries
+                if e.get("channel") and not str(e["channel"]).startswith("D")
+            ]
+
+            batch_cids: list[str] = []
+            for cid in primary_channels + active_cids:
+                if cid and cid not in batch_cids and cid not in unavailable_channels:
+                    batch_cids.append(cid)
+
+            avail_sec = [c for c in secondary_channels if c not in unavailable_channels and c not in batch_cids]
+            if avail_sec:
+                for _ in range(min(3, len(avail_sec))):
+                    batch_cids.append(avail_sec[sec_idx % len(avail_sec)])
+                    sec_idx = (sec_idx + 1) % max(1, len(avail_sec))
+
+            checked_threads_this_tick: set[str] = set()
+
+            for cid in batch_cids:
+                top_wm = last_top_ts.get(cid, boot_watermark)
+                rep_wm = last_reply_ts.get(cid, boot_watermark)
+                new_top_wm = top_wm
+                new_rep_wm = rep_wm
+                try:
+                    hist = read_web_client.conversations_history(channel=cid, limit=20).get("messages", [])
+                except Exception as ch_err:
+                    err_code = getattr(ch_err, "response", {}).get("error") if hasattr(ch_err, "response") else ""
+                    if err_code in ("channel_not_found", "not_in_channel", "is_archived"):
+                        unavailable_channels.add(cid)
+                    continue
+
+                for m in reversed(hist):
+                    try:
+                        m_ts = float(m.get("ts") or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if m_ts > new_top_wm:
+                        new_top_wm = m_ts
+                        if not m.get("bot_id") and not m.get("subtype"):
+                            ev = dict(m)
+                            ev["channel"] = cid
+                            dispatch_incoming_message_event(ev, source="poller-top")
+
+                    lr_raw = m.get("latest_reply")
+                    if lr_raw:
+                        try:
+                            lr_ts = float(lr_raw)
+                        except (TypeError, ValueError):
+                            lr_ts = 0.0
+                        if lr_ts > rep_wm:
+                            if lr_ts > new_rep_wm:
+                                new_rep_wm = lr_ts
+                            parent_ts = m.get("ts")
+                            if parent_ts:
+                                checked_threads_this_tick.add(f"{cid}:{parent_ts}")
+                                reps = fetch_slack_thread_messages(channel=cid, thread_ts=parent_ts, limit=20)
+                                for rm in reps[1:]:
+                                    try:
+                                        rm_ts = float(rm.get("ts") or 0)
+                                    except (TypeError, ValueError):
+                                        continue
+                                    if rm_ts > rep_wm and not rm.get("bot_id") and not rm.get("subtype"):
+                                        rev = dict(rm)
+                                        rev["channel"] = cid
+                                        rev.setdefault("thread_ts", parent_ts)
+                                        dispatch_incoming_message_event(rev, source="poller-thread")
+
+                last_top_ts[cid] = new_top_wm
+                last_reply_ts[cid] = new_rep_wm
+
+            # Directly poll active multi-turn threads in case parent scrolled beyond limit=20
+            for entry in recent_active_entries:
+                t_cid = entry.get("channel")
+                t_ts = entry.get("thread_ts")
+                t_key = f"{t_cid}:{t_ts}"
+                if not t_cid or not t_ts or t_key in checked_threads_this_tick:
+                    continue
+                t_wm = last_reply_ts.get(t_key, max(boot_watermark, float(entry.get("updated_at") or boot_watermark) - 5.0))
+                new_t_wm = t_wm
+                reps = fetch_slack_thread_messages(channel=t_cid, thread_ts=t_ts, limit=15)
+                for rm in reps[1:]:
+                    try:
+                        rm_ts = float(rm.get("ts") or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if rm_ts > t_wm and not rm.get("bot_id") and not rm.get("subtype"):
+                        if rm_ts > new_t_wm:
+                            new_t_wm = rm_ts
+                        rev = dict(rm)
+                        rev["channel"] = t_cid
+                        rev.setdefault("thread_ts", t_ts)
+                        dispatch_incoming_message_event(rev, source="poller-active-thread")
+                last_reply_ts[t_key] = new_t_wm
+
+            # Poll @Gemini 1:1 DMs
+            for im_id in cached_gemini_ims:
+                if im_id in unavailable_channels:
+                    continue
+                im_wm = last_top_ts.get(im_id, boot_watermark)
+                new_im_wm = im_wm
+                try:
+                    im_hist = gemini_web_client.conversations_history(channel=im_id, limit=8).get("messages", [])
+                except Exception as im_err:
+                    err_code = getattr(im_err, "response", {}).get("error") if hasattr(im_err, "response") else ""
+                    if err_code in ("channel_not_found", "not_in_channel"):
+                        unavailable_channels.add(im_id)
+                    continue
+                for m in reversed(im_hist):
+                    try:
+                        m_ts = float(m.get("ts") or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if m_ts > new_im_wm:
+                        new_im_wm = m_ts
+                        if not m.get("bot_id") and not m.get("subtype"):
+                            ev = dict(m)
+                            ev["channel"] = im_id
+                            ev["channel_type"] = "im"
+                            dispatch_incoming_message_event(ev, source="poller-im")
+                last_top_ts[im_id] = new_im_wm
+
+        except Exception as loop_err:
+            print(f"[slack-poller] Loop warning: {loop_err}")
+
+        time.sleep(4.0)
 
 
 def process_event(client, req):
@@ -1598,70 +1999,8 @@ def process_event(client, req):
         payload = req.payload
         event = payload.get("event", {})
         event_type = event.get("type")
-        if event_type in ("message", "app_mention") and not event.get("subtype") and not event.get("bot_id"):
-            if event.get("user") in (GEMINI_BOT_USER_ID, OPENAI_BOT_USER_ID):
-                return
-            channel = event.get("channel")
-            text = event.get("text", "") or ""
-            user_msg_ts = event.get("ts")
-            thread_ts = event.get("thread_ts")
-            reply_thread_ts = thread_ts or user_msg_ts
-            channel_type = event.get("channel_type", "")
-
-            text_lower = text.lower()
-            is_gemini_tag = (
-                f"<@{GEMINI_BOT_USER_ID.lower()}>" in text_lower
-                or "@gemini" in text_lower
-                or text_lower.startswith(("gemini ", "gemini:", "gemini,"))
-                or channel_type == "im"
-            )
-            is_openai_tag = (
-                f"<@{OPENAI_BOT_USER_ID.lower()}>" in text_lower
-                or "@betsy2" in text_lower
-                or "@openai" in text_lower
-                or text_lower.startswith(("openai ", "openai:", "betsy2 ", "betsy2:"))
-            )
-
-            if (is_gemini_tag or is_openai_tag) and channel and user_msg_ts:
-                dedup_key = f"{channel}:{user_msg_ts}"
-                if dedup_key in _PROCESSED_CHAT_EVENTS:
-                    return
-                _PROCESSED_CHAT_EVENTS.add(dedup_key)
-                if len(_PROCESSED_CHAT_EVENTS) > 500:
-                    _PROCESSED_CHAT_EVENTS.clear()
-
-                if is_gemini_tag:
-                    print(f"[gemini-chat] Triggered conversational @Gemini reply in {channel} (thread={reply_thread_ts})")
-                    Thread(
-                        target=handle_gemini_chat_request,
-                        args=(channel, reply_thread_ts, user_msg_ts, text, event.get("user")),
-                        daemon=True,
-                    ).start()
-                if is_openai_tag:
-                    print(f"[openai-chat] Triggered conversational @betsy2 reply in {channel} (thread={reply_thread_ts})")
-                    Thread(
-                        target=handle_openai_chat_request,
-                        args=(channel, reply_thread_ts, user_msg_ts, text),
-                        daemon=True,
-                    ).start()
-                return
-
-            if thread_ts:
-                requested = []
-                if "openai" in text_lower or "chatgpt" in text_lower:
-                    requested.append("openai")
-                if "gemini" in text_lower:
-                    requested.append("gemini")
-                if "claude" in text_lower or "@claude" in text_lower or "<@u0b9mtnsvlg>" in text_lower:
-                    requested.append("claude")
-
-                if requested:
-                    print(f"Recognized AI thread request for {requested} in channel {channel}, thread {thread_ts}")
-                    Thread(
-                        target=handle_ai_thread_request,
-                        args=(channel, thread_ts, user_msg_ts, requested, text),
-                        daemon=True,
-                    ).start()
+        if event_type in ("message", "app_mention"):
+            dispatch_incoming_message_event(event, source="socket")
         return
 
     if req.type != "interactive":
@@ -1829,15 +2168,35 @@ def process_event(client, req):
             add_slack_reaction(channel_id, message_ts, "warning")
 
 if __name__ == "__main__":
-    print("Connecting Socket Mode client to Slack...")
-    socket_client.socket_mode_request_listeners.append(process_event)
-    socket_client.connect()
-    print("Socket Mode Client is connected. Listening for events...")
-    
-    import time
+    print("Connecting Socket Mode client(s) to Slack...")
+    active_socket_clients = []
+    for label, sc in (
+        ("PickAlerts", socket_client),
+        ("Gemini", gemini_socket_client),
+        ("OpenAI", openai_socket_client),
+    ):
+        if sc is not None:
+            try:
+                sc.socket_mode_request_listeners.append(process_event)
+                sc.connect()
+                active_socket_clients.append((label, sc))
+                print(f"Socket Mode Client [{label}] is connected.")
+            except Exception as sc_err:
+                print(f"Warning connecting Socket Mode Client [{label}]: {sc_err}")
+
+    if os.getenv("DISABLE_SLACK_CHAT_POLLER", "0") != "1":
+        Thread(target=poll_slack_channels_loop, daemon=True).start()
+
+    print("Slack listener is live (Socket Mode + Multi-Turn @Gemini/@OpenAI Poller).")
+
     while True:
         try:
             time.sleep(1)
         except KeyboardInterrupt:
-            print("Shutting down Socket Mode listener.")
+            print("Shutting down Socket Mode listener(s).")
+            for _, sc in active_socket_clients:
+                try:
+                    sc.close()
+                except Exception:
+                    pass
             break
