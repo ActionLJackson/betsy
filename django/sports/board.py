@@ -6847,8 +6847,26 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
     except (ValueError, TypeError):
         min_src = 1
 
+    def _to_vol_float(val):
+        if val is None or val == "" or val == "-":
+            return 0.0
+        try:
+            return float(str(val).replace("$", "").replace(",", "").strip())
+        except (ValueError, TypeError):
+            return 0.0
+
     for row in rows:
         markets = row.get("markets", [])
+        has_vol_fields = any(
+            k in row for k in ("raw_total_wagered_pk", "raw_wager_sum", "raw_total_wagered_jc", "volume_glow_class")
+        )
+        row_max_vol = max(
+            _to_vol_float(row.get("raw_total_wagered_pk")),
+            _to_vol_float(row.get("raw_wager_sum")),
+            _to_vol_float(row.get("raw_total_wagered_jc")),
+        )
+        is_under_30k_volume = bool(has_vol_fields and row_max_vol < 30000.0)
+
         comb_eval = evaluate_combined_signal_game(
             row,
             min_combined_side=min_side_val,
@@ -6993,25 +7011,30 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                             market["is_gap75_loss"] = True
 
                 # Overall Card Highlighting based on evaluated pick
+                # Do not use red squares (is_loss) for games under $30,000 volume
                 if active_filter == "combined" and matching_comb_play:
                     p_outcome = matching_comb_play.get("outcome")
                     if p_outcome == "win":
                         market["is_win"] = True
-                    elif p_outcome == "loss":
+                    elif p_outcome == "loss" and not is_under_30k_volume:
                         market["is_loss"] = True
                 elif active_filter == "decision_tree" and matching_dt_play:
                     p_outcome = matching_dt_play.get("outcome")
                     if p_outcome == "win":
                         market["is_win"] = True
-                    elif p_outcome == "loss":
+                    elif p_outcome == "loss" and not is_under_30k_volume:
                         market["is_loss"] = True
                 elif eval_side and winning_side:
                     if eval_side == winning_side:
                         market["is_win"] = True
                         if eval_side == vsin_side:
                             market["is_vsin_win"] = True
-                    else:
+                    elif not is_under_30k_volume:
                         market["is_loss"] = True
+                    else:
+                        for opt in market["pick_options"]:
+                            if opt["value"] == winning_side:
+                                opt["is_winning_option"] = True
                 elif winning_side:
                     for opt in market["pick_options"]:
                         if opt["value"] == winning_side:

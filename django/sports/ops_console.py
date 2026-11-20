@@ -23,6 +23,7 @@ from django.db import connection
 from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from .middleware import get_axes_client_ip, parse_browser_type
@@ -521,8 +522,9 @@ def _collect_security_and_audit(request) -> dict:
     }
 
 
+@csrf_exempt
 def ops_studio_node_api(request):
-    """Loopback HMAC-verified endpoint on Mac Studio serving live LaunchAgent & log data to Lightsail."""
+    """Loopback HMAC-verified endpoint on Mac Studio serving live LaunchAgent, log data & local LLM/agy execution to Lightsail."""
     if not _verify_node_sig(request):
         return HttpResponseForbidden("Invalid studio node signature.")
 
@@ -532,6 +534,100 @@ def ops_studio_node_api(request):
         lines = int(request.GET.get("lines") or 250)
         query = request.GET.get("q") or ""
         return JsonResponse(_read_local_log(log_key=log_key, max_lines=lines, query=query))
+
+    if mode == "llm_chat" and request.method == "POST":
+        try:
+            body = json.loads(request.body.decode("utf-8") or "{}")
+        except Exception:
+            return JsonResponse({"ok": False, "error": "Invalid JSON"}, status=400)
+        prompt = (body.get("prompt") or "").strip()
+        model = (body.get("model") or "gemini-4-argon-high").strip()
+        effort = (body.get("effort") or "high").strip()
+        runner = (body.get("runner") or "agy").strip().lower()
+        if not prompt:
+            return JsonResponse({"ok": False, "error": "Empty prompt"}, status=400)
+
+        repo = _repo_dir()
+        # 1. Optional local free LLM check (Ollama on 11434 or LM Studio on 1234) when runner == "local_llm"
+        if runner == "local_llm":
+            # Try Ollama (http://127.0.0.1:11434/api/generate) or LM Studio (http://127.0.0.1:1234/v1/chat/completions)
+            try:
+                req_o = urllib.request.Request(
+                    "http://127.0.0.1:11434/api/generate",
+                    data=json.dumps({"model": model if model not in ("local", "free") else "llama3.3", "prompt": prompt, "stream": False}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(req_o, timeout=90) as r_o:
+                    d_o = json.loads(r_o.read().decode("utf-8"))
+                    if (d_o.get("response") or "").strip():
+                        return JsonResponse({"ok": True, "text": d_o["response"].strip(), "model": d_o.get("model", model), "machine": "Mac Studio (Local LLM)"})
+            except Exception:
+                pass
+            try:
+                req_lm = urllib.request.Request(
+                    "http://127.0.0.1:1234/v1/chat/completions",
+                    data=json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}], "temperature": 0.3}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(req_lm, timeout=90) as r_lm:
+                    d_lm = json.loads(r_lm.read().decode("utf-8"))
+                    txt = (((d_lm.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+                    if txt:
+                        return JsonResponse({"ok": True, "text": txt, "model": d_lm.get("model", model), "machine": "Mac Studio (Local LLM)"})
+            except Exception:
+                pass
+            # Fallback to free GPT-OSS 120B via Mac Studio agy
+            if model in ("local", "free", "economical", ""):
+                model = "gpt-oss-120b-medium"
+
+        if runner == "codex":
+            codex_bin = shutil.which("codex") or "/opt/homebrew/bin/codex" or "/usr/local/bin/codex"
+            if os.path.exists(codex_bin):
+                import tempfile
+                out_f = tempfile.NamedTemporaryFile(delete=False, suffix=".md")
+                out_f.close()
+                try:
+                    c_res = subprocess.run(
+                        [
+                            codex_bin, "exec", "-m", model,
+                            "-c", f"model_reasoning_effort={effort}",
+                            "-c", 'web_search="disabled"',
+                            "--ephemeral", "--dangerously-bypass-approvals-and-sandbox",
+                            "-o", out_f.name,
+                        ],
+                        input=prompt,
+                        cwd=str(repo),
+                        capture_output=True,
+                        text=True,
+                        timeout=220,
+                    )
+                    out_txt = Path(out_f.name).read_text(encoding="utf-8", errors="replace").strip() if Path(out_f.name).exists() else ""
+                    if c_res.returncode == 0 and out_txt:
+                        return JsonResponse({"ok": True, "text": out_txt, "model": model, "machine": "Mac Studio"})
+                except Exception as exc:
+                    return JsonResponse({"ok": False, "error": str(exc)}, status=500)
+                finally:
+                    Path(out_f.name).unlink(missing_ok=True)
+
+        # Default: Run via Mac Studio Antigravity CLI (agy)
+        agy_bin = os.environ.get("AGY_BIN") or shutil.which("agy") or "/Users/joe/.gemini/bin/agy"
+        try:
+            res = subprocess.run(
+                [
+                    agy_bin, "--print", prompt,
+                    f"--model={model}", f"--effort={effort}",
+                    "--print-timeout=220s", "--dangerously-skip-permissions",
+                ],
+                cwd=str(repo),
+                capture_output=True,
+                text=True,
+                timeout=235,
+            )
+            if res.returncode == 0 and (res.stdout or "").strip():
+                return JsonResponse({"ok": True, "text": res.stdout.strip(), "model": model, "machine": "Mac Studio"})
+            return JsonResponse({"ok": False, "error": (res.stderr or res.stdout or "agy failed")[:300]}, status=500)
+        except Exception as exc:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=500)
 
     return JsonResponse(_collect_local_studio_status())
 

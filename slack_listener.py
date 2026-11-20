@@ -121,6 +121,8 @@ load_dotenv(os.path.join(REPO_DIR, "env.txt"))
 
 APP_TOKEN = os.getenv("SLACK_APP_TOKEN")
 BOT_TOKEN = os.getenv("PICKALERTS_SLACK_TOKEN") or os.getenv("SLACK_BOT_TOKEN")
+GEMINI_BOT_TOKEN = os.getenv("GEMINI_SLACK_TOKEN") or os.getenv("SLACK_GEMINI_TOKEN") or BOT_TOKEN
+OPENAI_BOT_TOKEN = os.getenv("OPENAI_SLACK_TOKEN") or os.getenv("SLACK_OPENAI_TOKEN") or BOT_TOKEN
 
 if not APP_TOKEN:
     print("Error: SLACK_APP_TOKEN is not set in environment or env.txt.")
@@ -131,7 +133,115 @@ if not BOT_TOKEN:
 
 # Initialize Slack Clients
 web_client = WebClient(token=BOT_TOKEN)
+gemini_web_client = WebClient(token=GEMINI_BOT_TOKEN)
+openai_web_client = WebClient(token=OPENAI_BOT_TOKEN)
 socket_client = SocketModeClient(app_token=APP_TOKEN, web_client=web_client)
+
+GEMINI_BOT_USER_ID = "U0B9KM5JP2L"
+try:
+    _gem_auth = gemini_web_client.auth_test()
+    if _gem_auth and _gem_auth.get("user_id"):
+        GEMINI_BOT_USER_ID = _gem_auth["user_id"]
+        print(f"Resolved Gemini Slack Bot identity: user={_gem_auth.get('user')} user_id={GEMINI_BOT_USER_ID}")
+except Exception as _gem_err:
+    print(f"Warning resolving Gemini bot user_id (defaulting to {GEMINI_BOT_USER_ID}): {_gem_err}")
+
+OPENAI_BOT_USER_ID = "U0ASMRQJNMQ"
+try:
+    _oai_auth = openai_web_client.auth_test()
+    if _oai_auth and _oai_auth.get("user_id"):
+        OPENAI_BOT_USER_ID = _oai_auth["user_id"]
+        print(f"Resolved OpenAI Slack Bot identity: user={_oai_auth.get('user')} user_id={OPENAI_BOT_USER_ID}")
+except Exception as _oai_err:
+    print(f"Warning resolving OpenAI bot user_id (defaulting to {OPENAI_BOT_USER_ID}): {_oai_err}")
+
+SLACK_GEMINI_CONFIG_PATH = os.path.join(REPO_DIR, "slack_gemini_chat_config.json")
+_PROCESSED_CHAT_EVENTS = set()
+_MODEL_SHORTCUTS = {
+    "argon": "gemini-4-argon-high",
+    "argon-high": "gemini-4-argon-high",
+    "argon-medium": "gemini-4-argon-medium",
+    "argon-low": "gemini-4-argon-low",
+    "carbon": "gemini-4-carbon-high",
+    "carbon-high": "gemini-4-carbon-high",
+    "carbon-medium": "gemini-4-carbon-medium",
+    "carbon-low": "gemini-4-carbon-low",
+    "neon": "gemini-4-neon-high",
+    "neon-high": "gemini-4-neon-high",
+    "neon-xhigh": "gemini-4-neon-xhigh",
+    "neon-medium": "gemini-4-neon-medium",
+    "neon-low": "gemini-4-neon-low",
+    "hydrogen": "gemini-4-hydrogen-high",
+    "hydrogen-high": "gemini-4-hydrogen-high",
+    "hydrogen-xhigh": "gemini-4-hydrogen-xhigh",
+    "hydrogen-medium": "gemini-4-hydrogen-medium",
+    "hydrogen-low": "gemini-4-hydrogen-low",
+    "flash": "gemini-3.8-flash-high",
+    "flash-high": "gemini-3.8-flash-high",
+    "opus": "claude-opus-5-5-high",
+    "sonnet": "claude-sonnet-5-5-high",
+    "gpt-oss": "gpt-oss-120b-medium",
+    "astra": "gpt-6-astra",
+    "sol": "gpt-5.6-sol",
+    "luna": "gpt-5.6-luna",
+}
+
+
+def normalize_machine_label(raw_machine: str) -> str:
+    m = (raw_machine or "").strip().lower()
+    if any(k in m for k in ("mac", "studio", "local")):
+        return "Mac Studio"
+    return "Lightsail"
+
+
+def load_gemini_chat_config() -> dict:
+    default_cfg = {
+        "model": os.getenv("SLACK_GEMINI_MODEL") or os.getenv("AGY_MODEL") or "gemini-4-argon-high",
+        "effort": os.getenv("SLACK_GEMINI_EFFORT") or os.getenv("AGY_EFFORT") or "high",
+        "machine": normalize_machine_label(os.getenv("SLACK_GEMINI_MACHINE") or "Lightsail"),
+        "openai_mode": os.getenv("SLACK_OPENAI_MODE") or "economical",
+        "openai_model": os.getenv("SLACK_OPENAI_MODEL") or "gpt-5.6-sol",
+        "openai_effort": os.getenv("SLACK_OPENAI_EFFORT") or "low",
+        "openai_machine": normalize_machine_label(os.getenv("SLACK_OPENAI_MACHINE") or "Lightsail"),
+        "daily_codex_limit": int(os.getenv("SLACK_DAILY_CODEX_LIMIT") or 12),
+        "codex_calls_today": 0,
+        "codex_calls_date": datetime.datetime.now().strftime("%Y-%m-%d"),
+    }
+    if os.path.isfile(SLACK_GEMINI_CONFIG_PATH):
+        try:
+            with open(SLACK_GEMINI_CONFIG_PATH, "r", encoding="utf-8") as f:
+                saved = json.load(f)
+            if isinstance(saved, dict):
+                if "account" in saved and "machine" not in saved:
+                    saved["machine"] = normalize_machine_label(saved.pop("account"))
+                else:
+                    saved.pop("account", None)
+                if "machine" in saved:
+                    saved["machine"] = normalize_machine_label(saved["machine"])
+                if "openai_machine" in saved:
+                    saved["openai_machine"] = normalize_machine_label(saved["openai_machine"])
+                default_cfg.update({k: v for k, v in saved.items() if v is not None})
+        except Exception:
+            pass
+    today_str = datetime.datetime.now().strftime("%Y-%m-%d")
+    if default_cfg.get("codex_calls_date") != today_str:
+        default_cfg["codex_calls_date"] = today_str
+        default_cfg["codex_calls_today"] = 0
+    return default_cfg
+
+
+def save_gemini_chat_config(cfg: dict) -> None:
+    try:
+        cfg.pop("account", None)
+        with open(SLACK_GEMINI_CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2)
+    except Exception as e:
+        print(f"Error saving slack_gemini_chat_config.json: {e}")
+
+
+def resolve_agy_model_name(raw_name: str) -> str:
+    clean = (raw_name or "").strip().lower()
+    return _MODEL_SHORTCUTS.get(clean, clean or "gemini-4-argon-high")
 
 ANALYSIS_JOBS = {
     "openai": {
@@ -158,7 +268,12 @@ ANALYSIS_JOBS = {
 }
 RUNNING_BATCHES = set()
 
-def db_connect():
+def db_connect(for_write: bool = False):
+    if for_write and sys.platform != "darwin":
+        try:
+            return psycopg2.connect("dbname='sports' user='postgres' host='127.0.0.1' port='15432' connect_timeout=4")
+        except Exception:
+            pass
     return psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 
 def get_analysis_args(pick, mid, slack_msg_ts, gameid, sport_name, minimal_file=None):
@@ -713,6 +828,617 @@ def handle_ai_thread_request(channel, thread_ts, user_msg_ts, requested_provider
         remove_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand")
 
 
+def _lookup_thread_pick_context(channel: str, thread_ts: str | None) -> str:
+    if not thread_ts:
+        return ""
+    pick_row = None
+    conn = None
+    c = None
+    try:
+        float_ts = float(thread_ts)
+        conn = db_connect()
+        c = conn.cursor()
+        c.execute(
+            """
+            SELECT mid, vsingameid, expert_name, pick_text, sport, sports_data_id, prop,
+                   score_openai, score_gemini, score_claude, average_score, ai_summary
+            FROM temp.picks
+            WHERE abs(slack_message_id - %s) < 0.001
+            LIMIT 1;
+            """,
+            (float_ts,),
+        )
+        pick_row = c.fetchone()
+        if not pick_row:
+            res = web_client.conversations_replies(channel=channel, ts=thread_ts, limit=1)
+            messages = res.get("messages", [])
+            if messages:
+                p_text = messages[0].get("text", "")
+                c.execute(
+                    """
+                    SELECT mid, vsingameid, expert_name, pick_text, sport, sports_data_id, prop,
+                           score_openai, score_gemini, score_claude, average_score, ai_summary
+                    FROM temp.picks
+                    WHERE pick_text IS NOT NULL AND pick_text != '' AND %s LIKE '%%' || pick_text || '%%'
+                    ORDER BY created_at DESC LIMIT 1;
+                    """,
+                    (p_text,),
+                )
+                pick_row = c.fetchone()
+        if not pick_row:
+            return ""
+
+        (
+            mid, vsingameid, expert_name, pick_text, sport, sports_data_id, is_prop,
+            sc_oa, sc_gem, sc_cl, avg_sc, ai_sum
+        ) = pick_row
+        ctx_lines = [
+            f"Pick ID (mid): {mid} | Expert/Source: {expert_name} | Pick: {pick_text} ({sport})",
+            f"Scores -> Avg: {avg_sc}, Gemini: {sc_gem}, OpenAI: {sc_oa}, Claude: {sc_cl}",
+        ]
+        if ai_sum:
+            ctx_lines.append(f"AI Summary:\n{ai_sum}")
+        if sports_data_id and sports_data_id > 0:
+            c.execute(
+                """
+                SELECT away_team, home_team, sport, date, status, away_score, home_score,
+                       line_spread_dk, line_total_dk, line_moneyline_dk,
+                       tickets_dk, cash_dk, tickets_circa, cash_circa, tickets_pk, cash_pk
+                FROM sports.data WHERE id = %s
+                """,
+                (sports_data_id,),
+            )
+            sd = c.fetchone()
+            if sd:
+                ctx_lines.append(
+                    f"Game #{sports_data_id}: {sd[0]} @ {sd[1]} ({sd[2]}, Date: {sd[3]}, Status: {sd[4]}, Score: {sd[5]}-{sd[6]}) | "
+                    f"DK Spread: {sd[7]}, Total: {sd[8]}, ML: {sd[9]}"
+                )
+        return "\n".join(ctx_lines)
+    except Exception:
+        return ""
+    finally:
+        try:
+            if c:
+                c.close()
+            if conn:
+                conn.close()
+        except Exception:
+            pass
+
+
+def _call_mac_studio_over_tunnel(prompt: str, model: str, effort: str, runner: str = "agy") -> tuple[str, str]:
+    """
+    Calls the Mac Studio over the reverse SSH tunnel (127.0.0.1:18001 -> Mac Studio 127.0.0.1:8001)
+    using HMAC signature verification. Returns (reply_text, machine_label).
+    """
+    import hashlib
+    import hmac
+    import urllib.request
+
+    secret = b"django-insecure-lurqzi01mosog8mnyuj65@f3wtsv2th0wcvsljjd20x*evpg9r"
+    ts_str = str(int(time.time()))
+    sig = hmac.new(secret, f"betsy-ops-node:{ts_str}".encode("utf-8"), hashlib.sha256).hexdigest()
+    url = "http://127.0.0.1:18001/betsy/api/ops/studio-node/?mode=llm_chat"
+    payload = json.dumps({
+        "prompt": prompt,
+        "model": model,
+        "effort": effort,
+        "runner": runner,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "X-Betsy-Ops-Ts": ts_str,
+            "X-Betsy-Ops-Sig": sig,
+            "Host": "127.0.0.1",
+            "User-Agent": "betsy-slack-listener/1.0",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=240) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+        if data.get("ok") and (data.get("text") or "").strip():
+            return data["text"].strip(), data.get("machine") or "Mac Studio"
+    return "", ""
+
+
+def _run_agy_chat_prompt(prompt: str, model: str, effort: str, machine: str) -> tuple[str, str]:
+    """
+    Executes a conversational prompt via Antigravity CLI (`agy --print`) on the chosen
+    machine (`Lightsail` or `Mac Studio`), with automatic failover between machines.
+    Never returns any email or username—only the machine label (`Lightsail` or `Mac Studio`).
+    """
+    target_machine = normalize_machine_label(machine)
+    is_on_mac = sys.platform == "darwin"
+
+    def _run_on_lightsail() -> tuple[str, str]:
+        if not is_on_mac:
+            agy_bin = os.environ.get("AGY_BIN") or shutil.which("agy") or "/usr/local/bin/agy"
+            cmd = [
+                agy_bin,
+                "--print",
+                prompt,
+                f"--model={model}",
+                f"--effort={effort}",
+                "--print-timeout=240s",
+                "--dangerously-skip-permissions",
+            ]
+            res = subprocess.run(cmd, cwd=REPO_DIR, capture_output=True, text=True, timeout=255)
+            if res.returncode == 0 and (res.stdout or "").strip():
+                return res.stdout.strip(), "Lightsail"
+            return "", ""
+        else:
+            remote_py = (
+                "import subprocess, sys; p = sys.stdin.read(); "
+                f"r = subprocess.run(['/usr/local/bin/agy', '--print', p, '--model={model}', '--effort={effort}', '--print-timeout=240s', '--dangerously-skip-permissions'], capture_output=True, text=True, timeout=250); "
+                "sys.stdout.write(r.stdout or ''); sys.exit(0 if (r.returncode == 0 and (r.stdout or '').strip()) else 1)"
+            )
+            res = subprocess.run(
+                [
+                    "ssh", "-S", "none", "-o", "ControlMaster=no", "-o", "ClearAllForwardings=yes",
+                    "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", "betsy",
+                    f"/home/ubuntu/git/betsy/.venv/bin/python -c {remote_py!r}",
+                ],
+                input=prompt,
+                capture_output=True,
+                text=True,
+                timeout=260,
+            )
+            if res.returncode == 0 and (res.stdout or "").strip():
+                return res.stdout.strip(), "Lightsail"
+            return "", ""
+
+    def _run_on_mac_studio(runner: str = "agy") -> tuple[str, str]:
+        if is_on_mac:
+            agy_bin = os.environ.get("AGY_BIN") or shutil.which("agy") or "/Users/joe/.gemini/bin/agy"
+            cmd = [
+                agy_bin,
+                "--print",
+                prompt,
+                f"--model={model}",
+                f"--effort={effort}",
+                "--print-timeout=240s",
+                "--dangerously-skip-permissions",
+            ]
+            res = subprocess.run(cmd, cwd=REPO_DIR, capture_output=True, text=True, timeout=255)
+            if res.returncode == 0 and (res.stdout or "").strip():
+                return res.stdout.strip(), "Mac Studio"
+            return "", ""
+        else:
+            return _call_mac_studio_over_tunnel(prompt=prompt, model=model, effort=effort, runner=runner)
+
+    if target_machine == "Lightsail":
+        try:
+            out, m_lbl = _run_on_lightsail()
+            if out:
+                return out, m_lbl
+        except Exception as e:
+            print(f"[gemini-chat] Lightsail agy error: {e}")
+        try:
+            out, m_lbl = _run_on_mac_studio()
+            if out:
+                return out, f"{m_lbl} (failover)"
+        except Exception as e:
+            print(f"[gemini-chat] Mac Studio agy failover error: {e}")
+    else:
+        try:
+            out, m_lbl = _run_on_mac_studio()
+            if out:
+                return out, m_lbl
+        except Exception as e:
+            print(f"[gemini-chat] Mac Studio agy error: {e}")
+        try:
+            out, m_lbl = _run_on_lightsail()
+            if out:
+                return out, f"{m_lbl} (failover)"
+        except Exception as e:
+            print(f"[gemini-chat] Lightsail agy failover error: {e}")
+
+    # Direct Gemini API fallback if both machines fail
+    api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY2") or os.getenv("GOOGLE_API_KEY")
+    if api_key:
+        try:
+            from google import genai
+            client = genai.Client(api_key=api_key)
+            resp = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
+            if resp and getattr(resp, "text", None):
+                return resp.text.strip(), "Lightsail (Direct API)"
+        except Exception as e:
+            print(f"[gemini-chat] Direct Gemini API fallback error: {e}")
+    return "", ""
+
+
+def _run_openai_chat_prompt(prompt: str, cfg: dict, force_codex: bool = False, model_override: str = "", effort_override: str = "", machine_override: str = "") -> tuple[str, str, str]:
+    """
+    Executes an OpenAI Bot (@betsy2) chat request judiciously:
+    - In 'economical' mode (default unless force_codex=True or mode=='codex'), routes to a free LLM on
+      Mac Studio (local Ollama/LM Studio or free gpt-oss-120b-medium) or Lightsail gpt-oss-120b-medium
+      so zero Codex CLI credits are consumed on routine questions.
+    - When Codex CLI is explicitly requested ([codex] or mode=='codex') and within daily_codex_limit,
+      runs `codex exec` with low reasoning effort by default, falling back to free gpt-oss-120b-medium
+      if Codex credits are low or the daily limit is reached.
+    Returns (reply_text, model_used, machine_label).
+    """
+    mode = (cfg.get("openai_mode") or "economical").lower()
+    use_codex = force_codex or (mode == "codex")
+    daily_limit = int(cfg.get("daily_codex_limit") or 12)
+    calls_today = int(cfg.get("codex_calls_today") or 0)
+    target_machine = normalize_machine_label(machine_override or cfg.get("openai_machine") or "Lightsail")
+    effort = (effort_override or cfg.get("openai_effort") or "low").lower()
+    codex_model = model_override or cfg.get("openai_model") or "gpt-5.6-sol"
+
+    if use_codex and calls_today < daily_limit:
+        is_on_mac = sys.platform == "darwin"
+        if target_machine == "Mac Studio" and not is_on_mac:
+            try:
+                out, m_lbl = _call_mac_studio_over_tunnel(prompt=prompt, model=codex_model, effort=effort, runner="codex")
+                if out:
+                    cfg["codex_calls_today"] = calls_today + 1
+                    save_gemini_chat_config(cfg)
+                    return out, f"codex:{codex_model}", m_lbl
+            except Exception as e:
+                print(f"[openai-chat] Mac Studio tunnel codex error: {e}")
+
+        codex_bin = shutil.which("codex") or "/usr/bin/codex" or "/usr/local/bin/codex"
+        if os.path.exists(codex_bin):
+            import tempfile
+            out_f = tempfile.NamedTemporaryFile(delete=False, suffix=".md")
+            out_f.close()
+            try:
+                res = subprocess.run(
+                    [
+                        codex_bin, "exec", "-m", codex_model,
+                        "-c", f"model_reasoning_effort={effort}",
+                        "-c", 'web_search="disabled"',
+                        "--ephemeral", "--dangerously-bypass-approvals-and-sandbox",
+                        "-o", out_f.name,
+                    ],
+                    input=prompt,
+                    cwd=REPO_DIR,
+                    capture_output=True,
+                    text=True,
+                    timeout=220,
+                )
+                txt = ""
+                if os.path.exists(out_f.name):
+                    with open(out_f.name, "r", encoding="utf-8", errors="replace") as f:
+                        txt = f.read().strip()
+                if res.returncode == 0 and txt:
+                    cfg["codex_calls_today"] = calls_today + 1
+                    save_gemini_chat_config(cfg)
+                    mach_lbl = "Mac Studio" if is_on_mac else "Lightsail"
+                    return txt, f"codex:{codex_model}", mach_lbl
+                else:
+                    print(f"[openai-chat] Codex CLI returned rc={res.returncode} stderr={(res.stderr or '')[:200]}; falling back to free LLM.")
+            except Exception as e:
+                print(f"[openai-chat] Codex CLI error: {e}")
+            finally:
+                try:
+                    os.unlink(out_f.name)
+                except Exception:
+                    pass
+
+    # Economical / Free LLM path: try Mac Studio free local LLM / GPT-OSS 120B first, then Lightsail GPT-OSS 120B
+    free_model = model_override if (model_override and not use_codex) else "gpt-oss-120b-medium"
+    if sys.platform != "darwin":
+        try:
+            out, m_lbl = _call_mac_studio_over_tunnel(prompt=prompt, model=free_model, effort="medium", runner="local_llm")
+            if out:
+                return out, free_model, m_lbl
+        except Exception as e:
+            print(f"[openai-chat] Mac Studio free LLM tunnel info: {e}")
+
+    out, m_lbl = _run_agy_chat_prompt(prompt=prompt, model=free_model, effort="medium", machine=target_machine)
+    if out:
+        return out, free_model, m_lbl
+    return "", free_model, target_machine
+
+
+def handle_gemini_chat_request(channel: str, reply_thread_ts: str, user_msg_ts: str, raw_text: str, user_id: str | None = None):
+    print(f"[gemini-chat] Handling @Gemini chat in channel={channel}, thread={reply_thread_ts}, user_ts={user_msg_ts}")
+    add_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand")
+    try:
+        # Strip @bot mention tags (<@U0B9KM5JP2L>) and leading @gemini / @gemini2
+        cleaned = re.sub(rf"<@{re.escape(GEMINI_BOT_USER_ID)}>", "", raw_text or "").strip()
+        cleaned = re.sub(r"^@?gemini2?\b[:,\s-]*", "", cleaned, flags=re.IGNORECASE).strip()
+
+        cfg = load_gemini_chat_config()
+
+        # Inline slash / config commands: /status, /help, /model <m>, /effort <e>, /machine <lightsail|mac>
+        cmd_lower = cleaned.lower()
+        if cmd_lower in ("/status", "status", "/help", "help", "/models", "models"):
+            status_msg = (
+                f"*🤖 Gemini Slack Chat Bot Status*\n"
+                f"• *Active Model:* `{cfg['model']}`\n"
+                f"• *Reasoning Effort:* `{cfg['effort']}` (`low` | `medium` | `high` | `xhigh` | `max`)\n"
+                f"• *Active Machine:* `{cfg['machine']}` (`Lightsail` or `Mac Studio`)\n\n"
+                f"*Commands you can send me:*\n"
+                f"• `@gemini2 /model gemini-4-argon-high` (or shortcuts: `argon`, `carbon`, `neon`, `hydrogen`, `flash`, `opus`, `sonnet`, `gpt-oss`)\n"
+                f"• `@gemini2 /effort high` (`low`, `medium`, `high`, `xhigh`, `max`)\n"
+                f"• `@gemini2 /machine lightsail` (or `@gemini2 /machine mac`)\n"
+                f"• `@gemini2 [model=neon] [machine=mac] <question>` (one-off override for a single message)\n"
+                f"• `@gemini2 /grade` (inside a pick thread to run full v2 pick grading & update DB score)"
+            )
+            gemini_web_client.chat_postMessage(channel=channel, thread_ts=reply_thread_ts, text=status_msg)
+            return
+
+        m_model_cmd = re.match(r"^/?model\s+([A-Za-z0-9_.-]+)$", cleaned, flags=re.IGNORECASE)
+        if m_model_cmd:
+            new_model = resolve_agy_model_name(m_model_cmd.group(1))
+            cfg["model"] = new_model
+            save_gemini_chat_config(cfg)
+            gemini_web_client.chat_postMessage(
+                channel=channel,
+                thread_ts=reply_thread_ts,
+                text=f"✅ Switched Gemini Slack chat model to *`{new_model}`* (effort: `{cfg['effort']}`, machine: `{cfg['machine']}`).",
+            )
+            return
+
+        m_effort_cmd = re.match(r"^/?effort\s+(low|medium|high|xhigh|max)$", cleaned, flags=re.IGNORECASE)
+        if m_effort_cmd:
+            new_effort = m_effort_cmd.group(1).lower()
+            cfg["effort"] = new_effort
+            save_gemini_chat_config(cfg)
+            gemini_web_client.chat_postMessage(
+                channel=channel,
+                thread_ts=reply_thread_ts,
+                text=f"✅ Switched Gemini reasoning effort to *`{new_effort}`* (model: `{cfg['model']}`, machine: `{cfg['machine']}`).",
+            )
+            return
+
+        m_mach_cmd = re.match(r"^/?(?:machine|account|host)\s+(.+)$", cleaned, flags=re.IGNORECASE)
+        if m_mach_cmd:
+            cfg["machine"] = normalize_machine_label(m_mach_cmd.group(1))
+            save_gemini_chat_config(cfg)
+            gemini_web_client.chat_postMessage(
+                channel=channel,
+                thread_ts=reply_thread_ts,
+                text=f"✅ Switched Gemini target machine to *`{cfg['machine']}`* (model: `{cfg['model']}`, effort: `{cfg['effort']}`).",
+            )
+            return
+
+        if cmd_lower in ("/grade", "grade", "grade pick"):
+            handle_ai_thread_request(channel, reply_thread_ts, user_msg_ts, ["gemini"], raw_text)
+            return
+
+        # Optional inline one-off overrides: [model=...] [effort=...] [machine=...]
+        active_model = cfg["model"]
+        active_effort = cfg["effort"]
+        active_machine = cfg["machine"]
+
+        for tag_key, tag_val in re.findall(r"\[(model|effort|machine|account|host)=([^\]]+)\]", cleaned, flags=re.IGNORECASE):
+            tk = tag_key.lower()
+            tv = tag_val.strip()
+            if tk == "model":
+                active_model = resolve_agy_model_name(tv)
+            elif tk == "effort" and tv.lower() in ("low", "medium", "high", "xhigh", "max"):
+                active_effort = tv.lower()
+            elif tk in ("machine", "account", "host"):
+                active_machine = normalize_machine_label(tv)
+        cleaned = re.sub(r"\[(model|effort|machine|account|host)=[^\]]+\]", "", cleaned, flags=re.IGNORECASE).strip()
+
+        if not cleaned:
+            cleaned = "Hello! How can you help me handicap today's slate?"
+
+        # Collect prior messages in this Slack thread for multi-turn chat memory
+        thread_history_lines = []
+        try:
+            res = web_client.conversations_replies(channel=channel, ts=reply_thread_ts, limit=15)
+            msgs = res.get("messages", [])
+            for m in msgs[:-1][-10:]:
+                m_txt = re.sub(rf"<@{re.escape(GEMINI_BOT_USER_ID)}>", "@Gemini", m.get("text") or "").strip()
+                if not m_txt:
+                    continue
+                is_bot = bool(m.get("bot_id")) or m.get("user") == GEMINI_BOT_USER_ID
+                speaker = "Gemini" if is_bot else "User"
+                thread_history_lines.append(f"{speaker}: {m_txt[:1200]}")
+        except Exception as th_err:
+            print(f"[gemini-chat] Thread history fetch warning: {th_err}")
+
+        pick_ctx = _lookup_thread_pick_context(channel, reply_thread_ts)
+        prompt_parts = [
+            "You are Gemini, Betsy's sharp sports handicapping & quantitative assistant chatting with the user in Slack.",
+            "Respond directly, conversationally, and concisely in Slack-friendly Markdown (`*bold*`, bullet points).",
+        ]
+        if pick_ctx:
+            prompt_parts.append(f"Linked Betsy Pick / Game Context for this thread:\n{pick_ctx}")
+        if thread_history_lines:
+            prompt_parts.append("Prior Messages in this Slack Thread:\n" + "\n".join(thread_history_lines))
+        prompt_parts.append(f"User's New Message:\n{cleaned}")
+
+        full_chat_prompt = "\n\n".join(prompt_parts)
+        reply_text, machine_used = _run_agy_chat_prompt(
+            prompt=full_chat_prompt,
+            model=active_model,
+            effort=active_effort,
+            machine=active_machine,
+        )
+
+        if not reply_text:
+            reply_text = "⚠️ Sorry, I couldn't generate a response right now."
+        else:
+            footer = f"\n\n_`{active_model}` • effort `{active_effort}` • `{machine_used}`_"
+            reply_text = f"{reply_text}{footer}"
+
+        gemini_web_client.chat_postMessage(
+            channel=channel,
+            thread_ts=reply_thread_ts,
+            text=reply_text,
+        )
+        add_slack_reaction(channel, user_msg_ts, "white_check_mark")
+    except Exception as exc:
+        print(f"[gemini-chat] Error in handle_gemini_chat_request: {exc}")
+        add_slack_reaction(channel, user_msg_ts, "warning")
+    finally:
+        remove_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand")
+
+
+def handle_openai_chat_request(channel: str, reply_thread_ts: str, user_msg_ts: str, raw_text: str):
+    print(f"[openai-chat] Handling @betsy2 chat in channel={channel}, thread={reply_thread_ts}, user_ts={user_msg_ts}")
+    add_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand")
+    try:
+        cleaned = re.sub(rf"<@{re.escape(OPENAI_BOT_USER_ID)}>", "", raw_text or "").strip()
+        cleaned = re.sub(r"^@?(?:betsy2?|openai|chatgpt)\b[:,\s-]*", "", cleaned, flags=re.IGNORECASE).strip()
+
+        cfg = load_gemini_chat_config()
+        cmd_lower = cleaned.lower()
+
+        if cmd_lower in ("/status", "status", "/help", "help"):
+            status_msg = (
+                f"*🟢 OpenAI / Betsy2 Slack Chat Status (Judicious Codex Mode)*\n"
+                f"• *Mode:* `{cfg.get('openai_mode', 'economical')}` (`economical` = free Mac Studio / GPT-OSS 120B by default; `codex` = Codex CLI)\n"
+                f"• *Codex CLI Model:* `{cfg.get('openai_model', 'gpt-5.6-sol')}` (effort: `{cfg.get('openai_effort', 'low')}`)\n"
+                f"• *Target Machine:* `{cfg.get('openai_machine', 'Lightsail')}`\n"
+                f"• *Today's Codex CLI Chat Calls:* `{cfg.get('codex_calls_today', 0)} / {cfg.get('daily_codex_limit', 12)}`\n\n"
+                f"*Commands:*\n"
+                f"• `@betsy2 [codex] <question>` — use real Codex CLI for this message only\n"
+                f"• `@betsy2 /mode economical` (default, saves Codex credits) or `@betsy2 /mode codex`\n"
+                f"• `@betsy2 /model gpt-5.6-sol` (or `gpt-6-astra`, `gpt-5.6-luna`, `gpt-oss`)\n"
+                f"• `@betsy2 /effort low` (`low`, `medium`, `high`)\n"
+                f"• `@betsy2 /machine lightsail` (or `@betsy2 /machine mac`)\n"
+                f"• `@betsy2 /limit 15` (set daily Codex chat call cap)\n"
+                f"• `@betsy2 /grade` (inside a pick thread to run full v2 pick grading)"
+            )
+            openai_web_client.chat_postMessage(channel=channel, thread_ts=reply_thread_ts, text=status_msg)
+            return
+
+        m_mode = re.match(r"^/?mode\s+(economical|free|codex)$", cleaned, flags=re.IGNORECASE)
+        if m_mode:
+            val = m_mode.group(1).lower()
+            cfg["openai_mode"] = "codex" if val == "codex" else "economical"
+            save_gemini_chat_config(cfg)
+            openai_web_client.chat_postMessage(
+                channel=channel,
+                thread_ts=reply_thread_ts,
+                text=f"✅ Switched OpenAI chat mode to *`{cfg['openai_mode']}`* (Codex calls today: `{cfg['codex_calls_today']}/{cfg['daily_codex_limit']}`).",
+            )
+            return
+
+        m_lim = re.match(r"^/?limit\s+(\d+)$", cleaned, flags=re.IGNORECASE)
+        if m_lim:
+            cfg["daily_codex_limit"] = int(m_lim.group(1))
+            save_gemini_chat_config(cfg)
+            openai_web_client.chat_postMessage(
+                channel=channel,
+                thread_ts=reply_thread_ts,
+                text=f"✅ Set daily Codex CLI chat limit to *`{cfg['daily_codex_limit']}`* calls/day.",
+            )
+            return
+
+        m_mod = re.match(r"^/?model\s+([A-Za-z0-9_.-]+)$", cleaned, flags=re.IGNORECASE)
+        if m_mod:
+            cfg["openai_model"] = resolve_agy_model_name(m_mod.group(1))
+            save_gemini_chat_config(cfg)
+            openai_web_client.chat_postMessage(
+                channel=channel,
+                thread_ts=reply_thread_ts,
+                text=f"✅ Switched OpenAI Codex model to *`{cfg['openai_model']}`*.",
+            )
+            return
+
+        m_eff = re.match(r"^/?effort\s+(low|medium|high|xhigh|max)$", cleaned, flags=re.IGNORECASE)
+        if m_eff:
+            cfg["openai_effort"] = m_eff.group(1).lower()
+            save_gemini_chat_config(cfg)
+            openai_web_client.chat_postMessage(
+                channel=channel,
+                thread_ts=reply_thread_ts,
+                text=f"✅ Switched OpenAI reasoning effort to *`{cfg['openai_effort']}`*.",
+            )
+            return
+
+        m_mach = re.match(r"^/?(?:machine|account|host)\s+(.+)$", cleaned, flags=re.IGNORECASE)
+        if m_mach:
+            cfg["openai_machine"] = normalize_machine_label(m_mach.group(1))
+            save_gemini_chat_config(cfg)
+            openai_web_client.chat_postMessage(
+                channel=channel,
+                thread_ts=reply_thread_ts,
+                text=f"✅ Switched OpenAI target machine to *`{cfg['openai_machine']}`*.",
+            )
+            return
+
+        if cmd_lower in ("/grade", "grade", "grade pick"):
+            handle_ai_thread_request(channel, reply_thread_ts, user_msg_ts, ["openai"], raw_text)
+            return
+
+        force_codex = bool(re.search(r"\[codex\]", cleaned, flags=re.IGNORECASE))
+        cleaned = re.sub(r"\[codex\]", "", cleaned, flags=re.IGNORECASE).strip()
+
+        model_ov = ""
+        effort_ov = ""
+        mach_ov = ""
+        for tag_key, tag_val in re.findall(r"\[(model|effort|machine|account|host)=([^\]]+)\]", cleaned, flags=re.IGNORECASE):
+            tk = tag_key.lower()
+            tv = tag_val.strip()
+            if tk == "model":
+                model_ov = resolve_agy_model_name(tv)
+            elif tk == "effort":
+                effort_ov = tv.lower()
+            elif tk in ("machine", "account", "host"):
+                mach_ov = normalize_machine_label(tv)
+        cleaned = re.sub(r"\[(model|effort|machine|account|host)=[^\]]+\]", "", cleaned, flags=re.IGNORECASE).strip()
+
+        if not cleaned:
+            cleaned = "Hello! How can I help you handicap today's slate?"
+
+        thread_history_lines = []
+        try:
+            res = web_client.conversations_replies(channel=channel, ts=reply_thread_ts, limit=15)
+            msgs = res.get("messages", [])
+            for m in msgs[:-1][-10:]:
+                m_txt = re.sub(rf"<@{re.escape(OPENAI_BOT_USER_ID)}>", "@Betsy", m.get("text") or "").strip()
+                if not m_txt:
+                    continue
+                is_bot = bool(m.get("bot_id")) or m.get("user") == OPENAI_BOT_USER_ID
+                speaker = "Assistant" if is_bot else "User"
+                thread_history_lines.append(f"{speaker}: {m_txt[:1200]}")
+        except Exception:
+            pass
+
+        pick_ctx = _lookup_thread_pick_context(channel, reply_thread_ts)
+        prompt_parts = [
+            "You are Betsy, a sharp sports handicapping & quantitative assistant chatting with the user in Slack.",
+            "Respond directly, conversationally, and concisely in Slack-friendly Markdown (`*bold*`, bullet points).",
+        ]
+        if pick_ctx:
+            prompt_parts.append(f"Linked Betsy Pick / Game Context for this thread:\n{pick_ctx}")
+        if thread_history_lines:
+            prompt_parts.append("Prior Messages in this Slack Thread:\n" + "\n".join(thread_history_lines))
+        prompt_parts.append(f"User's New Message:\n{cleaned}")
+
+        full_chat_prompt = "\n\n".join(prompt_parts)
+        reply_text, model_used, machine_used = _run_openai_chat_prompt(
+            prompt=full_chat_prompt,
+            cfg=cfg,
+            force_codex=force_codex,
+            model_override=model_ov,
+            effort_override=effort_ov,
+            machine_override=mach_ov,
+        )
+
+        if not reply_text:
+            reply_text = "⚠️ Sorry, I couldn't generate a response right now."
+        else:
+            footer = f"\n\n_`{model_used}` • `{machine_used}`_"
+            reply_text = f"{reply_text}{footer}"
+
+        openai_web_client.chat_postMessage(
+            channel=channel,
+            thread_ts=reply_thread_ts,
+            text=reply_text,
+        )
+        add_slack_reaction(channel, user_msg_ts, "white_check_mark")
+    except Exception as exc:
+        print(f"[openai-chat] Error in handle_openai_chat_request: {exc}")
+        add_slack_reaction(channel, user_msg_ts, "warning")
+    finally:
+        remove_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand")
+
+
 def process_event(client, req):
     print(f"DEBUG: process_event called! Type: {req.type}")
     # Acknowledge the request immediately
@@ -723,19 +1449,61 @@ def process_event(client, req):
         payload = req.payload
         event = payload.get("event", {})
         event_type = event.get("type")
-        if event_type == "message" and not event.get("subtype") and not event.get("bot_id"):
+        if event_type in ("message", "app_mention") and not event.get("subtype") and not event.get("bot_id"):
+            if event.get("user") in (GEMINI_BOT_USER_ID, OPENAI_BOT_USER_ID):
+                return
+            channel = event.get("channel")
+            text = event.get("text", "") or ""
+            user_msg_ts = event.get("ts")
             thread_ts = event.get("thread_ts")
+            reply_thread_ts = thread_ts or user_msg_ts
+            channel_type = event.get("channel_type", "")
+
+            text_lower = text.lower()
+            is_gemini_tag = (
+                f"<@{GEMINI_BOT_USER_ID.lower()}>" in text_lower
+                or "@gemini" in text_lower
+                or text_lower.startswith(("gemini ", "gemini:", "gemini,"))
+                or channel_type == "im"
+            )
+            is_openai_tag = (
+                f"<@{OPENAI_BOT_USER_ID.lower()}>" in text_lower
+                or "@betsy2" in text_lower
+                or "@openai" in text_lower
+                or text_lower.startswith(("openai ", "openai:", "betsy2 ", "betsy2:"))
+            )
+
+            if (is_gemini_tag or is_openai_tag) and channel and user_msg_ts:
+                dedup_key = f"{channel}:{user_msg_ts}"
+                if dedup_key in _PROCESSED_CHAT_EVENTS:
+                    return
+                _PROCESSED_CHAT_EVENTS.add(dedup_key)
+                if len(_PROCESSED_CHAT_EVENTS) > 500:
+                    _PROCESSED_CHAT_EVENTS.clear()
+
+                if is_gemini_tag:
+                    print(f"[gemini-chat] Triggered conversational @Gemini reply in {channel} (thread={reply_thread_ts})")
+                    Thread(
+                        target=handle_gemini_chat_request,
+                        args=(channel, reply_thread_ts, user_msg_ts, text, event.get("user")),
+                        daemon=True,
+                    ).start()
+                if is_openai_tag:
+                    print(f"[openai-chat] Triggered conversational @betsy2 reply in {channel} (thread={reply_thread_ts})")
+                    Thread(
+                        target=handle_openai_chat_request,
+                        args=(channel, reply_thread_ts, user_msg_ts, text),
+                        daemon=True,
+                    ).start()
+                return
+
             if thread_ts:
-                channel = event.get("channel")
-                text = event.get("text", "")
-                user_msg_ts = event.get("ts")
-                text_lower = text.lower()
                 requested = []
-                if "openai" in text_lower or "@openai" in text_lower or "chatgpt" in text_lower:
+                if "openai" in text_lower or "chatgpt" in text_lower:
                     requested.append("openai")
-                if "gemini" in text_lower or "@gemini" in text_lower:
+                if "gemini" in text_lower:
                     requested.append("gemini")
-                if "claude" in text_lower or "@claude" in text_lower:
+                if "claude" in text_lower or "@claude" in text_lower or "<@u0b9mtnsvlg>" in text_lower:
                     requested.append("claude")
 
                 if requested:
@@ -896,7 +1664,7 @@ def process_event(client, req):
     elif "pass_game" in action_id:
         print(f"Marking pick mid={mid} as PASS in the database.")
         try:
-            conn = db_connect()
+            conn = db_connect(for_write=True)
             c = conn.cursor()
             c.execute(
                 "UPDATE temp.picks SET score_openai = -99.0, score_gemini = -99.0, score_claude = -99.0 WHERE mid = %s",

@@ -1,53 +1,178 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>MyView Data Table</title>
+    <meta charset="utf-8">
+    <title>Sides Split Matrix | Betsy</title>
     <style>
+        body {
+            font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+            margin: 0;
+            background: #0d1017;
+            color: #eef3f8;
+        }
+        .matrix-header {
+            width: 95%;
+            margin: 22px auto 12px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+        .matrix-nav {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .matrix-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 6px 12px;
+            border-radius: 7px;
+            font-size: 12.5px;
+            font-weight: 700;
+            text-decoration: none;
+            background: rgba(30, 41, 59, 0.85);
+            color: #cbd5e1;
+            border: 1px solid rgba(148, 163, 184, 0.3);
+        }
+        .matrix-btn:hover {
+            background: rgba(51, 65, 85, 0.9);
+            color: #ffffff;
+        }
+        .matrix-btn.glossary-btn {
+            background: rgba(47, 191, 113, 0.15);
+            border-color: rgba(47, 191, 113, 0.45);
+            color: #86efac;
+        }
         table {
             border-collapse: collapse;
             width: 95%;
-            margin: 30px auto;
+            margin: 12px auto 36px;
+            background: #151a24;
+            font-size: 13px;
         }
         th, td {
-            border: 1px solid #aaa;
-            padding: 8px 14px;
+            border: 1px solid #2a3444;
+            padding: 8px 12px;
             text-align: center;
         }
         th {
-            background-color: #f2f2f2;
+            background-color: #1e293b;
+            color: #cbd5e1;
+            font-size: 11.5px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            white-space: nowrap;
+            overflow: visible;
         }
-        tr:nth-child(even) {background-color: #f9f9f9;}
+        tr:nth-child(even) { background-color: #19202c; }
         .diff-green {
-            background-color: #d4edda !important; /* Light green */
-            color: #155724 !important;            /* Dark green text */
-            font-weight: bold;
+            background-color: rgba(16, 185, 129, 0.24) !important;
+            color: #6ee7b7 !important;
+            font-weight: 800;
         }
         .diff-red {
-            background-color: #f8d7da !important; /* Light red */
-            color: #721c24 !important;            /* Dark red text */
-            font-weight: bold;
+            background-color: rgba(239, 68, 68, 0.24) !important;
+            color: #fca5a5 !important;
+            font-weight: 800;
+        }
+        .betsy-q-help {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 15px;
+            height: 15px;
+            min-width: 15px;
+            margin-left: 4px;
+            border-radius: 50%;
+            border: 1px solid rgba(147, 197, 253, 0.38);
+            background: rgba(59, 130, 246, 0.14);
+            color: #93c5fd;
+            font-size: 10px;
+            font-weight: 800;
+            line-height: 1;
+            text-transform: none;
+            letter-spacing: 0;
+            text-decoration: none !important;
+            vertical-align: middle;
+            cursor: help;
+            user-select: none;
+        }
+        .betsy-q-help:hover {
+            background: rgba(59, 130, 246, 0.34);
+            border-color: #60a5fa;
+            color: #ffffff;
+        }
+        .betsy-q-help[data-tip]::after {
+            content: attr(data-tip);
+            position: absolute;
+            top: calc(100% + 7px);
+            left: 50%;
+            transform: translateX(-50%);
+            width: max-content;
+            min-width: 190px;
+            max-width: 270px;
+            padding: 8px 11px;
+            border-radius: 8px;
+            background: rgba(11, 17, 30, 0.98);
+            border: 1px solid rgba(96, 165, 250, 0.5);
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72);
+            color: #e2e8f0;
+            font-size: 11.5px;
+            font-weight: 500;
+            line-height: 1.45;
+            text-transform: none;
+            letter-spacing: normal;
+            text-align: left;
+            white-space: normal;
+            pointer-events: none;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.14s ease, visibility 0.14s ease;
+            z-index: 9999;
+        }
+        .betsy-q-help[data-tip]:hover::after {
+            opacity: 1;
+            visibility: visible;
+        }
+        .betsy-q-help.betsy-q-right[data-tip]::after {
+            left: auto;
+            right: 0;
+            transform: none;
         }
     </style>
 </head>
 <body>
-    <h2 style="text-align:center;">MyView Data Table</h2>
+    <div class="matrix-header">
+        <h2 style="margin: 0; font-size: 1.3rem;">📋 Sides Split Matrix</h2>
+        <div class="matrix-nav">
+            <a href="{% url 'board' %}" class="matrix-btn">&larr; Pre-Game Board</a>
+            <a href="{% url 'my_view_list_total' %}" class="matrix-btn">Totals Matrix &rarr;</a>
+            <a href="{% url 'decision_tree_glossary' %}#raw-tables-guide" class="matrix-btn glossary-btn">📖 Glossary</a>
+        </div>
+    </div>
     <table>
         <thead>
             <tr>
                 <th>Date</th>
                 <th>Away Team</th>
                 <th>Home Team</th>
-                <th>Line</th>
-                <th>Cash</th>
-                <th>Tickets</th>
-                <th>Diff</th>
+                <th>Line <span class="betsy-q-help" tabindex="0" data-tip="Current or closing point spread line (Home perspective)." title="Current or closing point spread line.">?</span></th>
+                <th>Cash <span class="betsy-q-help" tabindex="0" data-tip="Primary syndicate/consensus Cash % wagered on the Home spread." title="Primary Cash % wagered on the Home spread.">?</span></th>
+                <th>Tickets <span class="betsy-q-help" tabindex="0" data-tip="Primary public Ticket % placed on the Home spread." title="Primary Ticket % placed on the Home spread.">?</span></th>
+                <th>Diff <span class="betsy-q-help" tabindex="0" data-tip="Primary Side Gap = Cash % minus Tickets %. Positive favors Home; Negative favors Away." title="Primary Side Gap = Cash % minus Tickets %.">?</span></th>
                 <th>Cash DK</th>
                 <th>Tickets DK</th>
-                <th>Diff DK</th>
+                <th>Diff DK <span class="betsy-q-help" tabindex="0" data-tip="DraftKings Spread Gap = Cash DK % minus Tickets DK %. Positive = sharp handle on Home; Negative = sharp handle on Away." title="DraftKings Spread Gap = Cash DK % minus Tickets DK %.">?</span></th>
                 <th>Cash Circa</th>
                 <th>Tickets Circa</th>
-                <th>Diff Circa</th>
-                <th>Diff ALL</th>
+                <th>Diff Circa <span class="betsy-q-help" tabindex="0" data-tip="Circa Sports Sharp Originator Gap = Cash Circa % minus Tickets Circa %." title="Circa Sports Spread Gap = Cash Circa % minus Tickets Circa %.">?</span></th>
+                <th>Diff ALL <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Combined Multi-Book Side Gap across all reporting feeds. Highlighted Green (> +60) = strong Home sharp money; Red (< -60) = strong Away sharp money." title="Combined Multi-Book Side Gap (> +60 Green = Home; < -60 Red = Away).">?</span></th>
             </tr>
         </thead>
         <tbody>
@@ -78,7 +203,7 @@
             </tr>
             {% empty %}
             <tr>
-                <td colspan="12">No data available.</td>
+                <td colspan="14">No data available.</td>
             </tr>
             {% endfor %}
         </tbody>

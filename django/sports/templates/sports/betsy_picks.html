@@ -14,11 +14,16 @@
                 <span class="pill" style="font-size: 10.5px; padding: 2px 8px; background: rgba(59, 130, 246, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.35); font-weight: 800;">👑 VIP EXCLUSIVE</span>
             {% endif %}
         </p>
-        <h1 style="display: flex; align-items: center; gap: 10px; margin-top: 4px;">
-            🎯 Betsy's Picks
-        </h1>
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px;">
+            <h1 style="margin: 0;">🎯 Betsy's Picks</h1>
+            <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#betsy-picks-guide"
+               style="display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px; border-radius: 999px; background: rgba(59, 130, 246, 0.16); border: 1px solid rgba(59, 130, 246, 0.45); color: #93c5fd; font-size: 12px; font-weight: 800; text-decoration: none;"
+               title="Open Glossary reference for Betsy's Picks (>=7.77 AI MoE Consensus), RLM splits, and Fade Edge">
+                📖 Glossary
+            </a>
+        </div>
         <p class="hero-copy" style="max-width: 780px; margin-top: 6px; color: #94a3b8;">
-            High-conviction picks scored by Betsy's AI Mixture of Experts consensus engine with an average composite score greater than or equal to <strong>7.77</strong> over the selected lookback window.
+            High-conviction picks scored <strong>&ge; 7.77 / 10</strong> by Betsy's AI Mixture of Experts consensus engine across the selected lookback window.
         </p>
     </div>
     <div style="display: flex; gap: 12px; align-items: center; padding-top: 8px;">
@@ -61,7 +66,7 @@
         </select>
     </label>
     <label style="font-size: 13px; font-weight: 600; color: #cbd5e1; display: flex; flex-direction: column; gap: 4px;">
-        Min Sources
+        <span>Min Sources <span class="betsy-q-help" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Minimum independent bookmaker split feeds required for a game to be included (filters out thin single-book lines)." title="Minimum independent bookmaker split feeds required.">?</span></span>
         <select name="min_sources" onchange="this.form.submit()" style="background: #0f172a; color: #f8fafc; border: 1px solid #334155; padding: 6px 12px; border-radius: 6px; font-size: 13px;">
             {% for code, label in min_sources_choices %}
                 <option value="{{ code }}" {% if code == selected_min_sources %}selected{% endif %}>{{ label }}</option>
@@ -103,7 +108,7 @@
     <a href="?days={{ selected_days }}&market={{ selected_market }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&sort={{ selected_sort }}&limit={{ limit }}{% if is_vip_preview %}&preview=vip{% elif is_public_paid_preview %}&preview=public{% endif %}"
        class="metric" style="text-decoration: none; border-color: {% if selected_tier == 'all_qualifying' or not selected_tier %}#3b82f6{% else %}#334155{% endif %}; background: {% if selected_tier == 'all_qualifying' or not selected_tier %}rgba(59, 130, 246, 0.15){% else %}#1e293b{% endif %}; border-radius: 8px; padding: 14px 16px; transition: transform 0.15s ease;">
         <div class="metric-label" style="display: flex; justify-content: space-between; align-items: center; color: #93c5fd; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em;">
-            <span>🎯 Total Picks (>=7.77)</span>
+            <span>🎯 Total Picks (>=7.77) <span class="betsy-q-help betsy-q-left" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Flagship high-conviction plays scoring >=7.77/10 across Betsy's Mixture of Experts models. Splits performance into w/o RLM (no opposing reverse line movement) vs w/ RLM." title="Flagship plays scoring >=7.77/10, segmented into w/o RLM vs w/ RLM.">?</span></span>
             {% if selected_tier == 'all_qualifying' or not selected_tier %}<span style="font-size: 10px; color: #60a5fa;">ACTIVE</span>{% endif %}
         </div>
         <div class="metric-value" style="font-size: 26px; font-weight: 800; color: #ffffff; margin: 4px 0;">{{ total_picks_summary.count }}</div>
@@ -228,7 +233,7 @@
     <a href="?tier=t4&days={{ selected_days }}&market={{ selected_market }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&sort={{ selected_sort }}&limit={{ limit }}{% if is_vip_preview %}&preview=vip{% elif is_public_paid_preview %}&preview=public{% endif %}"
        class="metric" style="text-decoration: none; border-color: {{ t.border_color }}; background: {% if selected_tier == 't4' %}rgba(239, 68, 68, 0.22){% else %}#1e293b{% endif %}; border-radius: 8px; padding: 14px 16px; transition: transform 0.15s ease;">
         <div class="metric-label" style="display: flex; justify-content: space-between; align-items: center; color: {{ t.color }}; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em;">
-            <span>🔴 {{ t.range }}</span>
+            <span>🔴 {{ t.range }} <span class="betsy-q-help betsy-q-right" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Contrarian Fade Tier (1.00-4.99): Overvalued public traps rejected by AI models. 'If Faded' shows the win rate, net units, and ROI from betting the OPPOSITE side." title="Contrarian Fade Tier: 'If Faded' shows win %, units, and ROI when betting the opposite side.">?</span></span>
             <span style="font-size: 11px; color: #94a3b8; font-weight: 500;">Fade Edge</span>
         </div>
         <div class="metric-value" style="font-size: 26px; font-weight: 800; color: {{ t.color }}; margin: 4px 0;">{{ t.total }}</div>
@@ -266,6 +271,11 @@
     border-radius: 8px;
     margin-bottom: 2rem;
     box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.2), 0 2px 4px -2px rgba(0, 0, 0, 0.2);
+}
+@media (min-width: 1180px) {
+    .vsin-table-container {
+        overflow: visible;
+    }
 }
 
 .vsin-picks-table {
@@ -615,9 +625,9 @@
         <thead>
             <tr>
                 <th style="width: 110px;">Sport / Time</th>
-                <th style="width: 140px;">Expert / Source</th>
-                <th>Pick Selection & Result</th>
-                <th style="width: {% if is_public_paid or not is_vip %}220px{% else %}440px{% endif %};">{% if is_public_paid or not is_vip %}AI Consensus Score{% else %}AI Model Scores{% endif %}</th>
+                <th style="width: 140px;">Expert / Source <span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Originating board signal or handicapper evaluated by Betsy's Mixture of Experts engine." title="Originating board signal or handicapper.">?</span></th>
+                <th>Pick Selection &amp; Result <span class="betsy-q-help" tabindex="0" data-tip="Recommended side/total, live or final WIN/LOSS/PUSH grading, and risk-adjusted unit return." title="Recommended side/total, grading result, and unit return.">?</span></th>
+                <th style="width: {% if is_public_paid or not is_vip %}220px{% else %}440px{% endif %};">{% if is_public_paid or not is_vip %}AI Consensus Score{% else %}AI Model Scores{% endif %} <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Normalized 0-10 evaluation across Betsy's Mixture of Experts models (>=7.77 = High Conviction; <5.00 = Fade Edge)." title="Normalized 0-10 AI Mixture of Experts evaluation score.">?</span></th>
                 <th style="width: 130px; text-align: right;">Action</th>
             </tr>
         </thead>

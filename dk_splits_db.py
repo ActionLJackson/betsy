@@ -458,6 +458,53 @@ def upsert_dk_game(cursor, **values):
             _expand_db_team_aliases(cursor, sport, values.get('home_team')) or [values.get('home_team')],
         )
 
+    # Bidirectional Covers <-> DK deduplication guard before inserting a new row
+    dk_id_val = values.get('dk_id')
+    gdate_raw = values.get('game_date')
+    if sport and sport not in ('TEN', 'TENNIS') and values.get('away_team') and values.get('home_team') and gdate_raw:
+        already_linked = False
+        if dk_id_val:
+            cursor.execute("SELECT 1 FROM sports.data WHERE dk_id = %s LIMIT 1", (dk_id_val,))
+            already_linked = bool(cursor.fetchone())
+        if not already_linked:
+            try:
+                from matchup_dedup_ai import find_existing_matchup_interchangeable
+                if isinstance(gdate_raw, dt.datetime):
+                    gd_obj = gdate_raw.date()
+                elif isinstance(gdate_raw, dt.date):
+                    gd_obj = gdate_raw
+                else:
+                    gd_obj = dt.date.fromisoformat(str(gdate_raw)[:10])
+                ex_row, is_inv = find_existing_matchup_interchangeable(
+                    cursor,
+                    sport=sport,
+                    game_date=gd_obj,
+                    away_team=str(values['away_team']),
+                    home_team=str(values['home_team']),
+                    missing_col="dk_id",
+                    allow_ai=True,
+                )
+                if ex_row:
+                    if not is_inv:
+                        if ex_row['away_team'] not in values['away_aliases']:
+                            values['away_aliases'] = list(values['away_aliases']) + [ex_row['away_team']]
+                        if ex_row['home_team'] not in values['home_aliases']:
+                            values['home_aliases'] = list(values['home_aliases']) + [ex_row['home_team']]
+                    else:
+                        # Orient incoming DK splits to existing neutral-site row's away/home order
+                        values = dict(values)
+                        values['away_team'] = ex_row['away_team']
+                        values['home_team'] = ex_row['home_team']
+                        values['away_aliases'] = [ex_row['away_team']]
+                        values['home_aliases'] = [ex_row['home_team']]
+                        for k_pct in ('tickets_spread', 'cash_spread', 'tickets_moneyline', 'cash_moneyline'):
+                            if values.get(k_pct) is not None:
+                                values[k_pct] = 100 - int(values[k_pct])
+                        if values.get('line_spread') is not None:
+                            values['line_spread'] = -float(values['line_spread'])
+            except Exception as dedup_exc:
+                print(f"[dk_splits_db] Dedup check note: {dedup_exc}")
+
     cursor.execute(UPSERT_DK_GAME_SQL, values)
     return cursor.fetchone()
 

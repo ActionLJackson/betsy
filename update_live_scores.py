@@ -3270,6 +3270,28 @@ def update_live_scores(
                 h_score = None
                 a_score = None
 
+            # Early-finalization guard: never finalize a game without scores or before realistic minimum elapsed game duration
+            if is_final is True:
+                if h_score is None or a_score is None:
+                    print(f"   -> [Early-Final Guard] Refusing to mark {home} vs {away} final without scores; keeping live/current status.")
+                    is_final = False
+                    if status_type in ('finished', 'closed', 'ended'):
+                        status_type = 'inprogress'
+                elif new_date_naive and hasattr(new_date_naive, 'time') and new_date_naive.time() != datetime.time(0, 0):
+                    min_elapsed_map = {
+                        'NFL': 155, 'CFB': 155, 'NCAAF': 155, 'NCAAFB': 155,
+                        'NBA': 115, 'WNBA': 105, 'NHL': 125, 'MLB': 125, 'BASEBALL': 125,
+                        'CBB': 95, 'NCAAB': 95, 'WCBB': 95, 'EUR': 95,
+                        'SOC': 100, 'SOCCER': 100, 'WSOC': 100, 'MLS': 100,
+                        'TEN': 45, 'TENNIS': 45, 'ATP': 45, 'WTA': 45,
+                    }
+                    min_req = min_elapsed_map.get(g_sport_up, 90)
+                    elapsed_mins = (now_est.replace(tzinfo=None) - new_date_naive).total_seconds() / 60.0
+                    if elapsed_mins < min_req:
+                        print(f"   -> [Early-Final Guard] {home} vs {away} only {elapsed_mins:.0f}m past kickoff (<{min_req}m min for {g_sport_up}); keeping inprogress.")
+                        is_final = False
+                        status_type = 'inprogress'
+
             # Soccer rule check:
             # 1. Ignore in-progress soccer matches
             # 2. Update final if match is finished and start time is confirmed (either previously in DB or newly from ESPN)

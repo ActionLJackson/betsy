@@ -341,16 +341,29 @@ class CoversTeamResolver:
         nick_clean = (nickname or "").strip()
         slug_lower = (slug or "").lower()
 
-        if sp in ("NFL", "NBA"):
-            if "trail" in slug_lower or "blazers" in nick_clean.lower() or h_clean.lower() == "portland":
-                return "Trailblazers"
-            if "76ers" in slug_lower or "76ers" in nick_clean.lower() or h_clean.lower() == "philadelphia" and sp == "NBA":
-                return "76ers"
-            if "49ers" in slug_lower or "49ers" in nick_clean.lower():
-                return "49ers"
-            if nick_clean:
-                return nick_clean.title() if not nick_clean[0].isdigit() else nick_clean
-            return h_clean.split()[-1] if h_clean else ""
+        if sp in ("NFL", "NBA", "WNBA"):
+            # Build clean full team name from Covers top bar + slug/nickname (e.g. "Indianapolis Colts", "Portland Trail Blazers")
+            slug_words = [w for w in (slug or "").replace("-", " ").split() if w]
+            full_from_slug = " ".join(w.upper() if w.lower() in ("la", "ny") else w.title() for w in slug_words).strip()
+            full_from_slug = re.sub(r"\b76Ers\b", "76ers", re.sub(r"\b49Ers\b", "49ers", full_from_slug))
+            h_expanded = re.sub(r"\bL\.?A\.?\b", "Los Angeles", re.sub(r"\bN\.?Y\.?\b", "New York", h_clean))
+            full_from_hdr = f"{h_expanded} {nick_clean.title()}".strip() if (nick_clean and nick_clean.lower() not in h_expanded.lower()) else h_expanded
+            full_pro = full_from_slug if len(slug_words) >= 2 else full_from_hdr
+
+            nick_only = nick_clean.title() if (nick_clean and not nick_clean[0].isdigit()) else nick_clean
+            if "trail" in slug_lower or "blazers" in nick_clean.lower():
+                nick_only = "Trailblazers"
+            elif "76ers" in slug_lower:
+                nick_only = "76ers"
+            elif "49ers" in slug_lower:
+                nick_only = "49ers"
+
+            # Prefer existing board team name if already present so we never break historical joins;
+            # for brand-new teams/seasons or full-name imports, return full_pro and register all aliases!
+            u_map = self.recent_board_teams.get(sp, {})
+            if full_pro and full_pro.upper() in u_map:
+                return u_map[full_pro.upper()]
+            return full_pro or nick_only or h_clean
 
         if sp == "MLB":
             return (
@@ -360,10 +373,13 @@ class CoversTeamResolver:
             )
 
         if sp == "NHL":
-            full_nhl = f"{h_clean} {nick_clean}".strip() if nick_clean else h_clean
+            slug_words = [w for w in (slug or "").replace("-", " ").split() if w]
+            full_slug_nhl = " ".join(w.title() for w in slug_words).strip()
+            full_nhl = full_slug_nhl if len(slug_words) >= 2 else (f"{h_clean} {nick_clean}".strip() if nick_clean else h_clean)
             return (
-                (normalize_nhl_team(h_clean) if normalize_nhl_team else None)
-                or (normalize_nhl_team(full_nhl) if normalize_nhl_team else None)
+                (normalize_nhl_team(full_nhl) if normalize_nhl_team else None)
+                or (normalize_nhl_team(h_clean) if normalize_nhl_team else None)
+                or full_nhl
                 or h_clean
             )
 
@@ -953,16 +969,25 @@ def find_existing_game_in_db(
                 "covers_id": r[8], "covers_matchup_url": r[9],
             }, True
 
-    if allow_agy_name_match and candidates and raw_away and raw_home:
-        return _disambiguate_covers_matchup_with_agy(
+    # 3. Shared bidirectional deterministic + `ayy`/`agy` deduplication resolver
+    try:
+        from matchup_dedup_ai import find_existing_matchup_interchangeable
+        ex_shared, inv_shared = find_existing_matchup_interchangeable(
             cur,
-            resolver,
             sport=sp,
             game_date=game_date,
+            away_team=away_team,
+            home_team=home_team,
             raw_away=raw_away,
             raw_home=raw_home,
-            candidates=candidates,
+            missing_col="covers_id",
+            allow_ai=allow_agy_name_match,
         )
+        if ex_shared:
+            resolver._load_state()
+            return ex_shared, inv_shared
+    except Exception as shared_exc:
+        print(f"  [Covers shared dedup note] {shared_exc}")
 
     return None, False
 
@@ -984,6 +1009,45 @@ def record_covers_translation(cur, sport: str, raw_name: str, translated_name: s
         )
     except Exception:
         pass
+
+
+MIN_ELAPSED_FINAL_MINUTES: Dict[str, int] = {
+    "NFL": 155,
+    "CFB": 155,
+    "NCAAF": 155,
+    "NBA": 115,
+    "WNBA": 105,
+    "NHL": 125,
+    "MLB": 125,
+    "CBB": 95,
+    "NCAAB": 95,
+}
+
+
+def _guard_early_final_status(
+    sport: str,
+    game_dt: Optional[dt.datetime],
+    live_info: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Prevents marking a game final before realistic minimum elapsed duration since kickoff."""
+    if live_info.get("status") != "finished":
+        return live_info
+    if live_info.get("away_score") is None or live_info.get("home_score") is None:
+        patched = dict(live_info)
+        patched["status"] = "inprogress" if live_info.get("is_ingame") else None
+        patched["is_postgame"] = False
+        return patched
+    if game_dt is not None and game_dt.time() != dt.time(0, 0):
+        now_naive = dt.datetime.now(NY_TZ).replace(tzinfo=None)
+        min_mins = MIN_ELAPSED_FINAL_MINUTES.get(sport.upper(), 95)
+        elapsed_mins = (now_naive - game_dt).total_seconds() / 60.0
+        if elapsed_mins < min_mins:
+            patched = dict(live_info)
+            patched["status"] = "inprogress"
+            patched["is_postgame"] = False
+            patched["is_ingame"] = True
+            return patched
+    return live_info
 
 
 _LOGO_CACHE: Dict[Tuple[str, str], Optional[str]] = {}
@@ -1217,7 +1281,7 @@ def scrape_covers_sport_matchups(
         )
 
         game_dt, time_confirmed = parse_covers_pregame_datetime(card, target_date)
-        live_info = parse_covers_live_telemetry(card)
+        live_info = _guard_early_final_status(sport, game_dt, parse_covers_live_telemetry(card))
 
         existing, is_inverted = find_existing_game_in_db(
             cur,
@@ -1229,10 +1293,7 @@ def scrape_covers_sport_matchups(
             covers_id=covers_id,
             raw_away=raw_away,
             raw_home=raw_home,
-            allow_agy_name_match=bool(
-                (live_info["is_ingame"] or live_info["is_postgame"] or not seed_new_games)
-                and not dry_run
-            ),
+            allow_agy_name_match=not dry_run,
         )
 
         eff_away_logo = home_logo_url if is_inverted else away_logo_url
@@ -1501,8 +1562,13 @@ def scrape_covers_sport_matchups(
                 ),
             )
             ins_row = cur.fetchone()
-            record_covers_translation(cur, sport, raw_away, away_team)
-            record_covers_translation(cur, sport, raw_home, home_team)
+            for alias_src in (raw_away, away_abbr.upper() if away_abbr else "", (card.get("data-away-team-nickname") or "").title()):
+                if alias_src:
+                    record_covers_translation(cur, sport, alias_src, away_team)
+            for alias_src in (raw_home, home_abbr.upper() if home_abbr else "", (card.get("data-home-team-nickname") or "").title()):
+                if alias_src:
+                    record_covers_translation(cur, sport, alias_src, home_team)
+            resolver._load_state()
             stats["inserted"] += 1
             print(
                 f"  🌱 [Covers Seed] {sport} #{ins_row[0] if ins_row else '?'}: "
@@ -1909,14 +1975,17 @@ def run_covers_pipeline(
     else:
         leagues = ["nhl", "nba", "ncaab", "nfl", "ncaaf", "mlb", "wnba"]
 
-    dates_to_check = [base_date + dt.timedelta(days=offset) for offset in range(max(1, days))]
+    daily_dates = [base_date + dt.timedelta(days=offset) for offset in range(max(1, days))]
+    weekly_dates = [base_date, base_date + dt.timedelta(days=7), base_date + dt.timedelta(days=14)]
     if live_only:
-        dates_to_check = [base_date]
+        daily_dates = [base_date]
+        weekly_dates = [base_date]
 
     totals = {"inserted": 0, "updated": 0, "live_updated": 0, "consensus_updated": 0}
 
-    for d_val in dates_to_check:
-        for lg in leagues:
+    for lg in leagues:
+        lg_dates = weekly_dates if lg in ("nfl", "ncaaf") else daily_dates
+        for d_val in lg_dates:
             st = scrape_covers_sport_matchups(
                 cur,
                 resolver,
@@ -1966,7 +2035,7 @@ def main() -> int:
         description="Seed games and update live 'Trending to', live clock, and Normal/Top10% consensus splits from Covers.com."
     )
     parser.add_argument("--date", type=str, default=None, help="Base date YYYY-MM-DD (default: today ET).")
-    parser.add_argument("--days", type=int, default=2, help="Number of days of matchup pages to scan (default: 2).")
+    parser.add_argument("--days", type=int, default=5, help="Number of days of daily matchup pages to scan (default: 5; NFL/CFB scan 3 weeks).")
     parser.add_argument("--sport", type=str, default=None, help="Comma-separated sports filter (e.g. NHL,NBA,CBB).")
     parser.add_argument("--no-seed", action="store_true", help="Only update existing games in sports.data (do not INSERT new games).")
     parser.add_argument("--live-only", action="store_true", help="Fast live pass: only scrape main matchup pages for live scores, clock, and 'Trending to'.")

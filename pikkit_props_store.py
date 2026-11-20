@@ -721,6 +721,10 @@ PICK_TEXT_STAT_ALIASES: List[Tuple[str, str]] = [
     ("rec yards", "receiving_yards"),
     ("rushing yards", "rushing_yards"),
     ("rush yards", "rushing_yards"),
+    ("passing+rushing", "pass_rush_yards"),
+    ("pass+rush", "pass_rush_yards"),
+    ("rushing+receiving", "rush_rec_yards"),
+    ("rush+rec", "rush_rec_yards"),
     ("passing yards", "passing_yards"),
     ("pass yards", "passing_yards"),
     ("passing tds", "pass_tds"),
@@ -878,15 +882,20 @@ def parse_pick_text_prop_details(pick_text: str, sport: str = "") -> Dict[str, A
     player_part = clean
     if m_dir:
         player_part = clean[: m_dir.start()].strip()
+    has_paren_team = "(" in (clean[: m_dir.start()] if m_dir else clean) and ")" in (clean[: m_dir.start()] if m_dir else clean)
     player_part = re.sub(r"\([^)]*\)", "", player_part).strip(" -–—[]!*")
-    # Guard against game totals like "Brewers at Rays"
-    is_game_matchup = bool(re.search(r"\b(at|vs\.?|@)\b", player_part, flags=re.IGNORECASE)) or bool(
-        re.match(r"^[A-Z]{2,4}-[A-Z]{2,4}$", player_part.strip())
+    # Guard against full-game / half totals like "Brewers at Rays", "Golden State Warriors - Memphis Grizzlies U224.5", "SEA-LV 2H U19.5"
+    is_game_matchup = (
+        bool(re.search(r"\b(at|vs\.?|@|1H|2H|1Q|2Q|3Q|4Q|1P|2P|3P)\b", player_part, flags=re.IGNORECASE))
+        or bool(re.match(r"^[A-Z]{2,4}-[A-Z]{2,4}(?:\s|$)", player_part.strip()))
+        or (" - " in player_part)
+        or ("-" in player_part and stat_type == "other" and not has_paren_team)
     )
     words = [w for w in re.findall(r"[A-Za-z.'\-]+", player_part) if len(w) >= 1]
     player_name = " ".join(words).strip() if (not is_game_matchup and len(words) >= 2) else ""
 
-    is_player_prop = bool(player_name and (m_dir is not None or stat_type != "other"))
+    # Require either a recognized player stat keyword (Points, Rebounds, Yards, PRA, etc.) OR a parenthesized team
+    is_player_prop = bool(player_name and (stat_type != "other" or (has_paren_team and m_dir is not None)))
     return {
         "player_name": player_name,
         "stat_type": stat_type,

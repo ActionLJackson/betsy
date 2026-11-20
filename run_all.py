@@ -202,7 +202,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         covers_script = os.path.join(repo_dir, "update_covers.py")
         if os.path.isfile(covers_script):
             covers_log = os.path.join(repo_dir, "update_covers.log")
-            covers_cmd = [sys.executable, "-u", covers_script, "--days", "2"]
+            covers_cmd = [sys.executable, "-u", covers_script, "--days", "6"]
             if dry_run:
                 covers_cmd.append("--dry-run")
             try:
@@ -558,7 +558,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
     #             "log": "update_dk_circa_splits.log",
     #         })
 
-    covers_periodic_cmd = [sys.executable, "-u", os.path.join(repo_dir, "update_covers.py"), "--days", "2"]
+    covers_periodic_cmd = [sys.executable, "-u", os.path.join(repo_dir, "update_covers.py"), "--days", "4"]
     if dry_run:
         covers_periodic_cmd.append("--dry-run")
 

@@ -7,26 +7,19 @@
 <section class="hero" style="margin-bottom: 14px;">
     <div>
         <p class="eyebrow">Full-Game Side, Total &amp; Moneyline Intelligence · Tabbed by Sport</p>
-        <h1>Full-Game Expert Picks (Sides &amp; Totals)</h1>
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px;">
+            <h1 style="margin: 0;">Full-Game Expert Picks (Sides &amp; Totals)</h1>
+            <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#vsin-picks-guide"
+               style="display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px; border-radius: 999px; background: rgba(234, 179, 8, 0.16); border: 1px solid rgba(234, 179, 8, 0.45); color: #fde047; font-size: 12px; font-weight: 800; text-decoration: none;"
+               title="Open Glossary reference for Pearson-R Top-3 AI models, Recommended Cutoffs, and Derivative Pivots">
+                📖 Glossary
+            </a>
+        </div>
         <p class="hero-copy">
-            Evaluates full-game Sides, Totals, and Moneylines using the <strong>Top 3 Highest-<em>R</em> AI Models</strong> calibrated specifically for each <code>(Sport, Bet Type)</code> (shown to <strong>2 decimal places</strong>; non-Top-3 models are grayed out). Includes automatic <strong>🎯 Best Derivative Consensus</strong> detection whenever &ge;2 AI models agree a derivative (e.g. <code>Team Total</code>, <code>1H Spread/Total</code>, <code>F5</code>, <code>ML Pivot</code>) is superior to the full-game line. Looking for player props? Visit the <a href="{% url 'props_board' %}" style="color: #d8b4fe; font-weight: 800;">🎯 Player Props &amp; Edge Hub →</a>
+            Full-game VSiN expert Sides, Totals, and Moneylines evaluated by sport-specific <strong>Top-3 Pearson-<em>R</em> AI Models</strong> and screened for <strong>🎯 Best Derivative Pivots</strong>. Looking for player props? Visit the <a href="{% url 'props_board' %}" style="color: #d8b4fe; font-weight: 800;">🎯 Player Props &amp; Edge Hub →</a>
         </p>
     </div>
 </section>
-
-<!-- Empirical Backtest Callout: AI Derivative Consensus (>=2 Models) vs Base Full-Game Pick -->
-{% if derivative_backtest %}
-<div style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(30, 41, 59, 0.92)); border: 1px solid rgba(16, 185, 129, 0.45); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; font-size: 12px; color: #e2e8f0;">
-    <div>
-        <span style="font-weight: 900; color: #6ee7b7; text-transform: uppercase; letter-spacing: 0.04em;">🔬 Historical Derivative Backtest (&ge;2 AI Model Consensus):</span>
-        <span>When &ge;2 AI models recommend the same derivative play over the full-game pick, the <strong>Derivative Consensus went <span style="color: #4ade80;">{{ derivative_backtest.deriv_record }} ({{ derivative_backtest.deriv_win_pct }}, {{ derivative_backtest.deriv_units }})</span></strong> vs. Base Full-Game Pick <strong>{{ derivative_backtest.base_record }} ({{ derivative_backtest.base_win_pct }}, {{ derivative_backtest.base_units }})</strong> — a <strong style="color: #fde047;">{{ derivative_backtest.unit_edge }} net outperformance</strong>!</span>
-    </div>
-    <div style="font-size: 11px; color: #94a3b8; display: flex; gap: 12px; flex-wrap: wrap;">
-        <span>📉 <strong>Team Total Under Consensus:</strong> <strong style="color: #6ee7b7;">72-42 (63.2%, +23.5u)</strong></span>
-        <span>⚠️ <strong>Full-Game Spreads flagged for 1H Pivot:</strong> <strong style="color: #fca5a5;">17-28 (37.8%, -12.5u full-game trap)</strong></span>
-    </div>
-</div>
-{% endif %}
 
 <!-- Sport Tabs Bar -->
 {% if sport_tabs %}
@@ -149,8 +142,8 @@
                     <thead>
                         <tr style="border-bottom: 1px solid #2d3748; text-align: left; color: #a0aec0;">
                             <th style="padding: 8px 6px;">Model</th>
-                            <th style="padding: 8px 6px; text-align: center;">Agree (≥7.5)</th>
-                            <th style="padding: 8px 6px; text-align: center;">Fade (≤2.5)</th>
+                            <th style="padding: 8px 6px; text-align: center;">Agree (≥7.5) <span class="betsy-q-help" tabindex="0" data-tip="Win rate when this AI model scored the expert's pick 7.50 or higher." title="Win rate when this model scored >= 7.50.">?</span></th>
+                            <th style="padding: 8px 6px; text-align: center;">Fade (≤2.5) <span class="betsy-q-help" tabindex="0" data-tip="Win rate from betting the OPPOSITE side when this AI model scored the expert's pick 2.50 or lower." title="Opposite-side Fade win rate when scored <= 2.50.">?</span></th>
                             <th style="padding: 8px 6px; text-align: right;">Total Picks</th>
                         </tr>
                     </thead>
@@ -351,7 +344,7 @@
         <div class="metric-detail">{{ summary.pending_count }} pending model text</div>
     </div>
     <div class="metric">
-        <div class="metric-label">Avg Score</div>
+        <div class="metric-label">Avg Score <span class="betsy-q-help" tabindex="0" data-tip="Mean 2-decimal composite score across the Top-3 highest Pearson-R AI models for each pick's Sport & Bet Type." title="Mean composite score across the Top-3 highest Pearson-R AI models.">?</span></div>
         <div class="metric-value">{{ summary.avg_score_label }}</div>
         <div class="metric-detail">across stored model scores</div>
     </div>
@@ -387,6 +380,11 @@
     border-radius: 8px;
     margin-bottom: 2rem;
     box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.2), 0 2px 4px -2px rgba(0, 0, 0, 0.2);
+}
+@media (min-width: 1180px) {
+    .vsin-table-container {
+        overflow: visible;
+    }
 }
 
 .vsin-picks-table {
@@ -702,13 +700,15 @@
         <thead>
             <tr>
                 <th style="width: 105px;">Sport / Time</th>
-                <th style="width: 135px;">Expert</th>
-                <th>Pick Selection</th>
-                <th style="width: 220px;" title="Populated when ≥2 AI models agree on the same derivative play (e.g. Team Total, 1H Spread/Total, F5, ML Pivot). Highlighted when AI consensus rates the derivative as better than the full-game line. Historical backtest: 113-73 (60.8%, +29.73u).">
+                <th style="width: 135px;">Expert <span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="VSiN broadcast host or guest handicapper who released the official full-game selection." title="VSiN broadcast host or guest handicapper.">?</span></th>
+                <th>Pick Selection <span class="betsy-q-help" tabindex="0" data-tip="Official full-game Side, Total, or Moneyline play. Strikethrough + 🔀 DERIVATIVE PIVOT means >=2 AI models prefer a higher-EV derivative; 🔄 FADE flags sub-4.00 AI traps." title="Official full-game pick, Derivative Pivot indicator, and Sub-4.00 Fade badge.">?</span></th>
+                <th style="width: 220px;">
                     🎯 Best Derivative (≥2 Models)
+                    <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#vsin-picks-guide" class="betsy-q-help" data-tip="Triggered when >=2 AI models recommend the same derivative (Team Total, 1H Spread/Total, F5, ML Pivot) over the full-game line. Backtest: 113-73 (60.8%, +29.73u) vs 52.9% (+2.45u) base; Team Total Under 72-42 (63.2%)." title="Triggered when >=2 AI models recommend the same derivative play (backtest: 113-73, 60.8%, +29.73u).">?</a>
                 </th>
-                <th style="width: 470px;" title="Top 3 highest Pearson-R models for this Sport &amp; Bet Type are highlighted (★#1..★#3) and averaged to 2 decimal places. Non-Top-3 models are shown but grayed out even when high.">
-                    AI Model Scores (Top 3 Highest-<em>R</em> Highlighted · 2 Decimals)
+                <th style="width: 470px;">
+                    AI Model Scores (Top 3 Highest-<em>R</em>)
+                    <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#vsin-picks-guide" class="betsy-q-help betsy-q-right" data-tip="Only the 3 AI models with the highest historical Pearson R win correlation for this exact Sport & Bet Type (★1..★3) are averaged to 2 decimals in TOP-3 R. Non-Top-3 models are grayed out so lower-R models never dilute the score." title="Top-3 highest Pearson-R models (★1..★3) averaged to 2 decimals; non-Top-3 models grayed out.">?</a>
                 </th>
                 <th style="width: 125px; text-align: right;">Action</th>
             </tr>
@@ -720,6 +720,7 @@
                 <td colspan="6" style="padding: 10px 16px; background: rgba(59, 130, 246, 0.08); border-top: 2px dotted #60a5fa; border-bottom: 2px dotted #60a5fa; text-align: center;">
                     <span style="font-size: 12px; font-weight: 900; color: #93c5fd; letter-spacing: 0.06em; text-transform: uppercase;">
                         ⚡ ─── RECOMMENDED PLAY CUTOFF LINE — Plays above qualify via Top-3 R AI Consensus (&ge;6.80), Fade (&le;3.80), or Derivative Pivot ─── ⚡
+                        <span class="betsy-q-help" tabindex="0" data-tip="Recommended Play Cutoff: Plays above qualify via Top-3 R AI Consensus >= 6.80 (Play), <= 3.80 (Contrarian Fade), or a >=2-model Derivative Pivot." title="Plays above qualify via Top-3 R >= 6.80, Fade <= 3.80, or Derivative Pivot.">?</span>
                     </span>
                 </td>
             </tr>

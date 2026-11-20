@@ -239,6 +239,7 @@
         <a href="{% url 'vsin_picks' %}">VSiN Picks</a>
         <span>/</span>
         <span>Pick #{{ pick.mid }}</span>
+        <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#props-pikkit-dk-fd-edge" style="margin-left: auto; font-weight: 700;">📖 Glossary</a>
     </div>
 
     {% if confidence_booster and confidence_booster.is_performing_well %}
@@ -336,7 +337,7 @@
         </div>
         <div class="market-grid">
             <div class="market-item">
-                <div class="market-item-label">Pikkit Pre-Game Crowd Split</div>
+                <div class="market-item-label">Pikkit Pre-Game Crowd Split <span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Verified real-money Pikkit bet-slip percentages on Over % vs Under % and total slip count." title="Verified Pikkit bet-slip Over % vs Under % and slip count.">?</span></div>
                 <div class="market-item-val">
                     {% if pick.pk_over_pct is not None %}
                         <span style="color: #fbbf24;">OVER {{ pick.pk_over_pct|floatformat:1 }}%</span> /
@@ -348,7 +349,7 @@
                 </div>
             </div>
             <div class="market-item">
-                <div class="market-item-label">Contrarian Crowd Delta</div>
+                <div class="market-item-label">Contrarian Crowd Delta <span class="betsy-q-help" tabindex="0" data-tip="Opposing Crowd % minus Your Picked Side %. Positive Δ (+20%+) means fading heavy public Over bias." title="Opposing Crowd % minus Picked Side % (positive = fading public majority).">?</span></div>
                 <div class="market-item-val">
                     {% if pick.pk_crowd_delta is not None %}
                         <span style="color: {% if pick.pk_crowd_delta >= 20 %}#6ee7b7{% elif pick.pk_crowd_delta <= -20 %}#fca5a5{% else %}#f8fafc{% endif %};">{{ pick.pk_crowd_delta|floatformat:1 }}%</span>
@@ -370,7 +371,7 @@
                 </div>
             </div>
             <div class="market-item">
-                <div class="market-item-label">DK Line Cushion &amp; Edge</div>
+                <div class="market-item-label">DK Line Cushion &amp; Edge <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Cushion = stat units better on DraftKings vs FanDuel/Consensus; Edge % = implied win-probability advantage." title="DraftKings vs FanDuel line cushion and implied Edge %.">?</span></div>
                 <div class="market-item-val">
                     {% if pick.dk_line_diff is not None %}Cushion: {{ pick.dk_line_diff|floatformat:1 }}{% endif %}
                     {% if pick.dk_edge_pct is not None %}<span style="color: #38bdf8; margin-left: 6px;">+{{ pick.dk_edge_pct|floatformat:1 }}% Edge</span>{% endif %}

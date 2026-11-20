@@ -1,7 +1,7 @@
 {% extends "sports/base.html" %}
 {% load static %}
 
-{% block title %}Betsy Analytics | Market Intelligence & AI MoE Glossary{% endblock %}
+{% block title %}Glossary | Betsy{% endblock %}
 
 {% block extra_head %}
 <style>
@@ -277,12 +277,20 @@
 {% block content %}
 <div class="glossary-hero">
     <div class="glossary-badge">
-        <span>📖 Betsy Market Intelligence & AI MoE</span>
+        <span>📖 Betsy Market Intelligence &amp; AI MoE</span>
     </div>
-    <h1 class="glossary-title">How the Betsy Engine Works</h1>
+    <h1 class="glossary-title">📖 Glossary</h1>
     <p class="glossary-subtitle">
-        Betsy synthesizes multi-source bookmaker and syndicate splits with deep team roster health indices and our state-of-the-art Mixture of Experts (MoE) consensus engine to uncover high-conviction market edges.
+        Unified reference guide for Betsy&rsquo;s multi-source market splits, the <code>[B]</code> Composite Score, Mixture of Experts (MoE) consensus tiers, Pearson-<em>R</em> Top-3 AI models, Player Props (<code>P &amp; A</code>), and Decision Tree signals.
     </p>
+    <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem;">
+        <a href="#board-legend" style="font-size: 0.78rem; font-weight: 700; padding: 6px 12px; border-radius: 999px; background: rgba(47, 191, 113, 0.14); border: 1px solid rgba(47, 191, 113, 0.42); color: #86efac; text-decoration: none;">📊 Board &amp; [B] Score</a>
+        <a href="#betsy-picks-guide" style="font-size: 0.78rem; font-weight: 700; padding: 6px 12px; border-radius: 999px; background: rgba(59, 130, 246, 0.16); border: 1px solid rgba(59, 130, 246, 0.42); color: #93c5fd; text-decoration: none;">🎯 Betsy&rsquo;s Picks (&ge;7.77)</a>
+        <a href="#vsin-picks-guide" style="font-size: 0.78rem; font-weight: 700; padding: 6px 12px; border-radius: 999px; background: rgba(234, 179, 8, 0.15); border: 1px solid rgba(234, 179, 8, 0.42); color: #fde047; text-decoration: none;">⚡ VSiN Top-3 R &amp; Derivatives</a>
+        <a href="#props-pikkit-dk-fd-edge" style="font-size: 0.78rem; font-weight: 700; padding: 6px 12px; border-radius: 999px; background: rgba(168, 85, 247, 0.16); border: 1px solid rgba(168, 85, 247, 0.42); color: #e9d5ff; text-decoration: none;">💎 Player Props (P &amp; A)</a>
+        <a href="#prop-ability-ci" style="font-size: 0.78rem; font-weight: 700; padding: 6px 12px; border-radius: 999px; background: rgba(250, 204, 21, 0.14); border: 1px solid rgba(250, 204, 21, 0.38); color: #fef08a; text-decoration: none;">🪙 Prop-ability &amp; CI</a>
+        <a href="#raw-tables-guide" style="font-size: 0.78rem; font-weight: 700; padding: 6px 12px; border-radius: 999px; background: rgba(148, 163, 184, 0.14); border: 1px solid rgba(148, 163, 184, 0.32); color: #cbd5e1; text-decoration: none;">📋 Sides &amp; Totals Matrix</a>
+    </div>
 </div>
 
 <!-- MoE Core Callout Banner -->
@@ -299,12 +307,177 @@
     </p>
 </div>
 
-<!-- Section 1: AI MoE Rating Scale -->
-<div class="section-title-wrap">
-    <div class="section-eyebrow">Quantitative Engine</div>
-    <h2 class="section-heading">Understanding AI MoE Scores</h2>
+<!-- Official Board Visual Legend, [B] Composite Formula & Side-Selection Guide -->
+<div id="board-legend" style="max-width: 1080px; margin: 0 auto 3.5rem; background: linear-gradient(145deg, rgba(15, 23, 42, 0.96), rgba(22, 32, 50, 0.90)); border: 1px solid rgba(47, 191, 113, 0.38); border-radius: 16px; padding: 1.75rem 2rem; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);">
+    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid rgba(255, 255, 255, 0.1); padding-bottom: 1rem; margin-bottom: 1.5rem;">
+        <div>
+            <p style="font-size: 0.78rem; font-weight: 800; color: #6ee7b7; text-transform: uppercase; letter-spacing: 0.07em; margin: 0 0 0.25rem;">
+                📊 Official Board Reading Guide &amp; Directional Key
+            </p>
+            <h2 style="font-size: 1.5rem; font-weight: 900; color: #ffffff; margin: 0; display: flex; align-items: center; gap: 8px;">
+                Board Visual Legend, <span class="betsy-icon" style="width: 1.35rem; height: 1.35rem; font-size: 0.85rem;">B</span> Composite Formula &amp; Which Side to Take
+            </h2>
+        </div>
+        <a href="{% url 'board' %}" class="cta-button" style="font-size: 0.82rem; padding: 7px 14px; border-radius: 8px;">
+            ← Back to Board
+        </a>
+    </div>
+
+    <h3 style="font-size: 1.05rem; font-weight: 800; color: #f8fafc; margin: 0 0 0.85rem;">
+        1. 0–50–100% Split Bars, Combined Gap &amp; RLM — Which Side Each Signal Expresses You Take
+    </h3>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1rem; margin-bottom: 1.75rem;">
+        <div style="background: rgba(245, 158, 11, 0.09); border: 1px solid rgba(245, 158, 11, 0.42); border-radius: 12px; padding: 1.1rem 1.2rem;">
+            <div style="font-weight: 900; color: #fcd34d; font-size: 0.95rem; margin-bottom: 0.4rem;">🟠 Orange Bar (Right of 50% · +Gap)</div>
+            <p style="font-size: 0.84rem; color: #e2e8f0; line-height: 1.5; margin: 0 0 0.65rem;">
+                For that sportsbook, <strong>more Cash % than Ticket % is on the Home team or the Over</strong> (e.g., <code>★ 75→52%</code> means 75% of public tickets took Road, while sharp money pulled Road cash down to 52% / Home cash up to 48%).
+            </p>
+            <div style="background: rgba(245, 158, 11, 0.2); border-radius: 6px; padding: 6px 10px; font-size: 0.82rem; font-weight: 800; color: #fef3c7;">
+                👉 Side to Take: <strong>HOME Team</strong> (Spread / ML) or <strong>OVER</strong> (Total)
+            </div>
+        </div>
+
+        <div style="background: rgba(16, 185, 129, 0.09); border: 1px solid rgba(16, 185, 129, 0.42); border-radius: 12px; padding: 1.1rem 1.2rem;">
+            <div style="font-weight: 900; color: #6ee7b7; font-size: 0.95rem; margin-bottom: 0.4rem;">🟢 Green Bar (Left of 50% · −Gap)</div>
+            <p style="font-size: 0.84rem; color: #e2e8f0; line-height: 1.5; margin: 0 0 0.65rem;">
+                For that sportsbook, <strong>more Cash % than Ticket % is on the Road team or the Under</strong> (e.g., <code>★ 82→49%</code> means 82% of public tickets piled onto Home, while sharp money pulled Home cash down to 49% / Road cash to 51%).
+            </p>
+            <div style="background: rgba(16, 185, 129, 0.22); border-radius: 6px; padding: 6px 10px; font-size: 0.82rem; font-weight: 800; color: #ecfdf5;">
+                👉 Side to Take: <strong>ROAD / AWAY Team</strong> (Spread / ML) or <strong>UNDER</strong> (Total)
+            </div>
+        </div>
+
+        <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.38); border-radius: 12px; padding: 1.1rem 1.2rem;">
+            <div style="font-weight: 900; color: #7dd3fc; font-size: 0.95rem; margin-bottom: 0.4rem;">➕ Combined Gap (+X / −X) &amp; Striped Traps</div>
+            <p style="font-size: 0.84rem; color: #e2e8f0; line-height: 1.5; margin: 0 0 0.65rem;">
+                <strong>Combined Gap</strong> adds every reporting source's individual gap together alongside <code>B</code>. <strong>Striped/dashed bars</strong> (<code>98→70%</code>) flag traps where <code>≥62%</code> cash is still stranded on the public side without RLM.
+            </p>
+            <div style="background: rgba(56, 189, 248, 0.18); border-radius: 6px; padding: 6px 10px; font-size: 0.82rem; font-weight: 800; color: #e0f2fe;">
+                👉 Side to Take: <strong>+Gap → HOME / OVER</strong> &bull; <strong>−Gap → ROAD / UNDER</strong> &bull; <strong>Striped → Pass</strong>
+            </div>
+        </div>
+
+        <div style="background: rgba(168, 85, 247, 0.09); border: 1px solid rgba(168, 85, 247, 0.42); border-radius: 12px; padding: 1.1rem 1.2rem;">
+            <div style="font-weight: 900; color: #d8b4fe; font-size: 0.95rem; margin-bottom: 0.4rem;">↔️ Corner RLM Box (≥60% Retail Rule)</div>
+            <p style="font-size: 0.84rem; color: #e2e8f0; line-height: 1.5; margin: 0 0 0.65rem;">
+                <strong>RLM</strong> means the line has been moving <strong>AWAY from a ≥60% Retail Average Ticket %</strong> (<code>Retail Avg</code> averages public ticket % across retail sources and <strong>subtracts Sharp Book 1</strong>). Box color intensifies with move size &amp; public %.
+            </p>
+            <div style="background: rgba(168, 85, 247, 0.22); border-radius: 6px; padding: 6px 10px; font-size: 0.82rem; font-weight: 800; color: #f3e8ff;">
+                👉 Side to Take: Follow the <strong>◀ / ▶ arrow team/total</strong> inside the RLM box (fade the ≥60% retail crowd)
+            </div>
+        </div>
+    </div>
+
+    <h3 style="font-size: 1.05rem; font-weight: 800; color: #f8fafc; margin: 0 0 0.75rem;">
+        2. <span class="betsy-icon" style="margin-right: 4px;">B</span> is the Composite Score (0–99) of:
+    </h3>
+    <div style="background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 12px; padding: 1.1rem 1.25rem; margin-bottom: 1.75rem; font-size: 0.86rem; color: #cbd5e1; line-height: 1.6;">
+        <p style="margin: 0 0 0.65rem; color: #f8fafc; font-weight: 700;">
+            👉 <strong>Which Side <code>B</code> Expresses You Take:</strong> <code>B</code> always measures the strength of the market's <strong>Net Sharp Lean</strong> — <strong>HOME / OVER</strong> when Combined Gap is positive (<code>+</code>, Orange), or <strong>ROAD / UNDER</strong> when Combined Gap is negative (<code>−</code>, Green).
+        </p>
+        <ol style="margin: 0; padding-left: 1.3rem;">
+            <li><strong>Low-Variance Multi-Book Splits (<code>0 to +58 pts</code>):</strong> Caps each source's aligned gap at <code>32%</code> and weights the sum by Inverse-Herfindahl effective source breadth <code>√(N_eff / k)</code> and low-variance damping <code>1 / (1 + 0.35·CV)</code>, plus <code>+4.8</code> per agreeing source (<code>−3.5</code> per opposing source).</li>
+            <li><strong>RLM / Line Movement Confluence (<code>−2.5 to +10 pts</code>):</strong> <code>+0.45 × |LM%|</code> (up to <code>+7</code>) when line movement aligns with the sharp lean, <code>+2.0</code> True RLM bonus, and <code>+1.5</code> big-move bonus (<code>−2.5</code> penalty if moving <code>≥3%</code> against the sharp lean).</li>
+            <li><strong>Team Health Edge (<code>−2 to +6 pts</code>, Sides/ML):</strong> <code>+0.45 × ΔHealth</code> when the sharp side holds a <code>≥3.0</code> roster health advantage (<code>−2.0</code> if at a <code>≤−5.0</code> health disadvantage).</li>
+            <li><strong>Contest Top 10% Leaderboard (<code>0 to +6 pts</code>):</strong> Up to <code>+4.0</code> when Top 10% leaderboard cappers are <code>≥55%</code> on the sharp side, plus up to <code>+2.5</code> when Top 10% diverges <code>≥6%</code> above normal public picks.</li>
+            <li><strong>= Pre-AI Starting Base (<code>0–80 pts</code>) ± Top-3 <em>R</em> AI Modifier (<code>−12 to +20 pts</code>):</strong> Sport-specific Top-3 highest-<em>R</em> AI models bring <code>B</code> <strong>UP</strong> (up to <code>+20</code> pts when <code>AI ≥ 5.5</code> confirms the sharp side) or <strong>DOWN</strong> (down to <code>−12</code> pts when <code>AI ≤ 4.5</code> or favors the opposite side).</li>
+        </ol>
+    </div>
+
+    <h3 style="font-size: 1.05rem; font-weight: 800; color: #fde047; margin: 0 0 0.65rem;">
+        3. Backtested &gt;60% Pre-AI Starting Thresholds (Before AI Brings <span class="betsy-icon" style="margin: 0 2px;">B</span> Up or Down)
+    </h3>
+    <p style="font-size: 0.83rem; color: #94a3b8; margin: 0 0 0.85rem;">
+        Verified across <strong>34,247 graded Major US markets</strong> strictly on the <strong>Pre-AI Starting Base (0–80)</strong> before any AI adjustment:
+    </p>
+    <div style="overflow-x: auto;">
+        <table style="width: 100%; border-collapse: collapse; font-size: 0.84rem; color: #e2e8f0;">
+            <thead>
+                <tr style="background: rgba(30, 41, 59, 0.85); text-align: left; border-bottom: 1px solid rgba(148, 163, 184, 0.28);">
+                    <th style="padding: 9px 12px;">Sport / Market Slice</th>
+                    <th style="padding: 9px 12px;">Pre-AI Starting Floor</th>
+                    <th style="padding: 9px 12px;">Backtested Win % (Record)</th>
+                    <th style="padding: 9px 12px;">Side Expressed to Take (Before AI Check)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr style="border-bottom: 1px solid rgba(148, 163, 184, 0.12);">
+                    <td style="padding: 9px 12px; font-weight: 700;">NFL &amp; NBA (Spreads &amp; Totals)</td>
+                    <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 44</strong></td>
+                    <td style="padding: 9px 12px;"><strong>62.5%</strong> NFL (30–18) &bull; <strong>62.7%</strong> NBA (101–60)</td>
+                    <td style="padding: 9px 12px;">Take <strong>Home / Over</strong> if Orange (<code>+Gap</code>), or <strong>Road / Under</strong> if Green (<code>−Gap</code>)</td>
+                </tr>
+                <tr style="border-bottom: 1px solid rgba(148, 163, 184, 0.12);">
+                    <td style="padding: 9px 12px; font-weight: 700;">NHL Competitive Moneyline (±175)</td>
+                    <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 36</strong></td>
+                    <td style="padding: 9px 12px;"><strong>62.4%</strong> (68–41)</td>
+                    <td style="padding: 9px 12px;">Take <strong>Home ML</strong> if Orange (<code>+Gap</code>), or <strong>Road ML</strong> if Green (<code>−Gap</code>)</td>
+                </tr>
+                <tr style="border-bottom: 1px solid rgba(148, 163, 184, 0.12);">
+                    <td style="padding: 9px 12px; font-weight: 700;">All Major US Totals</td>
+                    <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 50</strong> <span style="color: #94a3b8;">(B ≥ 52+)</span></td>
+                    <td style="padding: 9px 12px;"><strong>60.1%</strong> (83–55) &bull; <strong>62.4%</strong> at B ≥ 52 (53–32)</td>
+                    <td style="padding: 9px 12px;">Take <strong>OVER</strong> if Orange (<code>+Gap</code>), or <strong>UNDER</strong> if Green (<code>−Gap</code>)</td>
+                </tr>
+                <tr style="border-bottom: 1px solid rgba(148, 163, 184, 0.12);">
+                    <td style="padding: 9px 12px; font-weight: 700;">MLB &amp; CBB (Sides &amp; Totals)</td>
+                    <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 50</strong></td>
+                    <td style="padding: 9px 12px;"><strong>60.7%</strong> MLB (54–35) &bull; <strong>60.5%</strong> CBB (26–17)</td>
+                    <td style="padding: 9px 12px;">Take <strong>Home / Over</strong> if Orange (<code>+Gap</code>), or <strong>Road / Under</strong> if Green (<code>−Gap</code>)</td>
+                </tr>
+                <tr style="border-bottom: 1px solid rgba(148, 163, 184, 0.12);">
+                    <td style="padding: 9px 12px; font-weight: 700;">CFB (Spreads &amp; Totals)</td>
+                    <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 53</strong></td>
+                    <td style="padding: 9px 12px;"><strong>66.7%</strong> (14–7)</td>
+                    <td style="padding: 9px 12px;">Take <strong>Home / Over</strong> if Orange (<code>+Gap</code>), or <strong>Road / Under</strong> if Green (<code>−Gap</code>)</td>
+                </tr>
+                <tr>
+                    <td style="padding: 9px 12px; font-weight: 700;">5+ Agreeing Sources (All Sports)</td>
+                    <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 54</strong></td>
+                    <td style="padding: 9px 12px;"><strong>64.6%</strong> (31–17) &bull; <strong>72.2%</strong> at B ≥ 57 (13–5)</td>
+                    <td style="padding: 9px 12px;">Take the unanimous <strong>5+ source consensus side</strong> (Orange = Home/Over, Green = Road/Under)</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <h3 style="font-size: 1.05rem; font-weight: 800; color: #f8fafc; margin: 1.65rem 0 0.85rem;">
+        4. Board Badges, Gold Bar (<code>★</code>), Health Gap, Volume Glow &amp; Live In-Play Telemetry
+    </h3>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: 1rem;">
+        <div style="background: rgba(250, 204, 21, 0.08); border: 1px solid rgba(250, 204, 21, 0.38); border-radius: 12px; padding: 1rem 1.15rem;">
+            <div style="font-weight: 900; color: #fde047; font-size: 0.92rem; margin-bottom: 0.35rem;">★ Gold Bar / Sharp Star &amp; Action Icons</div>
+            <p style="font-size: 0.83rem; color: #e2e8f0; line-height: 1.5; margin: 0;">
+                A <strong>Gold Bar / <code>★</code></strong> marks single-source sharp divergence (<code>|Cash % &minus; Tickets %| &ge; 15%&ndash;20%</code>). Action buttons display <strong><code>🌳</code> Decision Tree</strong>, <strong><code>💣</code> Combined Signal</strong>, <strong><code>B</code> Betsy AI &ge;7.77</strong>, and <strong><code>⚡</code> Expert Consensus</strong>.
+            </p>
+        </div>
+        <div style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.38); border-radius: 12px; padding: 1rem 1.15rem;">
+            <div style="font-weight: 900; color: #86efac; font-size: 0.92rem; margin-bottom: 0.35rem;">🏥 Health Gap &amp; FDB Rating</div>
+            <p style="font-size: 0.83rem; color: #e2e8f0; line-height: 1.5; margin: 0;">
+                <strong>Team Health (0&ndash;100)</strong> grades full-roster continuity. <strong>Health Gap (<code>&Delta;Health</code>)</strong> highlights structural injury edges (<code>&Delta; &ge; 5.0</code> Health Dog = 83.9% ATS; <code>&Delta; &ge; 10.0</code> = major mismatch). <strong><code>FDB</code></strong> measures fundamental power-rating spread edge.
+            </p>
+        </div>
+        <div style="background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.38); border-radius: 12px; padding: 1rem 1.15rem;">
+            <div style="font-weight: 900; color: #93c5fd; font-size: 0.92rem; margin-bottom: 0.35rem;">💰 Volume Glow Tiers</div>
+            <p style="font-size: 0.83rem; color: #e2e8f0; line-height: 1.5; margin: 0;">
+                Verified real-money handle &amp; bet-slip count: <strong><code>$30K+</code> Amber Glow</strong> (moderate liquidity), <strong><code>$100K+</code> Emerald Glow</strong> (high-volume floor), and <strong><code>$1M+</code> Pulsing Emerald</strong> (institutional whale liquidity).
+            </p>
+        </div>
+        <div style="background: rgba(244, 63, 94, 0.08); border: 1px solid rgba(244, 63, 94, 0.38); border-radius: 12px; padding: 1rem 1.15rem;">
+            <div style="font-weight: 900; color: #fda4af; font-size: 0.92rem; margin-bottom: 0.35rem;">🔴 Live In-Play: <code>Trending to</code> &amp; <code>Cover By</code></div>
+            <p style="font-size: 0.83rem; color: #e2e8f0; line-height: 1.5; margin: 0;">
+                <strong><code>📈 Trending to X (oY)</code></strong> projects full-game total points from real-time score &amp; game clock vs. the O/U line. <strong><code>Cover By</code></strong> &amp; green team rows show real-time ATS cover margin.
+            </p>
+        </div>
+    </div>
+</div>
+
+<!-- Section 1: AI MoE Rating Scale & Betsy's Picks Guide -->
+<div id="betsy-picks-guide" class="section-title-wrap" style="scroll-margin-top: 90px;">
+    <div class="section-eyebrow">Quantitative Engine &bull; Betsy&rsquo;s Picks (&ge;7.77)</div>
+    <h2 class="section-heading">Betsy&rsquo;s Picks, AI MoE Score Tiers &amp; RLM Splits</h2>
     <p class="section-desc">
-        Each prospective market wager receives a normalized consensus rating between 1.0 and 10.0 synthesized by our Mixture of Experts models.
+        Each prospective market wager receives a normalized consensus rating between 1.0 and 10.0 synthesized by our Mixture of Experts models. On <strong>Betsy&rsquo;s Picks</strong>, every tier breaks performance into <strong><code>w/o RLM</code></strong> (no opposing reverse line movement) vs. <strong><code>w/ RLM</code></strong>, while sub-5.00 traps report <strong><code>If Faded</code></strong> return on the opposite side.
     </p>
 </div>
 
@@ -475,6 +648,46 @@
         <h3 class="card-title">All Stars Align (proppawinnanaego Rules)</h3>
         <p class="card-desc">
             Triggers a <strong>🌟 Star Icon</strong> when a Golden/High-Edge prop also aligns with full-game sharp Spread/ML (using ML when spread is low) and Game Total directionality: <strong>NHL SOG</strong> (inversely correlated with high totals/blowouts), <strong>NBA Rebounds</strong> (<em>more missed shots = more rebounds</em> &rarr; Rebounds OVER aligns with Game Total UNDER), and <strong>NBA Points &amp; Assists</strong> (<em>more points = more assists</em> &rarr; OVER aligns with Game Total OVER + team side/ML sharp lean).
+        </p>
+    </div>
+    <div id="props-50-50-ai" class="glossary-card">
+        <span class="card-icon">⭐</span>
+        <h3 class="card-title">50/50 AI Score &amp; Golden Props Cutoff</h3>
+        <p class="card-desc">
+            Player props combine <strong>OpenAI</strong> and <strong>Claude Opus</strong> into an equal-weight <strong><code>50/50 AI Score</code></strong> (<code>&ge;7.00</code> High Conviction, strongest on <code>UNDER</code> props; <code>&lt;4.00</code> Fade). Plays meeting all <strong>#goldmine-props</strong> criteria (DK vs FD Edge %, contrarian Pikkit <code>&Delta;</code>, and 50/50 AI) sit above the dotted <strong>Golden Props Cutoff Line</strong> alongside <strong>🩺 Dr. Chao Injury Props</strong> and <strong><code>T-0 Frozen</code></strong> pre-game locks.
+        </p>
+    </div>
+</div>
+
+<!-- VSiN Full-Game Picks, Pearson-R Top-3 Models & Derivative Consensus -->
+<div id="vsin-picks-guide" class="section-title-wrap" style="scroll-margin-top: 90px;">
+    <div class="section-eyebrow">Expert &amp; Model Calibration</div>
+    <h2 class="section-heading">Pearson-<em>R</em> Top-3 AI Models &amp; Derivative Pivots</h2>
+    <p class="section-desc">
+        Full-game expert picks are evaluated by isolating the 3 highest-correlating AI models for each exact Sport &amp; Bet Type and screening for superior derivative markets.
+    </p>
+</div>
+
+<div class="glossary-grid" style="margin-bottom: 3.5rem;">
+    <div class="glossary-card">
+        <span class="card-icon">★</span>
+        <h3 class="card-title">Pearson-<em>R</em> Top-3 Models (<code>TOP-3 R</code>)</h3>
+        <p class="card-desc">
+            Ranks every AI provider by historical <strong>Pearson Win Correlation (<code>r</code>)</strong> per <code>(Sport, Bet Type)</code>. Only the <strong>Top 3 highest-<em>R</em> models</strong> (<code>★1</code>, <code>★2</code>, <code>★3</code>) are averaged to 2 decimal places in <strong><code>TOP-3 R</code></strong>; non-Top-3 models are grayed out so lower-correlation models never dilute the score.
+        </p>
+    </div>
+    <div class="glossary-card">
+        <span class="card-icon">🎯</span>
+        <h3 class="card-title">Best Derivative Consensus (&ge;2 Models)</h3>
+        <p class="card-desc">
+            Flags <strong><code>🔀 DERIVATIVE PIVOT</code></strong> whenever &ge;2 AI models recommend the same derivative (<code>Team Total</code>, <code>1H Spread/Total</code>, <code>F5</code>, <code>ML Pivot</code>) over the full-game line. Backtested <strong><code>113&ndash;73 (60.8%, +29.73u)</code></strong> vs. <code>52.9% (+2.45u)</code> base &mdash; led by <code>Team Total Under</code> at <strong><code>72&ndash;42 (63.2%, +23.5u)</code></strong>.
+        </p>
+    </div>
+    <div id="raw-tables-guide" class="glossary-card">
+        <span class="card-icon">📋</span>
+        <h3 class="card-title">Recommended Cutoffs &amp; Raw Split Matrix</h3>
+        <p class="card-desc">
+            Recommended plays sit above the dotted cutoff line via <strong><code>TOP-3 R &ge; 6.80</code></strong>, <strong><code>&le; 3.80</code> Fade</strong>, or <strong>Derivative Pivot</strong>. On the numeric Sides/Totals matrix, <strong><code>Diff = Cash % &minus; Tickets %</code></strong> and <strong><code>Diff ALL &gt; +60</code></strong> (Green, Home/Over) vs. <strong><code>&lt; &minus;60</code></strong> (Red, Away/Under) highlight multi-book sharp concentration.
         </p>
     </div>
 </div>

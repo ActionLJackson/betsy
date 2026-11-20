@@ -272,6 +272,11 @@
     border: 1px solid rgba(148, 163, 184, 0.18);
     border-radius: 10px;
 }
+@media (min-width: 1180px) {
+    .props-table-wrap {
+        overflow: visible;
+    }
+}
 .props-table {
     width: 100%;
     border-collapse: collapse;
@@ -321,22 +326,17 @@
     <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px; width: 100%;">
         <div>
             <p class="eyebrow" style="color: #d8b4fe;">Player Prop Picks · Tabbed by Sport · Sorted Highest Edge → Lowest Edge</p>
-            <h1 style="margin-bottom: 6px;">🎯 Player Props &amp; Edge Intelligence</h1>
-            <p class="hero-copy" style="max-width: 940px;">
-                Combines <strong>💎 DraftKings vs FanDuel Line &amp; Juice Edge %</strong>, <strong>📊 Pikkit Real-Money Crowd Splits &amp; Contrarian &Delta;</strong>, <strong>🩺 Dr. Chao Injury Props</strong>, and <strong>⭐ 50/50 OpenAI + Claude</strong> scores. Plays meeting the <strong>#goldmine-props</strong> criteria sit above the <strong>dotted Golden Props cutoff line</strong>, and a glowing <strong>🌟 Star Icon</strong> marks props where <em>All Stars Align</em> (<code>proppawinnanaego</code> direct &amp; inverse game-script correlations with the Spread/ML and Game Total).
-            </p>
-            <div style="margin-top: 8px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
-                <a href="/betsy/decision-tree/glossary/#props-pikkit-dk-fd-edge"
-                   style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.45); color: #7dd3fc; font-size: 12px; font-weight: 800; text-decoration: none;"
-                   title="Click to read the complete Glossary guide on DK vs FD Line Cushion, Edge %, Pikkit Crowd Delta, Golden Props, and All Stars Align (proppawinnanaego) rules">
-                    📖 How DK vs FD Edge, Pikkit Splits &amp; 🌟 All Stars Align Work (Glossary) →
-                </a>
-                <a href="/betsy/decision-tree/glossary/#proppawinnanaego"
-                   style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 999px; background: rgba(168, 85, 247, 0.16); border: 1px solid rgba(168, 85, 247, 0.45); color: #e9d5ff; font-size: 11.5px; font-weight: 700; text-decoration: none;"
-                   title="NHL SOG inverse total correlation · NBA Rebounds (more missed shots = more rebounds) · NBA Points/Assists (more points = more assists)">
-                    🌟 Game-Script Correlation Rules (SOG / REB / PTS / AST) →
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px;">
+                <h1 style="margin: 0;">🎯 Player Props &amp; Edge Intelligence</h1>
+                <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#props-pikkit-dk-fd-edge"
+                   style="display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px; border-radius: 999px; background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.45); color: #7dd3fc; font-size: 12px; font-weight: 800; text-decoration: none;"
+                   title="Open Glossary reference for DK vs FD Edge %, Pikkit Crowd Splits, Prop-ability CI, 50/50 AI, and All Stars Align">
+                    📖 Glossary
                 </a>
             </div>
+            <p class="hero-copy" style="max-width: 820px;">
+                Live cross-book <strong>DK vs FD Edge %</strong>, <strong>Pikkit Crowd Splits</strong>, <strong>Dr. Chao Injury Props</strong>, and <strong>50/50 OpenAI + Claude</strong> consensus ranked from highest to lowest edge.
+            </p>
         </div>
         <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
             <button class="primary-button" type="button" id="btn-sync-dk-props" onclick="syncDkProps()">
@@ -348,15 +348,6 @@
         </div>
     </div>
 </section>
-
-<!-- Quick Inline Legend / Tooltip Bar -->
-<div style="background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; font-size: 11.5px; color: #cbd5e1;">
-    <span style="font-weight: 800; color: #f8fafc;">🔍 Quick Decoder (Hover any metric for details):</span>
-    <span title="Compares DraftKings live prop line & American juice against FanDuel. Cushion = stat units in your favor; Edge % = implied win-probability advantage.">💎 <strong>DK vs FD Edge %:</strong> Cross-book line cushion + vig advantage</span>
-    <span title="Pikkit tracks real-money retail bet slips. Public bettors overwhelmingly bet OVERs. Positive Δ means you are fading the public majority (e.g. Δ +40% = 70% of public slips on the opposite side).">📊 <strong>Pikkit Split &amp; Δ:</strong> Over/Under slip % &amp; Contrarian fade delta</span>
-    <span title="Bayesian pre-kickoff probability (1%-99%) that the prop qualifies for #goldmine-props by game time, with 95% Beta-Binomial Confidence Interval (CI:).">🪙 <strong>Golden Prop-ability:</strong> Game-time #goldmine-props qualification %</span>
-    <span title="Appears when a high-edge prop also aligns with full-game sharp Spread/ML and Total directionality (e.g. NBA Rebounds OVER + Game Total UNDER since more missed shots = more rebounds; NBA Points/Assists OVER + Game Total OVER; NHL SOG OVER + tight/low-total grind).">🌟 <strong>All Stars Align:</strong> Prop + Spread/ML + Total script match</span>
-</div>
 
 <!-- Sport Tabs Bar -->
 <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 14px;">
@@ -423,7 +414,7 @@
 <!-- Active Prop KPI Cards -->
 <div class="props-kpi-grid">
     <div class="props-kpi-card">
-        <div class="props-kpi-label">Active Player Props</div>
+        <div class="props-kpi-label">Active Player Props <span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Total live pre-game player props across Pikkit/DK cross-book differentials, Dr. Chao injury plays, and VSiN cappers, including #goldmine-props Golden Props and 🌟 All Stars Align." title="Total live pre-game player props across Pikkit/DK, Dr. Chao, and VSiN.">?</span></div>
         <div class="props-kpi-val">{{ kpi.active_total }}</div>
         <div class="props-kpi-sub">
             💎 Pikkit/DK: <strong>{{ kpi.active_dk }}</strong> · 🩺 Chao: <strong>{{ kpi.active_chao }}</strong> · ⚡ VSiN: <strong>{{ kpi.active_vsin }}</strong>
@@ -433,17 +424,17 @@
     </div>
     {% if can_view_past_results %}
     <div class="props-kpi-card highlight-gold">
-        <div class="props-kpi-label" style="color: #fde047;">⭐ 50/50 OAI+Claude ≥ 7.0 (Unders)</div>
+        <div class="props-kpi-label" style="color: #fde047;">⭐ 50/50 OAI+Claude ≥ 7.0 (Unders) <span class="betsy-q-help" tabindex="0" data-tip="Settled W-L record and net units for UNDER player props where the 50/50 equal-weight average of OpenAI and Claude Opus scored 7.00 or higher." title="Settled W-L record for UNDER props with 50/50 OpenAI+Claude >= 7.00.">?</span></div>
         <div class="props-kpi-val" style="color: #6ee7b7;">{{ kpi.s50_unders.record }} <span style="font-size: 15px;">({{ kpi.s50_unders.win_pct }})</span></div>
         <div class="props-kpi-sub">Units: <strong>{{ kpi.s50_unders.units }}</strong> · All ≥7.0: {{ kpi.s50_all.record }} ({{ kpi.s50_all.win_pct }})</div>
     </div>
     <div class="props-kpi-card">
-        <div class="props-kpi-label" style="color: #86efac;">🟢 OpenAI ≥ 7.0 (Settled)</div>
+        <div class="props-kpi-label" style="color: #86efac;">🟢 OpenAI ≥ 7.0 (Settled) <span class="betsy-q-help" tabindex="0" data-tip="Settled W-L record and net units for player props scored 7.00+ by OpenAI." title="Settled W-L record for props scored 7.00+ by OpenAI.">?</span></div>
         <div class="props-kpi-val">{{ kpi.oai_high.record }} <span style="font-size: 15px; color: #94a3b8;">({{ kpi.oai_high.win_pct }})</span></div>
         <div class="props-kpi-sub">Net: <strong>{{ kpi.oai_high.units }}</strong> across {{ kpi.oai_high.total }} graded props</div>
     </div>
     <div class="props-kpi-card">
-        <div class="props-kpi-label" style="color: #d8b4fe;">🟣 Claude ≥ 7.0 (Settled)</div>
+        <div class="props-kpi-label" style="color: #d8b4fe;">🟣 Claude ≥ 7.0 (Settled) <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Settled W-L record and net units for player props scored 7.00+ by Claude Opus." title="Settled W-L record for props scored 7.00+ by Claude Opus.">?</span></div>
         <div class="props-kpi-val">{{ kpi.cld_high.record }} <span style="font-size: 15px; color: #94a3b8;">({{ kpi.cld_high.win_pct }})</span></div>
         <div class="props-kpi-sub">Net: <strong>{{ kpi.cld_high.units }}</strong> across {{ kpi.cld_high.total }} graded props</div>
     </div>
@@ -732,12 +723,12 @@
     <table class="props-table">
         <thead>
             <tr>
-                <th>Matchup / Date</th>
+                <th>Matchup / Date <span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Sport, matchup, kickoff time, and 'T-0 Frozen' badge indicating pre-game closing snapshot lock." title="Sport, matchup, kickoff time, and T-0 Frozen pre-game lock.">?</span></th>
                 <th>Player &amp; Stat</th>
-                <th>Pikkit Line &amp; Odds</th>
-                <th>Pikkit Crowd Split (Over / Under)</th>
-                <th>💎 DK vs FD Differential</th>
-                <th style="text-align: center;">⭐ 50/50 AI</th>
+                <th>Pikkit Line &amp; Odds <span class="betsy-q-help" tabindex="0" data-tip="Primary consensus prop stat line and American Over/Under odds tracked on Pikkit." title="Primary consensus prop stat line and Over/Under odds on Pikkit.">?</span></th>
+                <th>Pikkit Crowd Split (Over / Under) <span class="betsy-q-help" tabindex="0" data-tip="Verified real-money Pikkit bet-slip percentages on Over % vs Under % and total slip count. Retail bettors heavily favor OVERs." title="Verified Pikkit bet-slip Over % vs Under % and slip count.">?</span></th>
+                <th>💎 DK vs FD Differential <span class="betsy-q-help" tabindex="0" data-tip="DraftKings live prop line & juice compared against FanDuel: Diff = stat-unit line gap; Edge % = implied win-probability advantage." title="DraftKings vs FanDuel line gap (Diff) and implied Edge %.">?</span></th>
+                <th style="text-align: center;">⭐ 50/50 AI <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Equal-weight 50/50 composite of OpenAI and Claude Opus prop evaluations (0.00-10.00; >=7.00 = High Conviction)." title="50/50 composite of OpenAI and Claude Opus scores (0.00-10.00).">?</span></th>
                 {% if can_view_past_results %}<th>Outcome</th>{% endif %}
             </tr>
         </thead>
@@ -823,24 +814,24 @@
     <table class="props-table">
         <thead>
             <tr>
-                <th title="Sport, game date, kickoff time, and link to full game splits on the main Betsy board.">Matchup &amp; Time</th>
-                <th title="Originating source: Pikkit/DK vs FD Differential, Dr. Chao Injury Prop, or VSiN Expert Capper.">Source &amp; Capper</th>
-                <th title="Player prop selection, Golden Prop status (#goldmine-props), and 🌟 All Stars Align (proppawinnanaego game-script correlation with Spread/ML and Total).">
+                <th>Matchup &amp; Time <span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Sport, kickoff time, and one-click link to full-game Spread, Moneyline, and Total splits on the main Betsy Board." title="Sport, kickoff time, and link to full-game splits on the main Betsy Board.">?</span></th>
+                <th>Source &amp; Capper <span class="betsy-q-help" tabindex="0" data-tip="Originating signal source: 💎 Pikkit/DK vs FD Differential, 🩺 Dr. Chao Injury Prop, or ⚡ VSiN Expert Capper." title="Originating source: Pikkit/DK vs FD Differential, Dr. Chao Injury Prop, or VSiN Capper.">?</span></th>
+                <th>
                     Player Prop Pick &amp; 🌟 Script Alignment
-                    <a href="/betsy/decision-tree/glossary/#proppawinnanaego" style="color: #e9d5ff; text-decoration: none; margin-left: 4px;" title="View All Stars Align (proppawinnanaego) correlation rules in Glossary">ⓘ</a>
+                    <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#proppawinnanaego" class="betsy-q-help" data-tip="🔥 GOLDEN PROP marks #goldmine-props sniper plays. 🌟 ALL STARS ALIGN triggers when the prop also matches full-game sharp Spread/ML & Total script (e.g. NBA Rebounds OVER + Total UNDER; NBA Pts/Ast OVER + Total OVER; NHL SOG OVER + tight/low-total grind)." title="Golden Prop (#goldmine-props) & All Stars Align game-script correlation rules (click for Glossary).">?</a>
                 </th>
-                <th title="DraftKings vs FanDuel line and odds comparison. Cushion = stat units in your favor (DK vs FD); Edge % = implied win-probability advantage combining line gap and juice.">
+                <th>
                     💎 DK vs FD &amp; Edge %
-                    <a href="/betsy/decision-tree/glossary/#props-pikkit-dk-fd-edge" style="color: #7dd3fc; text-decoration: none; margin-left: 4px;" title="How DK vs FD Differential and Edge % work (Glossary)">ⓘ</a>
+                    <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#props-pikkit-dk-fd-edge" class="betsy-q-help" data-tip="Compares DraftKings live prop line & juice vs FanDuel: Cushion = stat units better in your pick's direction; Edge % = expected win-probability edge combining line cushion and vig." title="DraftKings vs FanDuel Line Cushion and implied Edge % (click for Glossary).">?</a>
                 </th>
-                <th title="Pikkit real-money bet-slip split (Over % / Under %), slip volume, market odds, Contrarian Crowd Delta (Δ = Opposing Crowd % - Picked Side %), and Bayesian Golden Prop-ability % with 95% Confidence Interval (CI:).">
+                <th>
                     📊 Pikkit Splits, Δ &amp; Prop-ability
-                    <a href="/betsy/decision-tree/glossary/#prop-ability-ci" style="color: #fde047; text-decoration: none; margin-left: 4px;" title="How Pikkit Crowd Splits &amp; Golden Prop-ability CI: work (Glossary)">ⓘ</a>
+                    <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#prop-ability-ci" class="betsy-q-help" data-tip="Pikkit Over/Under slip %, slip volume, Contrarian Crowd Δ % (= Opposing Crowd % minus Your Side %; positive fades public Over bias), and Bayesian Golden Prop-ability % with 95% CI." title="Pikkit Crowd Splits, Contrarian Δ %, and Golden Prop-ability CI (click for Glossary).">?</a>
                 </th>
-                <th style="text-align: center;" title="OpenAI player prop evaluation score (0.00 to 10.00).">🟢 OpenAI</th>
-                <th style="text-align: center;" title="Claude Opus player prop evaluation score (0.00 to 10.00).">🟣 Claude</th>
-                <th style="text-align: center;" title="50/50 Composite of OpenAI and Claude scores (≥7.00 indicates strong model consensus).">⭐ 50/50 OAI+CLD</th>
-                <th title="Live or final prop outcome and deep-dive AI analysis link.">Status &amp; Action</th>
+                <th style="text-align: center;">🟢 OpenAI <span class="betsy-q-help" tabindex="0" data-tip="OpenAI player prop evaluation score from 0.00 to 10.00 (>=7.00 = strong agreement)." title="OpenAI player prop evaluation score (0.00 to 10.00).">?</span></th>
+                <th style="text-align: center;">🟣 Claude <span class="betsy-q-help" tabindex="0" data-tip="Claude Opus player prop evaluation score from 0.00 to 10.00 (>=7.00 = strong agreement)." title="Claude Opus player prop evaluation score (0.00 to 10.00).">?</span></th>
+                <th style="text-align: center;">⭐ 50/50 OAI+CLD <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Equal-weight 50/50 composite of OpenAI and Claude Opus scores (>=7.00 indicates High Conviction consensus, strongest on UNDERs; <4.00 flags fades)." title="50/50 Composite of OpenAI and Claude scores (>=7.00 = High Conviction).">?</span></th>
+                <th>Status &amp; Action <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Graded prop result, deep-dive AI write-up page, and one-click OpenAI+Claude scoring trigger." title="Graded prop result, deep-dive AI analysis link, and live re-score trigger.">?</span></th>
             </tr>
         </thead>
         <tbody>
@@ -850,6 +841,7 @@
                 <td colspan="9" style="padding: 10px 16px; background: rgba(234, 179, 8, 0.08); border-top: 2px dotted #facc15; border-bottom: 2px dotted #facc15; text-align: center;">
                     <span style="font-size: 12px; font-weight: 900; color: #fde047; letter-spacing: 0.06em; text-transform: uppercase;">
                         ⚡ ─── GOLDEN PROPS CUTOFF LINE — Plays above meet #goldmine-props guidelines · Standard &amp; Monitoring Props below ─── ⚡
+                        <span class="betsy-q-help" tabindex="0" data-tip="Gold Bar / Golden Props Cutoff: Plays above this line pass all #goldmine-props sniper filters (DK vs FD Edge %, contrarian Pikkit fade Δ, and 50/50 AI backing)." title="Gold Bar / Golden Props Cutoff: Plays above pass all #goldmine-props sniper filters.">?</span>
                     </span>
                 </td>
             </tr>
@@ -961,7 +953,7 @@
                             {% if row.golden_prop_ability.is_low_sample %}
                                 <span style="color: #cbd5e1;" title="100%-centered early-slip directional lean (<15 slips)">({{ row.golden_prop_ability.centered_100_pct }}% lean)</span>
                             {% endif %}
-                            · <a href="/betsy/decision-tree/glossary/#prop-ability-ci" style="color: #7dd3fc; text-decoration: underline;" title="95% Beta-Binomial Confidence Interval ({{ row.golden_prop_ability.strength_label }})">CI: [{{ row.golden_prop_ability.ci_low }}%–{{ row.golden_prop_ability.ci_high }}%] (±{{ row.golden_prop_ability.ci_half }}%)</a>
+                            · <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#prop-ability-ci" style="color: #7dd3fc; text-decoration: underline;" title="95% Beta-Binomial Confidence Interval ({{ row.golden_prop_ability.strength_label }})">CI: [{{ row.golden_prop_ability.ci_low }}%–{{ row.golden_prop_ability.ci_high }}%] (±{{ row.golden_prop_ability.ci_half }}%)</a>
                         </div>
                         {% endif %}
                     {% elif row.pk_total_picks %}

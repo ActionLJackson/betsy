@@ -45,12 +45,9 @@
             <span class="pill" style="background: rgba(59, 130, 246, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.35);">
                 Total Graded: <strong>{{ correlation_data.total_graded }}</strong>
             </span>
-            <span class="pill" style="background: rgba(34, 197, 94, 0.15); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.3);">
-                +r = Positive Correlation
-            </span>
-            <span class="pill" style="background: rgba(244, 63, 94, 0.15); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.3);">
-                -r = Inverse / Fade Signal
-            </span>
+            <a href="{% url 'decision_tree_glossary' %}#vsin-picks-guide" class="pill" style="background: rgba(47, 191, 113, 0.16); color: #86efac; border: 1px solid rgba(47, 191, 113, 0.42); text-decoration: none; font-weight: 700;">
+                📖 Glossary
+            </a>
         </div>
     </div>
 
@@ -65,11 +62,11 @@
                     {% for th in correlation_data.tier_headers %}
                     <th style="padding: 8px 6px; background: {{ th.bg }}; font-size: 0.76rem; white-space: nowrap; min-width: 62px;" title="Score Tier: {{ th.label }}">{{ th.label }}</th>
                     {% endfor %}
-                    <th style="padding: 8px 6px; background: rgba(234, 179, 8, 0.18); border-left: 1px solid rgba(255, 255, 255, 0.15); white-space: nowrap; min-width: 70px;" title="FADE STRATEGY (Score <= 3.0): Win rate when betting the OPPOSITE side of sub-3 AI scores">🎯 Fade &le; 3.0</th>
+                    <th style="padding: 8px 6px; background: rgba(234, 179, 8, 0.18); border-left: 1px solid rgba(255, 255, 255, 0.15); white-space: nowrap; min-width: 70px;">🎯 Fade &le; 3.0 <span class="betsy-q-help" tabindex="0" data-tip="Fade Strategy: Win rate from betting the OPPOSITE side whenever this model scores a pick at or below the cutoff (3.0, 4.0, 5.0, or 6.0)." title="Fade Strategy: Win rate when betting the opposite side of low AI scores.">?</span></th>
                     <th style="padding: 8px 6px; background: rgba(234, 179, 8, 0.14); white-space: nowrap; min-width: 70px;" title="FADE STRATEGY (Score <= 4.0): Win rate when betting the OPPOSITE side of sub-4 AI scores">🎯 Fade &le; 4.0</th>
                     <th style="padding: 8px 6px; background: rgba(234, 179, 8, 0.10); white-space: nowrap; min-width: 70px;" title="FADE STRATEGY (Score <= 5.0): Win rate when betting the OPPOSITE side of sub-5 AI scores">🎯 Fade &le; 5.0</th>
                     <th style="padding: 8px 6px; background: rgba(234, 179, 8, 0.06); white-space: nowrap; min-width: 70px;" title="FADE STRATEGY (Score <= 6.0): Win rate when betting the OPPOSITE side of sub-6 AI scores">🎯 Fade &le; 6.0</th>
-                    <th style="padding: 10px 12px; white-space: nowrap; min-width: 85px;" title="Pearson Correlation coefficient (r): Positive indicates higher scores win more often. Negative indicates high scores underperform (fade signal).">Win Corr (r)</th>
+                    <th style="padding: 10px 12px; white-space: nowrap; min-width: 85px;">Win Corr (r) <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Pearson Win Correlation (r): +r (green) means higher AI scores win more often; -r (red) means inverse correlation (fade signal)." title="Pearson Correlation (r): +r = positive win correlation; -r = inverse/fade signal.">?</span></th>
                 </tr>
             </thead>
             <tbody>

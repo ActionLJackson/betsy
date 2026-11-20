@@ -128,10 +128,8 @@
                 Summaries</button>
             {% endif %}
             <button class="primary-button" type="button" data-run-all>{% if is_public_paid %}Run MoE Analysis{% else %}Run all models{% endif %}</button>
-            {% if is_public_paid %}
-            <a href="{% url 'public_glossary' %}" class="link-button"
+            <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend" class="link-button"
                 style="text-decoration: none; font-weight: 700;">📖 Glossary</a>
-            {% endif %}
             {% if not is_public_paid %}
             <button class="slack-post-button" type="button" data-post-slack-trigger
                 data-post-slack-url="{{ post_slack_url }}" {% if not snapshot.ai_summary %}disabled{% endif %}>📢 Post
@@ -402,9 +400,9 @@
                     <thead>
                         <tr>
                             <th>Source</th>
-                            <th>Tickets</th>
-                            <th>Cash</th>
-                            <th>Gap</th>
+                            <th>Tickets <span class="betsy-q-help" tabindex="0" data-tip="Percentage of public bet slips placed on Home (Spread/ML) or OVER (Total)." title="Percentage of public bet slips placed on Home or OVER.">?</span></th>
+                            <th>Cash <span class="betsy-q-help" tabindex="0" data-tip="Percentage of real-money dollar handle wagered on Home (Spread/ML) or OVER (Total)." title="Percentage of real-money dollar handle on Home or OVER.">?</span></th>
+                            <th>Gap <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Cash % minus Tickets % (+Gap favors Home/OVER; -Gap favors Road/UNDER)." title="Cash % minus Tickets % (+Gap = Home/OVER; -Gap = Road/UNDER).">?</span></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -439,7 +437,7 @@
                 <h2 id="model-analysis-heading">{% if is_public_paid %}AI MoE Analysis{% else %}Model analysis{% endif %}</h2>
             </div>
             <div class="average-score" style="display: flex; gap: 1.25rem; align-items: baseline; flex-wrap: wrap;">
-                <div>{% if is_public_paid %}AI MoE Score{% else %}Main 3 Avg{% endif %} <strong data-average-score>{% if average_score != None %}{{ average_score }}/10{% else %}-{% endif %}</strong></div>
+                <div>{% if is_public_paid %}AI MoE Score{% else %}Main 3 Avg{% endif %} <strong data-average-score>{% if average_score != None %}{{ average_score }}/10{% else %}-{% endif %}</strong> <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Normalized 0-10 consensus score across primary Mixture of Experts AI models (>=7.77 = flagship High Conviction play)." title="Normalized 0-10 AI consensus score (>=7.77 = High Conviction).">?</span></div>
                 {% if not is_public_paid %}
                 <div data-super-grok-fable-score-container {% if super_grok_fable_avg_score == None %}hidden{% endif %}
                     style="color: #ffd074; font-size: 0.88rem;">

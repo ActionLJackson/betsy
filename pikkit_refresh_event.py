@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Refresh sports.data rows from stored Pikkit event IDs."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 import argparse
 import gzip
 import json
@@ -191,6 +191,25 @@ def closing_lines(event_data):
     return {"line_spread": None, "line_total": None, "line_moneyline": None}
 
 
+_MIN_FINAL_ELAPSED_MINUTES = {
+    "NFL": 155,
+    "CFB": 155,
+    "NCAAF": 155,
+    "NBA": 115,
+    "WNBA": 105,
+    "NHL": 125,
+    "MLB": 125,
+    "CBB": 95,
+    "NCAAB": 95,
+    "WCBB": 95,
+    "SOC": 100,
+    "SOCCER": 100,
+    "MLS": 100,
+    "TEN": 45,
+    "TENNIS": 45,
+}
+
+
 def extract_scores_and_status(event_data, sport_code=""):
     info = event_data.get("info") or {}
     raw_status = str(info.get("status") or "").strip().lower()
@@ -204,6 +223,22 @@ def extract_scores_and_status(event_data, sport_code=""):
         status = "notstarted"
     else:
         status = raw_status or None
+
+    # Guard against Pikkit's `status == "closed"` (betting markets locked mid-game!) prematurely
+    # finalizing a game before realistic minimum elapsed duration since kickoff.
+    if status == "finished":
+        start_raw = info.get("start_time")
+        if start_raw:
+            try:
+                st_utc = datetime.fromisoformat(str(start_raw).replace("Z", "+00:00"))
+                now_utc = datetime.now(st_utc.tzinfo or timezone.utc)
+                elapsed_min = (now_utc - st_utc).total_seconds() / 60.0
+                min_req = _MIN_FINAL_ELAPSED_MINUTES.get((sport_code or "").upper(), 95)
+                if elapsed_min < min_req:
+                    status = "inprogress" if elapsed_min >= -5 else "notstarted"
+            except Exception:
+                pass
+
     is_final = status == "finished"
 
     ctx = info.get("event_context") or {}

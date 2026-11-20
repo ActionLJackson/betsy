@@ -640,23 +640,6 @@
     font-size: 0.68rem !important; font-weight: 900 !important;
     margin-right: 2px !important; border-radius: 3.5px !important; flex-shrink: 0 !important;
 }
-.betsy-composite-legend {
-    background: linear-gradient(145deg, rgba(15, 23, 42, 0.88), rgba(18, 28, 43, 0.78));
-    border: 1px solid rgba(47, 191, 113, 0.28); border-radius: 10px;
-    padding: 0.72rem 1rem; margin-bottom: 0.95rem;
-    display: flex; flex-direction: column; gap: 0.48rem;
-    font-size: 0.78rem; line-height: 1.42; color: #cbd5e1;
-}
-.betsy-legend-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; }
-.betsy-legend-pill {
-    display: inline-flex; align-items: center; gap: 4px;
-    padding: 2px 7px; border-radius: 5px; font-size: 0.73rem; font-weight: 700;
-    background: rgba(30, 41, 59, 0.78); border: 1px solid rgba(148, 163, 184, 0.22);
-    color: #e2e8f0; white-space: nowrap;
-}
-.betsy-legend-pill.thresh-60 {
-    background: rgba(16, 185, 129, 0.14); border-color: rgba(16, 185, 129, 0.42); color: #a7f3d0;
-}
 .board-mode-switcher { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .board-mode-tab {
     display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 7px;
@@ -694,6 +677,10 @@
 .live-status-strip.pace-over { background: rgba(245, 158, 11, 0.22); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.58); }
 .live-status-strip.pace-under { background: rgba(16, 185, 129, 0.20); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.52); }
 .prediction-button.is-live-covering { border-color: #10b981 !important; box-shadow: 0 0 8px rgba(16, 185, 129, 0.38) !important; }
+.board-panel { overflow: visible !important; }
+@media (min-width: 1180px) {
+    .desktop-only-table { overflow: visible !important; }
+}
 </style>
 {% endblock %}
 
@@ -736,47 +723,54 @@
             <input type="hidden" name="date" id="board-date-input" value="{{ selected_date }}">
         {% endif %}
 
-        <!-- TOP BAR: Brand / Title on Left & Prominent Search on Right -->
-        <div class="hero-top-bar">
+        <!-- CLEAN COMPACT TOP BAR: Title + Mode Switcher + Legend Link on Left | Search + Minimal Sport/Date Selectors on Right -->
+        <div class="hero-top-bar" style="align-items: center; gap: 12px;">
             <div class="hero-brand-wrap">
-                <div class="hero-title-group">
-                    <p class="eyebrow">{% if is_beta %}🧪 Beta AI Model Sandbox{% elif is_historical %}Historical Completed Games{% elif is_live_board %}🔴 Continually Synced via Covers.com &amp; SofaScore{% else %}Pre-Game Consensus Gaps{% endif %}</p>
-                    <h1>{% if is_beta %}Beta Historical Board{% elif is_historical %}Historical Board{% elif is_live_board %}Live In-Play Board{% else %}Pre-Game Market Board{% endif %}</h1>
-                </div>
-                {% if not is_beta %}
-                <p class="hero-copy">
-                    {% if is_historical %}
-                        Completed games with final scores and graded consensus gap outcomes.
-                    {% elif is_live_board %}
-                        Active in-play matchups with live betting lines, Covers total pace projections, real-time side covering highlights, and 1-click team links straight to Live In-Play Analysis.
-                    {% else %}
-                        {% if is_public_paid %}
-                            Pre-game multi-source bookmaker and syndicate splits rolled into combined consensus gap columns.
-                        {% else %}
-                            Pre-game DK, Circa, Pikkit, MGM, SBD, and Covers splits rolled into combined gap columns.
-                        {% endif %}
+                <div class="hero-title-group" style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                    <h1 style="margin: 0; font-size: 1.35rem;">{% if is_beta %}Beta Historical Board{% elif is_historical %}Historical Board{% elif is_live_board %}Live In-Play Board{% else %}Pre-Game Board{% endif %}</h1>
+                    {% if not is_public_paid %}
+                    <div class="board-mode-switcher" role="navigation" aria-label="Switch Board Mode" style="margin-top: 0;">
+                        <a href="{% url 'board' %}{% if selected_sport != 'ALL' %}?sport={{ selected_sport }}{% endif %}" class="board-mode-tab {% if not is_historical and not is_live_board %}is-active{% endif %}">📋 Pre-Game</a>
+                        <a href="{% url 'board_live' %}{% if selected_sport != 'ALL' %}?sport={{ selected_sport }}{% endif %}" class="board-mode-tab is-live-tab {% if is_live_board %}is-active{% endif %}">🔴 Live In-Play</a>
+                        <a href="{% url 'board_historical' %}{% if selected_sport != 'ALL' %}?sport={{ selected_sport }}{% endif %}" class="board-mode-tab {% if is_historical %}is-active{% endif %}">🏆 Historical</a>
+                    </div>
                     {% endif %}
-                </p>
-                {% endif %}
-                {% if not is_public_paid %}
-                <div class="board-mode-switcher" role="navigation" aria-label="Switch Board Mode">
-                    <a href="{% url 'board' %}{% if selected_sport != 'ALL' %}?sport={{ selected_sport }}{% endif %}" class="board-mode-tab {% if not is_historical and not is_live_board %}is-active{% endif %}">📋 Pre-Game Board</a>
-                    <a href="{% url 'board_live' %}{% if selected_sport != 'ALL' %}?sport={{ selected_sport }}{% endif %}" class="board-mode-tab is-live-tab {% if is_live_board %}is-active{% endif %}">🔴 Live In-Play Board</a>
-                    <a href="{% url 'board_historical' %}{% if selected_sport != 'ALL' %}?sport={{ selected_sport }}{% endif %}" class="board-mode-tab {% if is_historical %}is-active{% endif %}">🏆 Historical Board</a>
+                    <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"
+                       style="display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 6px; font-size: 0.76rem; font-weight: 700; text-decoration: none; background: rgba(47, 191, 113, 0.14); border: 1px solid rgba(47, 191, 113, 0.42); color: #86efac;">
+                        📖 Glossary
+                    </a>
+                    <span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Quick Board Key: Orange bar (+Gap, right of 50%) = sharp Cash % favors HOME or OVER. Green bar (-Gap, left of 50%) = sharp Cash % favors ROAD or UNDER. [B] scores 0-99 net sharp confluence; RLM flags >=60% retail fades." title="Quick Board Key: Orange bar (+Gap) = HOME/OVER; Green bar (-Gap) = ROAD/UNDER; [B] = 0-99 Composite Score; RLM = >=60% retail fade.">?</span>
                 </div>
-                {% endif %}
             </div>
 
-            <!-- Prominent Search Bar with shortcut hint and clear button -->
-            <div class="hero-search-prominent">
-                <div class="board-search-wrap" id="board-team-search">
+            <!-- Compact Search + Minimal Sport / Date Dropdowns -->
+            <div class="hero-search-prominent" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end;">
+                <select aria-label="Select Sport" class="compact-select" onchange="selectBoardSport(this.value)" style="height: 36px; padding: 0 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.28); color: #f8fafc; font-weight: 700; font-size: 0.8rem;">
+                    {% for card in sport_cards %}
+                        <option value="{{ card.code }}" {% if card.is_active %}selected{% endif %}>{{ card.label }}</option>
+                    {% endfor %}
+                </select>
+                {% if not is_live_board %}
+                <select aria-label="Select Date" class="compact-select" onchange="{% if is_historical %}onDaysChange(this){% else %}onDateChange(this){% endif %}" style="height: 36px; padding: 0 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.28); color: #f8fafc; font-weight: 700; font-size: 0.8rem;">
+                    {% if is_historical %}
+                        {% for val, label in days_choices %}
+                            <option value="{{ val }}" {% if val == selected_days %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    {% else %}
+                        {% for iso_val, label_val in date_choices %}
+                            <option value="{{ iso_val }}" {% if iso_val == selected_date %}selected{% endif %}>{{ label_val }}</option>
+                        {% endfor %}
+                    {% endif %}
+                </select>
+                {% endif %}
+                <div class="board-search-wrap" id="board-team-search" style="min-width: 220px;">
                     <span class="board-search-icon" aria-hidden="true">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                             <circle cx="11" cy="11" r="8"></circle>
                             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                         </svg>
                     </span>
-                    <input type="search" id="board-search-input" name="q" class="board-search-input" placeholder="Search team, matchup, or player..." value="{{ search_query|default:'' }}" autocomplete="off" spellcheck="false" aria-label="Search games on the board">
+                    <input type="search" id="board-search-input" name="q" class="board-search-input" placeholder="Search team or matchup..." value="{{ search_query|default:'' }}" autocomplete="off" spellcheck="false" aria-label="Search games on the board">
                     <div class="board-search-actions">
                         <span class="board-search-badge" id="board-search-count" style="display: none;"></span>
                         <kbd class="board-search-kbd" id="board-search-kbd" title="Press / to search">/</kbd>
@@ -786,173 +780,78 @@
             </div>
         </div>
 
-        <!-- FULL-WIDTH CONTROL DECK -->
-        <div class="board-control-deck">
-            <!-- ROW 1: Sport Selector Cards -->
-            <div class="deck-row deck-sport-row">
-                <div class="sport-deck-container">
-                    <div class="sport-deck" role="tablist" aria-label="Select Sport">
-                        {% for card in sport_cards %}
-                            <button type="button" class="sport-card-btn {% if card.is_active %}is-active{% endif %}" onclick="selectBoardSport('{{ card.code }}')" data-sport="{{ card.code }}" title="Filter {{ card.label }} games">
-                                <span class="sport-card-icon-wrap" style="color: {{ card.icon_color }};">
-                                    {% include "sports/icons/sport_icon.html" with icon=card.icon %}
-                                </span>
-                                <span class="sport-card-label">{{ card.label }}</span>
-                            </button>
-                        {% endfor %}
-                    </div>
-                </div>
-            </div>
-
-            <!-- ROW 2: Slates, Icon-Based Sorting & Refinements Toolbar -->
+        {% if is_beta %}
+        <!-- Beta Admin Sandbox Controls Only -->
+        <div class="board-control-deck" style="margin-top: 10px;">
             <div class="deck-row deck-controls-row">
-                {% if not is_live_board %}
-                <!-- Date Slates -->
-                <div class="date-pill-group" role="tablist" aria-label="Select Date Slate">
-                    {% for pill in date_quick_pills %}
-                        <button type="button" class="date-pill-btn {% if pill.is_active %}is-active{% endif %}" onclick="selectBoardDate('{{ pill.val }}')" title="{{ pill.label }} ({{ pill.sublabel }})">
-                            {% if pill.icon == 'football' %}
-                                <span class="date-icon">🏈</span>
-                            {% else %}
-                                <span class="date-icon">📅</span>
-                            {% endif %}
-                            <span class="date-label">{{ pill.label }}</span>
-                            {% if pill.sublabel %}<span class="date-sublabel">{{ pill.sublabel }}</span>{% endif %}
-                        </button>
-                    {% endfor %}
-
-                    <div class="date-dropdown-wrap">
-                        <select class="date-dropdown-select" onchange="{% if is_historical %}onDaysChange(this){% else %}onDateChange(this){% endif %}" title="More Dates / Custom Ranges">
-                            <option value="" disabled {% if not is_custom_date %}selected{% endif %}>📅 More Dates ▾</option>
-                            {% if is_historical %}
-                                {% for val, label in days_choices %}
-                                    <option value="{{ val }}" {% if val == selected_days %}selected{% endif %}>{{ label }}</option>
-                                {% endfor %}
-                            {% else %}
-                                {% for iso_val, label_val in date_choices %}
-                                    <option value="{{ iso_val }}" {% if iso_val == selected_date %}selected{% endif %}>{{ label_val }}</option>
-                                {% endfor %}
-                            {% endif %}
-                        </select>
-                    </div>
-                </div>
-                {% endif %}
-
-                <!-- Sort Pills -->
-                <div class="sort-pill-group" role="tablist" aria-label="Sort Games">
-                    <span class="sort-group-label">Sort:</span>
-                    {% for pill in sort_pills %}
-                        {% if pill.key != 'health' or pill.is_available %}
-                            <button type="button" class="sort-pill-btn {% if pill.is_active %}is-active{% endif %}" onclick="selectBoardSort('{{ pill.key }}')" title="{{ pill.tooltip }}">
-                                {% if pill.icon == 'signal' %}
-                                    <span class="sort-icon">⚡</span>
-                                {% elif pill.icon == 'value' %}
-                                    <span class="sort-icon">💎</span>
-                                {% elif pill.icon == 'vsin' %}
-                                    <span class="sort-icon">🎙️</span>
-                                {% elif pill.icon == 'health' %}
-                                    <span class="sort-icon">🩺</span>
-                                {% elif pill.icon == 'time' %}
-                                    <span class="sort-icon">⏰</span>
-                                {% endif %}
-                                <span class="sort-label">{{ pill.label }}</span>
-                            </button>
-                        {% endif %}
-                    {% endfor %}
-
-                    <div class="sort-dropdown-wrap">
-                        <select class="sort-dropdown-select" onchange="selectBoardSort(this.value)" title="More Sorting Options">
-                            <option value="" disabled {% if selected_sort in "individual_gap,per_source,vsin_count,health,time" %}selected{% endif %}>▾ More Sorts</option>
-                            <option value="composite"{% if selected_sort == "composite" %} selected{% endif %}>Composite Score</option>
-                            <option value="ai_score" {% if selected_sort == "ai_score" %}selected{% endif %}>🤖 Highest AI score</option>
-                            <option value="sides" {% if selected_sort == "sides" %}selected{% endif %}>↔️ Largest combined side gap</option>
-                            <option value="spread" {% if selected_sort == "spread" %}selected{% endif %}>📊 Largest spread gap</option>
-                            <option value="moneyline" {% if selected_sort == "moneyline" %}selected{% endif %}>💲 Largest moneyline gap</option>
-                            <option value="total" {% if selected_sort == "total" %}selected{% endif %}>↕️ Largest total gap</option>
-                            <option value="cash_majority" {% if selected_sort == "cash_majority" %}selected{% endif %}>💵 Combined cash majority vs 50%</option>
-                            <option value="total_combined" {% if selected_sort == "total_combined" %}selected{% endif %}>➕ Team total combined gap</option>
-                        </select>
-                    </div>
-                </div>
-
-                <!-- Refinements: Sources + Dropdowns (Beta only) + Actions -->
                 <div class="refinements-group">
                     <label class="compact-filter-label" title="Minimum number of bookmaker sources">
-                        <span class="filter-tag">Sources:</span>
+                        <span class="filter-tag">Sources:<span class="betsy-q-help betsy-q-left" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Minimum independent sportsbook feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as DK, Circa, Pikkit, MGM, SBD, or PP)." title="Minimum independent sportsbook feeds reporting splits for a game.">?</span></span>
                         <select id="min-sources-select" name="min_sources" class="compact-select" onchange="submitBoardFilterForm(this)">
                             {% for count in min_source_choices %}
                                 <option value="{{ count }}" {% if count == selected_min_sources %}selected{% endif %}>{{ count }}+</option>
                             {% endfor %}
                         </select>
                     </label>
-
-                    {% if is_beta %}
-                        {% if is_historical %}
-                            <label class="compact-filter-label" title="Top Signals Gap Threshold">
-                                <span class="filter-tag">Gap:</span>
-                                <select name="thresh" class="compact-select" onchange="submitBoardFilterForm(this)">
-                                    {% for key, label in top_signal_choices %}
-                                        <option value="{{ key }}" {% if key == selected_thresh_key %}selected{% endif %}>{{ label }}</option>
-                                    {% endfor %}
-                                </select>
-                            </label>
-                            <label class="compact-filter-label" title="Combined Thresholds">
-                                <span class="filter-tag">Combined:</span>
-                                <select name="top_threshold" class="compact-select" onchange="submitBoardFilterForm(this)">
-                                    {% for key, label in top_threshold_choices %}
-                                        <option value="{{ key }}" {% if key == selected_top_threshold %}selected{% endif %}>{{ label }}</option>
-                                    {% endfor %}
-                                </select>
-                            </label>
-                        {% else %}
-                            <label class="compact-filter-label" title="Top Signals Threshold">
-                                <span class="filter-tag">Top Gap:</span>
-                                <select name="top_threshold" class="compact-select" onchange="submitBoardFilterForm(this)">
-                                    {% for key, label in top_threshold_choices %}
-                                        <option value="{{ key }}" {% if key == selected_top_threshold %}selected{% endif %}>{{ label }}</option>
-                                    {% endfor %}
-                                </select>
-                            </label>
-                        {% endif %}
-
-                        <label class="compact-filter-label" title="Average Gap per Source">
-                            <span class="filter-tag">Avg/Src:</span>
-                            <select name="per_source_thresh" class="compact-select" onchange="submitBoardFilterForm(this)">
-                                {% for key, label in per_source_threshold_choices %}
-                                    <option value="{{ key }}" {% if key == selected_per_source_thresh %}selected{% endif %}>{{ label }}</option>
+                    {% if is_historical %}
+                        <label class="compact-filter-label" title="Top Signals Gap Threshold">
+                            <span class="filter-tag">Gap:<span class="betsy-q-help" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Minimum Cash % minus Tickets % divergence threshold required to count as a Top Signal." title="Minimum Cash % minus Tickets % divergence threshold.">?</span></span>
+                            <select name="thresh" class="compact-select" onchange="submitBoardFilterForm(this)">
+                                {% for key, label in top_signal_choices %}
+                                    <option value="{{ key }}" {% if key == selected_thresh_key %}selected{% endif %}>{{ label }}</option>
                                 {% endfor %}
                             </select>
                         </label>
-
-                        <label class="compact-filter-label ai-accent-label" title="AI Model">
-                            <span class="filter-tag">🤖 Model:</span>
-                            <select name="ai_model" class="compact-select ai-accent-select" onchange="submitBoardFilterForm(this)">
-                                {% for val, label in ai_model_choices %}
-                                    <option value="{{ val }}" {% if val == selected_ai_model %}selected{% endif %}>{{ label }}</option>
-                                {% endfor %}
-                            </select>
-                        </label>
-                        <label class="compact-filter-label ai-accent-label" title="AI Threshold">
-                            <span class="filter-tag">🎯 Thresh:</span>
-                            <select name="ai_thresh" class="compact-select ai-accent-select" onchange="submitBoardFilterForm(this)">
-                                {% for val, label in ai_thresh_choices %}
-                                    <option value="{{ val }}" {% if val == selected_ai_thresh_str %}selected{% endif %}>{{ label }}</option>
+                        <label class="compact-filter-label" title="Combined Thresholds">
+                            <span class="filter-tag">Combined:<span class="betsy-q-help" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Cumulative Gap summed across all reporting sportsbooks on the Spread/ML or Total." title="Cumulative Gap summed across all reporting sportsbooks.">?</span></span>
+                            <select name="top_threshold" class="compact-select" onchange="submitBoardFilterForm(this)">
+                                {% for key, label in top_threshold_choices %}
+                                    <option value="{{ key }}" {% if key == selected_top_threshold %}selected{% endif %}>{{ label }}</option>
                                 {% endfor %}
                             </select>
                         </label>
                     {% else %}
-                        <input type="hidden" name="top_threshold" value="{{ selected_top_threshold }}">
-                        <input type="hidden" name="thresh" value="{{ selected_thresh_key }}">
-                        <input type="hidden" name="per_source_thresh" value="{{ selected_per_source_thresh }}">
+                        <label class="compact-filter-label" title="Top Signals Threshold">
+                            <span class="filter-tag">Top Gap:<span class="betsy-q-help" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Cumulative Gap threshold across all reporting sportsbooks." title="Cumulative Gap threshold across all reporting sportsbooks.">?</span></span>
+                            <select name="top_threshold" class="compact-select" onchange="submitBoardFilterForm(this)">
+                                {% for key, label in top_threshold_choices %}
+                                    <option value="{{ key }}" {% if key == selected_top_threshold %}selected{% endif %}>{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </label>
                     {% endif %}
-
-                    <div class="deck-actions">
-                        <button class="primary-button compact-btn" type="submit" title="Reload board with current filters">Refresh</button>
-                        <button class="primary-button compact-btn refresh-scores-btn" type="button" id="refresh-scores-btn" onclick="triggerRefreshScores(this)" title="Fetch latest live and final scores from SofaScore for the selected sport">⚡ Scores</button>
-                    </div>
+                    <label class="compact-filter-label" title="Average Gap per Source">
+                        <span class="filter-tag">Avg/Src:<span class="betsy-q-help" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Average Cash % minus Tickets % gap per reporting bookmaker (Combined Gap divided by number of sources)." title="Average Cash % minus Tickets % gap per reporting bookmaker.">?</span></span>
+                        <select name="per_source_thresh" class="compact-select" onchange="submitBoardFilterForm(this)">
+                            {% for key, label in per_source_threshold_choices %}
+                                <option value="{{ key }}" {% if key == selected_per_source_thresh %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label class="compact-filter-label ai-accent-label" title="AI Model">
+                        <span class="filter-tag">🤖 Model:<span class="betsy-q-help" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Select which AI provider or MoE composite score to evaluate on historical markets." title="Select which AI provider or MoE composite score to evaluate.">?</span></span>
+                        <select name="ai_model" class="compact-select ai-accent-select" onchange="submitBoardFilterForm(this)">
+                            {% for val, label in ai_model_choices %}
+                                <option value="{{ val }}" {% if val == selected_ai_model %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label class="compact-filter-label ai-accent-label" title="AI Threshold">
+                        <span class="filter-tag">🎯 Thresh:<span class="betsy-q-help betsy-q-right" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Minimum 0-10 AI evaluation score cutoff (7.77+ = flagship high-conviction tier)." title="Minimum 0-10 AI evaluation score cutoff.">?</span></span>
+                        <select name="ai_thresh" class="compact-select ai-accent-select" onchange="submitBoardFilterForm(this)">
+                            {% for val, label in ai_thresh_choices %}
+                                <option value="{{ val }}" {% if val == selected_ai_thresh_str %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
                 </div>
             </div>
         </div>
+        {% else %}
+            <input type="hidden" name="top_threshold" value="{{ selected_top_threshold }}">
+            <input type="hidden" name="thresh" value="{{ selected_thresh_key }}">
+            <input type="hidden" name="per_source_thresh" value="{{ selected_per_source_thresh }}">
+        {% endif %}
     </form>
 </section>
 
@@ -1152,194 +1051,34 @@ function triggerRefreshScores(btn) {
 }
 </script>
 
-<section class="metric-grid {% if is_beta or is_historical %}metric-grid-5{% else %}metric-grid-2{% endif %}" aria-label="Board summary">
+{% if is_beta %}
+<section class="metric-grid metric-grid-5" aria-label="Board summary">
     <div class="metric">
         <div class="metric-label">Games</div>
         <div class="metric-value">{{ summary.game_count }}</div>
         <div class="metric-detail">{{ summary.market_count }} priced markets</div>
     </div>
-    {% if is_historical %}
-    <div class="metric metric-interactive" onclick="window.location.href='?filter=decision_tree&ruleset={{ selected_ruleset|default:'default' }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&per_source_thresh={{ selected_per_source_thresh }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}'" style="border-color: rgba(234, 179, 8, 0.45); background: rgba(55, 40, 10, 0.42); cursor: pointer;" title="Click to filter Decision Tree optimal plays (Multi-Sport &amp; Tennis)">
-        <div class="metric-label">🌳 Decision Tree Record</div>
+    <div class="metric">
+        <div class="metric-label">🌳 Decision Tree Record <span class="betsy-q-help" tabindex="0" data-tip="Settled W-L record for markets triggering a validated Machine Learning Decision Tree leaf (Multi-Sport, Health Dog, Tennis, or Symmetrized PP)." title="Settled W-L record for validated Machine Learning Decision Tree leaves.">?</span></div>
         <div class="metric-value">{{ summary.decision_tree_wins }}W - {{ summary.decision_tree_losses }}L</div>
-        <div class="metric-detail">Win Rate: <strong>{{ summary.decision_tree_pct }}</strong> <small class="font-xs muted">(Multi-Sport &amp; Tennis Models)</small></div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.decision_tree_pct }}</strong></div>
     </div>
-    <div class="metric metric-betsy-record metric-interactive" onclick="window.location.href='?filter=ai{% if is_beta %}&ai_model={{ selected_ai_model }}{% endif %}&ai_thresh={{ selected_ai_thresh|default:7.8 }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&per_source_thresh={{ selected_per_source_thresh }}'" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(45, 20, 75, 0.42); cursor: pointer;" title="Click to filter {% if is_beta %}{{ selected_ai_model_label }}{% else %}AI{% endif %} scored games &ge;{{ selected_ai_thresh|default:7.8 }} (sorted highest to lowest)">
-        <div class="metric-label"><span class="betsy-icon">B</span> {% if is_beta %}{{ selected_ai_model_label }}{% else %}Betsy AI{% endif %} Record</div>
+    <div class="metric">
+        <div class="metric-label"><span class="betsy-icon">B</span> {{ selected_ai_model_label }} Record <span class="betsy-q-help" tabindex="0" data-tip="Settled W-L record for plays meeting the selected AI model and score threshold." title="Settled W-L record for plays meeting the selected AI threshold.">?</span></div>
         <div class="metric-value">{{ summary.ai_wins }}W - {{ summary.ai_losses }}L</div>
-        <div class="metric-detail">Win Rate: <strong>{{ summary.ai_pct }}</strong> <small class="font-xs muted">({% if is_beta %}{{ selected_ai_model_label }}{% else %}AI score{% endif %} &ge; {{ selected_ai_thresh|default:7.8 }})</small></div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.ai_pct }}</strong></div>
     </div>
-    <div class="metric metric-gap-record metric-interactive" onclick="window.location.href='?filter=top_signal&thresh={{ selected_thresh_key|default:selected_thresh|default:85 }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&per_source_thresh={{ selected_per_source_thresh }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}'" style="border-color: rgba(47, 191, 113, 0.45); background: rgba(15, 45, 30, 0.42); cursor: pointer;" title="Click to filter Top Signal games {{ selected_thresh_label|default:'≥85' }} (sorted by largest individual market gap)">
-        <div class="metric-label">🔥 Gap {{ selected_thresh_label }} Record</div>
+    <div class="metric">
+        <div class="metric-label">🔥 Gap {{ selected_thresh_label }} Record <span class="betsy-q-help" tabindex="0" data-tip="Settled W-L record for plays where single-book Cash % minus Tickets % exceeds the Gap threshold." title="Settled W-L record for single-book Gap threshold plays.">?</span></div>
         <div class="metric-value">{{ summary.top_signal_wins }}W - {{ summary.top_signal_losses }}L</div>
-        <div class="metric-detail">Win Rate: <strong>{{ summary.top_signal_pct }}</strong> <small class="font-xs muted">({{ selected_thresh_label }})</small></div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.top_signal_pct }}</strong></div>
     </div>
-    <div class="metric metric-combined-record metric-interactive" onclick="window.location.href='?filter=combined&top_threshold={{ selected_top_threshold }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&per_source_thresh={{ selected_per_source_thresh }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}'" style="border-color: rgba(59, 130, 246, 0.45); background: rgba(30, 58, 138, 0.35); cursor: pointer;" title="Click to filter Combined Side &ge;{{ selected_combined_side }} and Team Total &ge;{{ selected_combined_tt }} games (sorted by total combined gap)">
-        <div class="metric-label">💥 Combined {{ selected_combined_side }}/{{ selected_combined_tt }} Record</div>
+    <div class="metric">
+        <div class="metric-label">💥 Combined {{ selected_combined_side }}/{{ selected_combined_tt }} Record <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Settled W-L record when Combined Multi-Book Gap exceeds the Side or Total threshold." title="Settled W-L record for Combined Multi-Book Gap plays.">?</span></div>
         <div class="metric-value">{{ summary.combined_wins }}W - {{ summary.combined_losses }}L</div>
-        <div class="metric-detail">Win Rate: <strong>{{ summary.combined_pct }}</strong> <small class="font-xs muted">(Side &ge; {{ selected_combined_side }}, TT &ge; {{ selected_combined_tt }})</small></div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.combined_pct }}</strong></div>
     </div>
-    {% else %}
-    {% if not is_public_paid %}
-    <div class="metric metric-interactive" onclick="window.location.href='?filter=decision_tree'" style="border-color: rgba(234, 179, 8, 0.45); background: rgba(55, 40, 10, 0.42); cursor: pointer;" title="Click to filter Decision Tree optimal plays (Multi-Sport &amp; Tennis)">
-        <div class="metric-label">🌳 Decision Tree Plays</div>
-        <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
-            <div class="metric-value">{{ summary.decision_tree_game_count|default:0 }}</div>
-            {% if summary.decision_tree_games_list %}
-            <div class="metric-games-preview" onclick="event.stopPropagation()">
-                {% for item in summary.decision_tree_games_list|slice:":2" %}
-                    <div><a href="#game-{{ item.game_id }}" class="metric-anchor-link">{{ item.label }}</a></div>
-                {% endfor %}
-                {% if summary.decision_tree_games_list|length > 2 %}
-                    <button type="button" class="metric-see-more-btn" data-open-modal="decision_tree">+{{ summary.decision_tree_games_list|length|add:"-2" }} see more</button>
-                {% endif %}
-            </div>
-            <div class="metric-popover">
-                <div class="metric-popover-title">🌳 Decision Tree Plays ({{ summary.decision_tree_game_count|default:0 }})</div>
-                <div class="metric-popover-list">
-                    {% for item in summary.decision_tree_games_list %}
-                        <a href="#game-{{ item.game_id }}" class="popover-game-item">{{ item.label }}</a>
-                    {% endfor %}
-                </div>
-            </div>
-            {% endif %}
-        </div>
-        <div class="metric-detail">Optimal Multi-Sport &amp; Tennis ML Models</div>
-    </div>
-    {% endif %}
-    {% if is_beta %}
-    <div class="metric metric-interactive" onclick="window.location.href='?filter=ai'" style="border-color: rgba(245, 158, 11, 0.45); background: rgba(45, 30, 15, 0.42); cursor: pointer;" title="Click to view AI-actionable graded games">
-        <div class="metric-label">⚡ AI-Actionable Games</div>
-        <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
-            <div class="metric-value">{{ summary.ai_graded_game_count }}</div>
-            {% if summary.ai_graded_games_list %}
-            <div class="metric-games-preview" onclick="event.stopPropagation()">
-                {% for item in summary.ai_graded_games_list|slice:":2" %}
-                    <div><a href="#game-{{ item.game_id }}" class="metric-anchor-link">{{ item.label }}</a></div>
-                {% endfor %}
-                {% if summary.ai_graded_games_list|length > 2 %}
-                    <button type="button" class="metric-see-more-btn" data-open-modal="ai">+{{ summary.ai_graded_games_list|length|add:"-2" }} see more</button>
-                {% endif %}
-            </div>
-            <div class="metric-popover">
-                <div class="metric-popover-title">⚡ AI-Actionable Games ({{ summary.ai_graded_game_count }})</div>
-                <div class="metric-popover-list">
-                    {% for item in summary.ai_graded_games_list %}
-                        <a href="#game-{{ item.game_id }}" class="popover-game-item">{{ item.label }}</a>
-                    {% endfor %}
-                </div>
-            </div>
-            {% endif %}
-        </div>
-        <div class="metric-detail">All AI Graded Games (7.77 Threshold Separation)</div>
-    </div>
-    <div class="metric metric-interactive" onclick="window.location.href='?filter=ai'" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(45, 20, 75, 0.42); cursor: pointer;" title="Click to filter AI graded games (sorted highest to lowest)">
-        <div class="metric-label">🤖 AI Graded Games</div>
-        <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
-            <div class="metric-value">{{ summary.ai_graded_game_count }}</div>
-            {% if summary.ai_graded_games_list %}
-            <div class="metric-games-preview" onclick="event.stopPropagation()">
-                {% for item in summary.ai_graded_games_list|slice:":2" %}
-                    <div><a href="#game-{{ item.game_id }}" class="metric-anchor-link">{{ item.label }}</a></div>
-                {% endfor %}
-                {% if summary.ai_graded_games_list|length > 2 %}
-                    <button type="button" class="metric-see-more-btn" data-open-modal="ai">+{{ summary.ai_graded_games_list|length|add:"-2" }} see more</button>
-                {% endif %}
-            </div>
-            <div class="metric-popover">
-                <div class="metric-popover-title">🤖 AI Graded Games ({{ summary.ai_graded_game_count }})</div>
-                <div class="metric-popover-list">
-                    {% for item in summary.ai_graded_games_list %}
-                        <a href="#game-{{ item.game_id }}" class="popover-game-item">{{ item.label }}</a>
-                    {% endfor %}
-                </div>
-            </div>
-            {% endif %}
-        </div>
-        <div class="metric-detail">{{ summary.ai_high_consensus_count }} AI picks score &gt; 7.5</div>
-    </div>
-    <div class="metric metric-interactive" onclick="window.location.href='?filter=top_signal&thresh={{ selected_thresh|default:85 }}'" style="border-color: rgba(47, 191, 113, 0.45); background: rgba(15, 45, 30, 0.42); cursor: pointer;" title="Click to filter top signal games &ge;{{ selected_thresh|default:85 }} (sorted by largest individual market gap)">
-        <div class="metric-label">🔥 Top Signals</div>
-        <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
-            <div class="metric-value">{{ summary.top_signal_count|default:0 }}</div>
-            {% if summary.top_signals_list %}
-            <div class="metric-games-preview" onclick="event.stopPropagation()">
-                {% for item in summary.top_signals_list|slice:":2" %}
-                    <div><a href="#game-{{ item.game_id }}" class="metric-anchor-link">{{ item.label }}</a></div>
-                {% endfor %}
-                {% if summary.top_signals_list|length > 2 %}
-                    <button type="button" class="metric-see-more-btn" data-open-modal="top_signals">+{{ summary.top_signals_list|length|add:"-2" }} see more</button>
-                {% endif %}
-            </div>
-            <div class="metric-popover">
-                <div class="metric-popover-title">🔥 Top Signals (Indiv &ge;{{ summary.min_side_gap }}, Side &ge;{{ summary.min_combined_side_gap }}, TT &ge;{{ summary.min_tt_gap }}) ({{ summary.top_signal_count }})</div>
-                <div class="metric-popover-list">
-                    {% for item in summary.top_signals_list %}
-                        <a href="#game-{{ item.game_id }}" class="popover-game-item">{{ item.label }}</a>
-                    {% endfor %}
-                </div>
-            </div>
-            {% elif summary.top_signal %}
-            <div class="metric-games-preview" onclick="event.stopPropagation()">
-                <div><a href="#game-{{ summary.top_signal.id }}" class="metric-anchor-link">{{ summary.top_signal.game }}</a></div>
-            </div>
-            {% endif %}
-        </div>
-        <div class="metric-detail">Indiv &ge;{{ summary.min_side_gap }}, Side &ge;{{ summary.min_combined_side_gap }} & TT &ge;{{ summary.min_tt_gap }}</div>
-    </div>
-    {% endif %}
-    {% endif %}
 </section>
-
-{% if is_decision_tree_filter %}
-<div class="notice" style="background: rgba(234, 179, 8, 0.15); border: 1px solid rgba(234, 179, 8, 0.5); color: #fde047; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
-    <div>
-        <strong>🌳 Decision Tree Filter:</strong> Showing ML model optimal plays. See the <a href="{% url 'decision_tree_glossary' %}" style="color: #93c5fd; text-decoration: underline; font-weight: 700;">Decision Tree Glossary</a> for more details.
-    </div>
-    <a href="{% if is_beta %}{% url 'board_historical_beta' %}?days={{ selected_days|default:'today_yesterday' }}&sport=ALL{% elif is_historical %}{% url 'board_historical' %}?days={{ selected_days|default:'today_yesterday' }}&sport=ALL{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
-</div>
-{% elif is_actionable_filter %}
-<div class="notice" style="background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.5); color: #fef08a; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
-    <div>
-        <strong>⚡ Actionable Games Filter:</strong> Showing actionable games starting within {{ within_minutes }} minutes.
-    </div>
-    <a href="{% url 'board' %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
-</div>
-{% elif is_vsin_filter %}
-<div class="notice" style="background: rgba(168, 85, 247, 0.15); border: 1px solid rgba(168, 85, 247, 0.5); color: #e9d5ff; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
-    <div>
-        <strong>⚡ Unanimous VSiN Picks Filter:</strong> Showing games with unanimous VSiN picks (sorted by total VSiN pick count).
-    </div>
-    <a href="{% if is_beta %}{% url 'board_historical_beta' %}?days={{ selected_days }}&sport={{ selected_sport }}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% elif is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
-</div>
-{% elif is_ai_filter %}
-<div class="notice" style="background: rgba(168, 85, 247, 0.15); border: 1px solid rgba(168, 85, 247, 0.5); color: #e9d5ff; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
-    <div>
-        <strong>⚡ AI-Actionable Games Filter:</strong> Showing all games graded by AI sorted by AI score with visible 7.77 threshold separation.
-    </div>
-    <a href="{% if is_beta %}{% url 'board_historical_beta' %}?days={{ selected_days }}&sport={{ selected_sport }}&ai_model={{ selected_ai_model }}{% elif is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
-</div>
-{% elif is_top_signal_filter %}
-<div class="notice" style="background: rgba(47, 191, 113, 0.15); border: 1px solid rgba(47, 191, 113, 0.5); color: #bbf7d0; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
-    <div>
-        <strong>🔥 Top Signals Filter:</strong> Showing games with signal threshold &ge; {{ selected_thresh }} (sorted by largest individual combined gap).
-    </div>
-    <a href="{% if is_beta %}{% url 'board_historical_beta' %}?days={{ selected_days }}&sport={{ selected_sport }}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% elif is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
-</div>
-{% elif is_combined_filter %}
-<div class="notice" style="background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.5); color: #bfdbfe; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
-    <div>
-        <strong>💥 Combined Signals Filter:</strong> Showing games with Combined Side gap &ge; {{ selected_combined_side }} and Team Total gap &ge; {{ selected_combined_tt }} (sorted by total combined gap).
-    </div>
-    <a href="{% if is_beta %}{% url 'board_historical_beta' %}?days={{ selected_days }}&sport={{ selected_sport }}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% elif is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
-</div>
-{% elif is_per_source_filter %}
-<div class="notice" style="background: rgba(20, 184, 166, 0.15); border: 1px solid rgba(20, 184, 166, 0.5); color: #99f6e4; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
-    <div>
-        <strong>🌐 Per-Source Filter:</strong> Showing games with Average Gap &ge; {{ selected_per_source_thresh }} / source (sorted highest to lowest average gap).
-    </div>
-    <a href="{% if is_beta %}{% url 'board_historical_beta' %}?days={{ selected_days }}&sport={{ selected_sport }}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% elif is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
-</div>
 {% endif %}
 
 {% if db_error %}
@@ -1351,44 +1090,12 @@ function triggerRefreshScores(btn) {
 {% endif %}
 
 <section class="board-panel">
-    <!-- Betsy [B] Composite Score Formula & Backtested >60% Pre-AI Thresholds Legend -->
-    <div class="betsy-composite-legend" aria-label="Betsy Composite Score Legend">
-        <div class="betsy-legend-row">
-            <span style="display: inline-flex; align-items: center; gap: 4px; color: #f8fafc; font-weight: 800;">
-                <span class="betsy-icon" style="margin-right: 2px;">B</span> is the Composite Score (0–99) of:
-            </span>
-            <span class="betsy-legend-pill" title="Capped per-book gap sum (≤32% each) weighted by Inverse-Herfindahl effective breadth √(N_eff/k) and low-variance damping 1/(1 + 0.35·CV), plus +4.8/agree − 3.5/oppose — so 5–6 balanced agreeing sources outscore 1 outlier.">Low-Variance Multi-Book Splits <strong style="color: #6ee7b7;">0–58</strong></span>
-            <span>+</span>
-            <span class="betsy-legend-pill" title="+0.45×|LM%| (up to +7), +2.0 True RLM bonus against retail public tickets, +1.5 big-move bonus (−2.5 if opposing ≥3%).">RLM / Line Move <strong style="color: #7dd3fc;">−2.5..+10</strong></span>
-            <span>+</span>
-            <span class="betsy-legend-pill" title="+0.45×ΔHealth when sharp side holds ≥3.0 health advantage (−2.0 if ≤−5.0 disadvantage).">{% if is_public_paid %}Team Health{% else %}SIC Health{% endif %} <strong style="color: #86efac;">−2..+6</strong></span>
-            <span>+</span>
-            <span class="betsy-legend-pill" title="Up to +4.0 when Top 10% leaderboard is ≥55% on sharp side + up to +2.5 when Top 10% diverges ≥6% above normal public picks.">{% if is_public_paid %}Contest Top 10%{% else %}Covers Top 10%{% endif %} <strong style="color: #fcd34d;">0..+6</strong></span>
-            <span style="color: #94a3b8;">= <strong>Pre-AI Base (0–80)</strong>, then</span>
-            <span class="betsy-legend-pill" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(88, 28, 135, 0.24); color: #e9d5ff;" title="Top-3 highest-R correlated AI models for that sport: brings B UP up to +20 pts when aligned (AI ≥ 5.5) or DOWN up to −12 pts when opposing.">± Top-3 <em>R</em> AI <strong style="color: #f0abfc;">−12..+20</strong></span>
-        </div>
-        <div class="betsy-legend-row">
-            <span style="font-weight: 800; color: #fde047; font-size: 0.75rem;">🎯 Backtested &gt;60% Pre-AI Starting Thresholds <span style="font-weight: 500; color: #94a3b8;">(before AI brings <span class="betsy-icon" style="width: 0.92rem; height: 0.92rem; font-size: 0.58rem; margin: 0 1px;">B</span> up or down):</span></span>
-            <span class="betsy-legend-pill thresh-60" title="NFL Pre-AI B ≥ 44: 30-18 (62.5%) · NBA Pre-AI B ≥ 44: 101-60 (62.7%)">NFL &amp; NBA: <strong>B ≥ 44</strong> <span style="opacity: 0.85;">(62.5% / 62.7%)</span></span>
-            <span class="betsy-legend-pill thresh-60" title="NHL Competitive Moneyline (±175) Pre-AI B ≥ 36: 68-41 (62.4%)">NHL ML: <strong>B ≥ 36</strong> <span style="opacity: 0.85;">(62.4%)</span></span>
-            <span class="betsy-legend-pill thresh-60" title="All Major US Totals Pre-AI B ≥ 50: 83-55 (60.1%) · B ≥ 52: 53-32 (62.4%)">Major Totals: <strong>B ≥ 50</strong> <span style="opacity: 0.85;">(60.1% · 62.4% @52+)</span></span>
-            <span class="betsy-legend-pill thresh-60" title="MLB Pre-AI B ≥ 50: 54-35 (60.7%) · CBB Pre-AI B ≥ 50: 26-17 (60.5%)">MLB &amp; CBB: <strong>B ≥ 50</strong> <span style="opacity: 0.85;">(60.7% / 60.5%)</span></span>
-            <span class="betsy-legend-pill thresh-60" title="CFB Sides &amp; Totals Pre-AI B ≥ 53: 14-7 (66.7%)">CFB: <strong>B ≥ 53</strong> <span style="opacity: 0.85;">(66.7%)</span></span>
-            <span class="betsy-legend-pill thresh-60" title="5+ Agreeing Sources across all sports Pre-AI B ≥ 54: 31-17 (64.6%)">5+ Agreeing Books: <strong>B ≥ 54</strong> <span style="opacity: 0.85;">(64.6%)</span></span>
-        </div>
-        <div class="betsy-legend-row" style="border-top: 1px dashed rgba(148, 163, 184, 0.18); padding-top: 0.42rem;">
-            <span class="betsy-legend-pill" style="background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.48); color: #fcd34d;">🟠 Orange Bar (Right): <strong>More Cash % than Tickets % on Home or Over</strong> (+Gap)</span>
-            <span class="betsy-legend-pill" style="background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.48); color: #6ee7b7;">🟢 Green Bar (Left): <strong>More Cash % than Tickets % on Road or Under</strong> (−Gap)</span>
-            <span class="betsy-legend-pill" title="Displayed directly under the B score as Gap +X / −X">➕ <strong>Combined Gap</strong> = sum of all reporting books' individual gaps added together</span>
-            <span class="betsy-legend-pill" style="border-color: rgba(56, 189, 248, 0.42); color: #bae6fd;" title="Retail Avg averages public ticket % across retail books and subtracts {% if is_public_paid %}Sharp Book 1{% else %}Circa{% endif %}.">↔️ <strong>RLM</strong> = line moving <strong>AWAY from ≥60% Retail Avg Ticket %</strong> (subtracts {% if is_public_paid %}Sharp Book 1{% else %}Circa{% endif %})</span>
-        </div>
-    </div>
-
     {% if is_live_board %}
     <div id="live-inplay-sync-bar" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 0.65rem 1rem; margin-bottom: 0.95rem; border-radius: 9px; background: linear-gradient(90deg, rgba(127, 29, 29, 0.28), rgba(15, 23, 42, 0.88)); border: 1px solid rgba(248, 113, 113, 0.42); font-size: 0.8rem; color: #e2e8f0;">
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <span class="pill pill-live" style="font-weight: 900;">🔴 IN-PLAY LIVE FEED ({{ rows|length }} active)</span>
-            <span style="color: #cbd5e1;">Continually updated via <strong>Covers.com</strong> (clock &amp; total pace) + <strong>SofaScore</strong> · <strong>Click any team name</strong> to jump straight to its embedded <strong>Live Betting Analysis</strong>.</span>
+            <span style="color: #cbd5e1;">Click any team for <strong>Live Betting Analysis</strong></span>
+            <span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Live clock, scores, Covers 'Trending to' full-game total pace projection, and 'Cover By' ATS margin sync every 30s. Click any live team name to open embedded Live In-Play AI Analysis." title="Live clock, scores, Covers 'Trending to' total pace, and 'Cover By' ATS margin sync every 30s.">?</span>
         </div>
         <div style="display: flex; align-items: center; gap: 8px;">
             <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.76rem; color: #94a3b8; cursor: pointer;">
@@ -1422,10 +1129,10 @@ function triggerRefreshScores(btn) {
         <table class="board-table">
             <thead>
                 <tr>
-                    <th>Game</th>
-                    <th>Spread Gap</th>
-                    <th>Moneyline Gap</th>
-                    <th>Total Gap</th>
+                    <th>Game <span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Matchup, kickoff time, Pikkit volume glow ($30K amber, $100K green, $1M pulsing), Team Health (0-100) & Health Gap (SIC Edge), VSiN expert consensus, and Live Covers 'Trending to' pace." title="Matchup, Pikkit volume ($30K/$100K/$1M), Team Health & Health Gap (SIC Edge), VSiN consensus, and Live 'Trending to'.">?</span></th>
+                    <th>Spread Gap <span class="betsy-q-help" tabindex="0" data-tip="Point Spread Tickets % -> Cash % bars (0-50-100% scale). Orange (+Gap, right of 50%) = sharp Cash % favors HOME; Green (-Gap, left of 50%) = sharp Cash % favors ROAD. ★ Gold Bar = >=15-20% sharp gap; [B] = 0-99 Composite Score; RLM = line moving against >=60% retail tickets." title="Point Spread Tickets % vs Cash %: Orange (+Gap) = HOME, Green (-Gap) = ROAD. [B] = 0-99 Composite Score; RLM = >=60% retail fade.">?</span></th>
+                    <th>Moneyline Gap <span class="betsy-q-help" tabindex="0" data-tip="Outright Win (ML) Tickets % -> Cash % divergence. Orange (+Gap) = sharp money on HOME ML; Green (-Gap) = sharp money on ROAD ML. NHL ML sweet spot: Pre-AI [B] >= 36 (62.4% Win). Corner box shows oriented ML line movement % and RLM." title="Moneyline Tickets % vs Cash %: Orange (+Gap) = HOME ML, Green (-Gap) = ROAD ML. [B] >= 36 is NHL ML sweet spot.">?</span></th>
+                    <th>Total Gap <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Over/Under Total Tickets % -> Cash % divergence. Orange (+Gap, right of 50%) = sharp Cash % favors OVER; Green (-Gap, left of 50%) = sharp Cash % favors UNDER. Striped bars warn of stranded public cash traps (>=62% cash without RLM)." title="Over/Under Tickets % vs Cash %: Orange (+Gap) = OVER, Green (-Gap) = UNDER. Striped bars = public trap (Pass).">?</span></th>
                 </tr>
             </thead>
             <tbody>
@@ -1437,9 +1144,9 @@ function triggerRefreshScores(btn) {
                                 {% if is_live_board and row.is_live %}
                                     <span class="pill pill-live">🔴 LIVE{% if row.live_clock %} • {{ row.live_clock }}{% endif %}</span>
                                     {% if row.total_pace_badge %}
-                                        <span class="pill pill-trending" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="Covers Live Total Pace{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">{{ row.total_pace_badge }}</span>
+                                        <span class="pill pill-trending" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="Covers Live Total Pace{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">{{ row.total_pace_badge }}<span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Covers Live 'Trending to': Real-time full-game total points pace projected from current score & game clock vs. the O/U total line." title="Covers Live 'Trending to': Real-time full-game total pace projection vs. O/U line.">?</span></span>
                                     {% elif row.trending_to %}
-                                        <span class="pill pill-trending" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="Covers Live Total Projection{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">📈 {{ row.trending_to }}</span>
+                                        <span class="pill pill-trending" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="Covers Live Total Projection{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">📈 {{ row.trending_to }}<span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Covers Live 'Trending to': Real-time full-game total points pace projected from current score & game clock vs. the O/U total line." title="Covers Live 'Trending to': Real-time full-game total pace projection vs. O/U line.">?</span></span>
                                     {% endif %}
                                 {% elif row.is_final %}
                                     <span class="pill pill-final">FINAL{% if row.is_overtime %} OT{% endif %}</span>
@@ -1539,6 +1246,7 @@ function triggerRefreshScores(btn) {
                                         {{ row.health_gap_delta }}
                                     </span>
                                     <span style="color: {{ row.health_gap_label_color }}; font-weight: 600;">{{ row.health_gap_label }}</span>
+                                    <span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Health Gap / SIC Edge: Team roster continuity differential (0-100 scale). Underdogs with >=5.0 Health Gap win at 83.9% ATS; >=10.0 indicates a major injury mismatch." title="Health Gap / SIC Edge: Team roster continuity differential (0-100 scale).">?</span>
                                 </div>
                             {% endif %}
                             {% if row.has_fdb %}
@@ -1547,6 +1255,7 @@ function triggerRefreshScores(btn) {
                                         {{ row.fdb_delta }}
                                     </span>
                                     <span style="color: {{ row.fdb_label_color }}; font-weight: 600;" title="{{ row.fdb_tooltip }}">{{ row.fdb_label }}</span>
+                                    <span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="FDB Edge: Fundamental power-rating projection minus current market spread." title="FDB Edge: Fundamental power-rating projection minus market spread.">?</span>
                                 </div>
                             {% endif %}
                             {% if not is_public_paid %}
@@ -1622,7 +1331,7 @@ function triggerRefreshScores(btn) {
                         </td>
                         {% for market in row.markets %}
                             <td>
-                                <div class="market-card {{ market.level }} {% if market.is_win %}is-win{% endif %} {% if market.is_loss %}is-loss{% endif %} {% if market.is_vsin_win %}is-vsin-win{% endif %} {% if market.is_combined_chosen %}is-combined-chosen{% endif %}"
+                                <div class="market-card {{ market.level }} {% if market.is_win %}is-win{% endif %} {% if market.is_loss and row.volume_glow_class != 'volume-glow-none' %}is-loss{% endif %} {% if market.is_vsin_win %}is-vsin-win{% endif %} {% if market.is_combined_chosen %}is-combined-chosen{% endif %}"
                                      data-vsin-win="{% if market.is_vsin_win %}1{% elif market.is_vsin_loss %}0{% endif %}"
                                      data-betsy-win="{% if market.is_betsy_win %}1{% elif market.is_betsy_loss %}0{% endif %}"
                                      data-gap75-win="{% if market.is_gap75_win %}1{% elif market.is_gap75_loss %}0{% endif %}"
@@ -1664,7 +1373,7 @@ function triggerRefreshScores(btn) {
                                             {% endif %}
                                         </div>
                                         <div class="market-top-scores">
-                                            {% if market.composite_score %}<span class="composite-score-badge {{ market.composite_tier_class }}" title="{{ market.composite_tooltip }}"><span class="betsy-icon betsy-comp-icon" aria-hidden="true">B</span><span>{{ market.composite_score }}</span></span>{% endif %}
+                                            {% if market.composite_score %}<span style="display: inline-flex; align-items: center; gap: 2px;"><span class="composite-score-badge {{ market.composite_tier_class }}" title="{{ market.composite_tooltip }}"><span class="betsy-icon betsy-comp-icon" aria-hidden="true">B</span><span>{{ market.composite_score }}</span></span><span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="[B] Composite Score (0-99): Blends multi-book sharp splits (0-58), RLM/LM% (-2.5 to +10), Health Edge (-2 to +6), Top 10% cappers (0-6), and Top-3 R AI modifier (-12 to +20). Follow +Gap (Orange -> HOME/OVER) or -Gap (Green -> ROAD/UNDER)." title="{{ market.composite_tooltip }}">?</span></span>{% endif %}
                                             <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}{% if market.composite_score %} gap-secondary{% endif %}" title="Combined Consensus Gap: {{ market.combined_gap_label }}">
                                                 {{ market.combined_gap_label }}
                                             </div>
@@ -1673,12 +1382,13 @@ function triggerRefreshScores(btn) {
                                     {% if is_live_board and market.live_cover_label %}
                                         <div class="live-status-strip {{ market.live_cover_class }}">
                                             <span>{{ market.live_cover_label }}</span>
-                                            {% if market.covers_cover_by %}<small style="opacity: 0.85;">{{ market.covers_cover_by }}</small>{% endif %}
+                                            <span style="display: inline-flex; align-items: center; gap: 3px;">{% if market.covers_cover_by %}<small style="opacity: 0.85;">{{ market.covers_cover_by }}</small>{% endif %}<span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Covers Live 'Cover By': Real-time point margin by which the team is currently covering or trailing the spread." title="Covers Live 'Cover By': Real-time ATS cover margin.">?</span></span>
                                         </div>
                                     {% endif %}
                                     {% if is_live_board and market.pace_status_label %}
                                         <div class="live-status-strip {{ market.pace_status_class }}">
                                             <span>{{ market.pace_status_label }}</span>
+                                            <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Live Total Pace: Projected full-game combined points based on current score and elapsed game clock vs. the O/U line." title="Live Total Pace: Projected full-game points vs. O/U line.">?</span>
                                         </div>
                                     {% endif %}
                                     <div class="line-row" style="flex-wrap: wrap; gap: 4px 6px; align-items: center;">
@@ -1687,9 +1397,9 @@ function triggerRefreshScores(btn) {
                                         {% else %}
                                             <span>{{ market.pressure_label }}</span>
                                         {% endif %}
-                                        <span style="display: inline-flex; align-items: center; gap: 6px; margin-left: auto;">
+                                        <span style="display: inline-flex; align-items: center; gap: 4px; margin-left: auto;">
                                             {% if market.lm_box_label %}
-                                                <span class="lm-corner-box" style="{{ market.lm_box_style }}" title="{{ market.lm_box_tooltip }}">{{ market.lm_box_label }}</span>
+                                                <span class="lm-corner-box" style="{{ market.lm_box_style }}" title="{{ market.lm_box_tooltip }}">{{ market.lm_box_label }}</span><span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Oriented Line Movement % & RLM: '+' moved toward HOME/OVER, '-' toward AWAY/UNDER. RLM triggers when the line moves AWAY from a >=60% Retail Average Ticket % (excluding Circa)." title="{{ market.lm_box_tooltip }}">?</span>
                                             {% else %}
                                                 <span>{{ market.source_count }} sources</span>
                                             {% endif %}
@@ -1767,6 +1477,7 @@ function triggerRefreshScores(btn) {
                                     <span style="font-weight: 800; font-size: 13px; color: #facc15; text-transform: uppercase; letter-spacing: 0.06em; display: inline-flex; align-items: center; gap: 8px;">
                                         ⚡ 7.77 AI Score Threshold Line ⚡
                                         <span style="color: #cbd5e1; font-weight: 500; font-size: 11px; text-transform: none; background: rgba(234, 179, 8, 0.15); border: 1px solid rgba(234, 179, 8, 0.3); padding: 1px 8px; border-radius: 4px;">Plays below scored &lt; 7.77</span>
+                                        <span class="betsy-q-help" tabindex="0" data-tip="7.77 AI MoE Cutoff: Plays above this line achieved a >=7.77/10 composite consensus score across Betsy's Mixture of Experts models (>70% historical accuracy)." title="7.77 AI MoE Cutoff: Plays above scored >=7.77/10 across Betsy's Mixture of Experts models.">?</span>
                                     </span>
                                     <span style="height: 1px; flex: 1; background: linear-gradient(90deg, rgba(234, 179, 8, 0.8), transparent);"></span>
                                 </div>
@@ -1792,7 +1503,7 @@ function triggerRefreshScores(btn) {
                         {% if row.is_live %}
                             <span class="pill pill-live">🔴 LIVE{% if row.live_clock %} • {{ row.live_clock }}{% endif %}</span>
                             {% if row.trending_to %}
-                                <span class="pill pill-trending" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="Covers Live Total Projection{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">📈 {{ row.trending_to }}</span>
+                                <span class="pill pill-trending" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="Covers Live Total Projection{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">📈 {{ row.trending_to }}<span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Covers Live 'Trending to': Real-time full-game total pace projection vs. O/U line." title="Covers Live 'Trending to': Real-time full-game total pace projection.">?</span></span>
                             {% endif %}
                         {% elif row.is_final %}
                             <span class="pill pill-final">FINAL{% if row.is_overtime %} OT{% endif %}</span>
@@ -1869,6 +1580,7 @@ function triggerRefreshScores(btn) {
                                 {{ row.health_gap_delta }}
                             </span>
                             <span style="color: {{ row.health_gap_label_color }}; font-weight: 600;">{{ row.health_gap_label }}</span>
+                            <span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Health Gap / SIC Edge: Roster continuity differential (0-100). Underdogs with >=5.0 Health Gap win at 83.9% ATS." title="Health Gap / SIC Edge: Roster continuity differential.">?</span>
                         </div>
                     {% endif %}
                     {% if row.has_fdb %}
@@ -1983,7 +1695,7 @@ function triggerRefreshScores(btn) {
                 <div class="mobile-market-panes">
                     {% for market in row.markets %}
                         <div id="{{ market.key }}-{{ row.id }}" class="mobile-market-pane {% if forloop.first %}active{% endif %}">
-                            <div class="market-card {{ market.level }} {% if market.is_win %}is-win{% endif %} {% if market.is_loss %}is-loss{% endif %} {% if market.is_vsin_win %}is-vsin-win{% endif %} {% if market.is_combined_chosen %}is-combined-chosen{% endif %}"
+                            <div class="market-card {{ market.level }} {% if market.is_win %}is-win{% endif %} {% if market.is_loss and row.volume_glow_class != 'volume-glow-none' %}is-loss{% endif %} {% if market.is_vsin_win %}is-vsin-win{% endif %} {% if market.is_combined_chosen %}is-combined-chosen{% endif %}"
                                  data-vsin-win="{% if market.is_vsin_win %}1{% elif market.is_vsin_loss %}0{% endif %}"
                                  data-betsy-win="{% if market.is_betsy_win %}1{% elif market.is_betsy_loss %}0{% endif %}"
                                  data-gap75-win="{% if market.is_gap75_win %}1{% elif market.is_gap75_loss %}0{% endif %}">
@@ -2017,7 +1729,7 @@ function triggerRefreshScores(btn) {
                                         {% endif %}
                                     </div>
                                     <div class="market-top-scores">
-                                        {% if market.composite_score %}<span class="composite-score-badge {{ market.composite_tier_class }}" title="{{ market.composite_tooltip }}"><span class="betsy-icon betsy-comp-icon" aria-hidden="true">B</span><span>{{ market.composite_score }}</span></span>{% endif %}
+                                        {% if market.composite_score %}<span style="display: inline-flex; align-items: center; gap: 2px;"><span class="composite-score-badge {{ market.composite_tier_class }}" title="{{ market.composite_tooltip }}"><span class="betsy-icon betsy-comp-icon" aria-hidden="true">B</span><span>{{ market.composite_score }}</span></span><span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="[B] Composite Score (0-99): Multi-book sharp splits + RLM/LM% + Health + Top 10% cappers + Top-3 R AI modifier." title="{{ market.composite_tooltip }}">?</span></span>{% endif %}
                                         <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}{% if market.composite_score %} gap-secondary{% endif %}" title="Combined Consensus Gap: {{ market.combined_gap_label }}">
                                             {{ market.combined_gap_label }}
                                         </div>
@@ -2026,7 +1738,7 @@ function triggerRefreshScores(btn) {
                                 {% if is_live_board and market.live_cover_label %}
                                     <div class="live-status-strip {{ market.live_cover_class }}">
                                         <span>{{ market.live_cover_label }}</span>
-                                        {% if market.covers_cover_by %}<small style="opacity: 0.85;">{{ market.covers_cover_by }}</small>{% endif %}
+                                        <span style="display: inline-flex; align-items: center; gap: 3px;">{% if market.covers_cover_by %}<small style="opacity: 0.85;">{{ market.covers_cover_by }}</small>{% endif %}<span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Covers Live 'Cover By': Real-time point margin by which the team is covering or trailing the spread." title="Covers Live 'Cover By': Real-time ATS cover margin.">?</span></span>
                                     </div>
                                 {% endif %}
                                 {% if is_live_board and market.pace_status_label %}
@@ -2040,9 +1752,9 @@ function triggerRefreshScores(btn) {
                                     {% else %}
                                         <span>{{ market.pressure_label }}</span>
                                     {% endif %}
-                                    <span style="display: inline-flex; align-items: center; gap: 6px; margin-left: auto;">
+                                    <span style="display: inline-flex; align-items: center; gap: 4px; margin-left: auto;">
                                         {% if market.lm_box_label %}
-                                            <span class="lm-corner-box" style="{{ market.lm_box_style }}" title="{{ market.lm_box_tooltip }}">{{ market.lm_box_label }}</span>
+                                            <span class="lm-corner-box" style="{{ market.lm_box_style }}" title="{{ market.lm_box_tooltip }}">{{ market.lm_box_label }}</span><span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Oriented Line Movement % & RLM: '+' moved toward HOME/OVER, '-' toward AWAY/UNDER. RLM fades >=60% retail crowd." title="{{ market.lm_box_tooltip }}">?</span>
                                         {% else %}
                                             <span>{{ market.source_count }} sources</span>
                                         {% endif %}

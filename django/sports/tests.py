@@ -5856,14 +5856,12 @@ class BoardLayoutAndFilterTests(SimpleTestCase):
         self.assertIn('<input type="hidden" name="per_source_thresh"', html)
         self.assertIn('<input type="hidden" name="thresh"', html)
 
-        # AI-graded and Top Signals summary blocks are removed on regular live board
+        # AI-graded, Top Signals, and crowded legend/metric blocks are removed on regular board
         self.assertNotIn('🤖 AI Graded Games', html)
         self.assertNotIn('⚡ AI-Actionable Games', html)
         self.assertNotIn('🔥 Top Signals', html)
-
-        # Games metric block remains
-        self.assertIn('class="metric-label">Games</div>', html)
-        self.assertIn('metric-grid-2', html)
+        self.assertNotIn('betsy-composite-legend', html)
+        self.assertIn('#board-legend', html)
 
     def test_beta_board_preserves_threshold_dropdowns_and_all_cards(self):
         from django.template.loader import render_to_string
@@ -5917,8 +5915,8 @@ class BoardLayoutAndFilterTests(SimpleTestCase):
     def test_golf_and_horse_removed_from_sport_cards(self):
         import inspect
         import re
-        from sports.views import board
-        source = inspect.getsource(board)
+        from sports.views import board, _render_board
+        source = inspect.getsource(board) + "\n" + inspect.getsource(_render_board)
         self.assertNotIn('("GOLF"', source)
         self.assertNotIn('("HORSE"', source)
         self.assertIn('("CBB", "CBB", "cbb"', source)
