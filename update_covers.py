@@ -1260,6 +1260,7 @@ def scrape_covers_sport_matchups(
                 new_dt_val,
                 status=existing.get("status"),
                 is_final=bool(existing.get("is_final")),
+                grace_minutes=0,
             )
 
             # Determine scores oriented to existing row
@@ -1796,12 +1797,7 @@ def scrape_covers_consensus_splits(
 
     for gid, u in updates_by_gid.items():
         g = u["game"]
-        kicked_off = is_kicked_off_py(
-            g["date"],
-            status=g.get("status"),
-            is_final=bool(g.get("is_final")),
-        )
-        freeze_live = bool(kicked_off and not allow_started_backfill)
+        freeze_live = False
 
         if dry_run:
             print(

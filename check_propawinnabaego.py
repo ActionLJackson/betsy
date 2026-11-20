@@ -475,7 +475,8 @@ def scan_live_propawinnabaego(
                 if ln is not None and paired >= 30:
                     active_lines[(gid, pname, stype)].append(float(ln))
 
-            # Load human capper picks (VSiN, JD, DrChao) for games in window
+            # Load respected human capper picks (VSiN respected cappers, JD, DrChao) for games in window
+            from service_plays_filter import is_capper_allowed_for_ai_service_plays
             cur.execute(
                 """
                 SELECT p.sports_data_id, p.expert_name, p.pick_text, p.prop,
@@ -489,17 +490,21 @@ def scan_live_propawinnabaego(
             )
             cappers_by_gid: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
             for sd_id, exp, ptxt, is_p, s_oai, s_cld, s_avg, ai_sum in cur.fetchall():
-                if sd_id is not None:
-                    cappers_by_gid[int(sd_id)].append({
-                        "expert": exp or "VSiN",
-                        "pick_text": ptxt or "",
-                        "is_prop": bool(is_p),
-                        "direction": _prop_direction(ptxt or ""),
-                        "tokens": _norm_tokens(ptxt or ""),
-                        "score_openai": float(s_oai) if s_oai is not None else None,
-                        "score_claude": float(s_cld) if s_cld is not None else None,
-                        "ai_summary": ai_sum,
-                    })
+                if sd_id is None:
+                    continue
+                exp_clean = (exp or "").strip().lower()
+                if exp_clean not in ("drchao", "jonathan davis", "jd") and not is_capper_allowed_for_ai_service_plays(exp or "", conn=conn):
+                    continue
+                cappers_by_gid[int(sd_id)].append({
+                    "expert": exp or "VSiN",
+                    "pick_text": ptxt or "",
+                    "is_prop": bool(is_p),
+                    "direction": _prop_direction(ptxt or ""),
+                    "tokens": _norm_tokens(ptxt or ""),
+                    "score_openai": float(s_oai) if s_oai is not None else None,
+                    "score_claude": float(s_cld) if s_cld is not None else None,
+                    "ai_summary": ai_sum,
+                })
 
             games_meta: Dict[int, Dict[str, Any]] = {}
             prelim_by_gid: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
@@ -745,6 +750,7 @@ def scan_live_propawinnabaego(
                             top_q["ai_rationale"],
                         ),
                     )
+                    from pikkit_props_store import upsert_qualifying_prop_to_temp_picks
                     for q in qualifying:
                         cur.execute(
                             """
@@ -768,6 +774,41 @@ def scan_live_propawinnabaego(
                                 q["ai_rationale"],
                             ),
                         )
+                        try:
+                            active_odds = q["under_odds_am"] if q["direction"] == "UNDER" else q["over_odds_am"]
+                            rec_mid = upsert_qualifying_prop_to_temp_picks(
+                                cur,
+                                sports_data_id=gid,
+                                sport=sp,
+                                away_team=away_t,
+                                home_team=home_t,
+                                player_name=q.get("player_name") or "",
+                                stat_canon=q.get("stat_type") or "other",
+                                direction=q["direction"],
+                                line_val=float(q["line_value"]),
+                                odds_am=int(active_odds),
+                                expert_name="DK Differential",
+                                prop_source="pikkit_fade",
+                                pk_over_pct=q.get("crowd_over_pct"),
+                                pk_total_picks=q.get("crowd_picks"),
+                                score_openai=q.get("ai_score"),
+                                score_50_50=q.get("consensus_score"),
+                                ai_summary=q.get("ai_rationale"),
+                            )
+                            pm_id_str = str(q.get("cand_id") or "").replace("PM_", "")
+                            if pm_id_str.isdigit():
+                                cur.execute(
+                                    """
+                                    UPDATE sports.pikkit_prop_markets
+                                    SET linked_mid = COALESCE(linked_mid, %s),
+                                        score_openai = COALESCE(score_openai, %s),
+                                        score_50_50 = COALESCE(score_50_50, %s)
+                                    WHERE id = %s
+                                    """,
+                                    (rec_mid, q.get("ai_score"), q.get("consensus_score"), int(pm_id_str)),
+                                )
+                        except Exception as rec_exc:
+                            print(f"[propawinnabaego] Note recording prop to temp.picks: {rec_exc}")
                     conn.commit()
                     already_alerted_gids.add(gid)
                     posted += 1

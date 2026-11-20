@@ -94,12 +94,12 @@ WITH candidate AS (
     )
 )
 UPDATE sports.data AS target
-SET tickets_sbd = {freeze_split_col_sql("tickets_sbd", _SBD_SP_TIX_EXPR, alias="target", new_date_expr="%(game_time)s", pregame_cond="%(is_pregame)s IS TRUE", archive_backfill_cond=_SBD_ARCHIVE_COND)},
-    cash_sbd = {freeze_split_col_sql("cash_sbd", _SBD_SP_CASH_EXPR, alias="target", new_date_expr="%(game_time)s", pregame_cond="%(is_pregame)s IS TRUE", archive_backfill_cond=_SBD_ARCHIVE_COND)},
-    tickets_sbd_t = {freeze_split_col_sql("tickets_sbd_t", "%(tickets_total)s", alias="target", new_date_expr="%(game_time)s", pregame_cond="%(is_pregame)s IS TRUE", archive_backfill_cond=_SBD_ARCHIVE_COND)},
-    cash_sbd_t = {freeze_split_col_sql("cash_sbd_t", "%(cash_total)s", alias="target", new_date_expr="%(game_time)s", pregame_cond="%(is_pregame)s IS TRUE", archive_backfill_cond=_SBD_ARCHIVE_COND)},
-    tickets_sbd_ml = {freeze_split_col_sql("tickets_sbd_ml", _SBD_ML_TIX_EXPR, alias="target", new_date_expr="%(game_time)s", pregame_cond="%(is_pregame)s IS TRUE", archive_backfill_cond=_SBD_ARCHIVE_COND)},
-    cash_sbd_ml = {freeze_split_col_sql("cash_sbd_ml", _SBD_ML_CASH_EXPR, alias="target", new_date_expr="%(game_time)s", pregame_cond="%(is_pregame)s IS TRUE", archive_backfill_cond=_SBD_ARCHIVE_COND)},
+SET tickets_sbd = COALESCE(({_SBD_SP_TIX_EXPR}), target.tickets_sbd),
+    cash_sbd = COALESCE(({_SBD_SP_CASH_EXPR}), target.cash_sbd),
+    tickets_sbd_t = COALESCE(%(tickets_total)s, target.tickets_sbd_t),
+    cash_sbd_t = COALESCE(%(cash_total)s, target.cash_sbd_t),
+    tickets_sbd_ml = COALESCE(({_SBD_ML_TIX_EXPR}), target.tickets_sbd_ml),
+    cash_sbd_ml = COALESCE(({_SBD_ML_CASH_EXPR}), target.cash_sbd_ml),
     sbd_id = COALESCE(%(sbd_id)s, target.sbd_id),
     date = CASE
         WHEN (target.date::time = '00:00:00' OR target.start_time_confirmed IS NOT TRUE)

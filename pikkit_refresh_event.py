@@ -339,11 +339,13 @@ def extract_event_values(event_data, sport_code="", set_time=False):
         except Exception:
             start_date = None
 
-    kicked_off_now = is_kicked_off_py(start_date, status=raw_status)
-    is_pregame_splits = bool((is_pregame_status and not kicked_off_now) or has_pregame_snapshot)
+    kicked_off_now = is_kicked_off_py(start_date, status=raw_status, grace_minutes=15)
+    live_comm = event_data.get("community") if isinstance(event_data.get("community"), dict) else {}
+    has_live_comm = bool(live_comm and live_comm.get("breakdowns"))
+    is_pregame_splits = bool(((is_pregame_status or has_live_comm) and not kicked_off_now) or has_pregame_snapshot)
 
-    if is_pregame_status and not kicked_off_now:
-        community = event_data.get("community") or {}
+    if (is_pregame_status or has_live_comm) and not kicked_off_now:
+        community = live_comm
         lm_source = event_data
     elif has_pregame_snapshot:
         community = pregame_snap.get("community") or {}

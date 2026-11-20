@@ -456,8 +456,12 @@ def count_pending_tier1(conn: Any) -> int:
 def fetch_idle_tier2_prop(conn: Any) -> Optional[dict[str, Any]]:
     """
     Selects one unscored upcoming curated player prop in `temp.picks` not currently
-    advisory-locked by Mac Studio. Picks index 1 if >1 rows exist to avoid collision.
+    advisory-locked by Mac Studio:
+      - Respected VSiN cappers (`is_capper_allowed_for_ai_service_plays`) + specialists (`chao`, `jd`, `user_ai`)
+      - Pikkit / DK / Goldmine / Propawinnabaego props (`dk_diff`, `pikkit_fade`) ONLY within <= 35m of game time.
     """
+    from service_plays_filter import is_capper_allowed_for_ai_service_plays
+
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -471,9 +475,18 @@ def fetch_idle_tier2_prop(conn: Any) -> Optional[dict[str, Any]]:
               AND COALESCE(d.is_final, FALSE) IS FALSE
               AND LOWER(COALESCE(d.status, 'upcoming')) NOT IN ('inprogress', 'live', 'halftime', 'finished', 'final', 'closed')
               AND d.date >= (NOW() AT TIME ZONE 'America/New_York') - INTERVAL '5 minutes'
-              AND d.date <= (NOW() AT TIME ZONE 'America/New_York') + INTERVAL '240 minutes'
+              AND (
+                  (
+                      COALESCE(p.prop_source, 'vsin') IN ('dk_diff', 'pikkit_fade')
+                      AND d.start_time_confirmed IS TRUE
+                      AND d.date <= (NOW() AT TIME ZONE 'America/New_York') + INTERVAL '35 minutes'
+                  )
+                  OR (
+                      COALESCE(p.prop_source, 'vsin') IN ('chao', 'jd', 'vsin', 'user_ai')
+                      AND d.date <= (NOW() AT TIME ZONE 'America/New_York') + INTERVAL '240 minutes'
+                  )
+              )
               AND (p.score_openai IS NULL OR p.score_claude IS NULL)
-              AND COALESCE(p.prop_source, 'vsin') IN ('chao', 'dk_diff', 'pikkit_fade', 'jd', 'vsin')
               AND NOT EXISTS (
                   SELECT 1 FROM pg_locks
                   WHERE locktype = 'advisory'
@@ -484,17 +497,27 @@ def fetch_idle_tier2_prop(conn: Any) -> Optional[dict[str, Any]]:
               CASE COALESCE(p.prop_source, 'vsin')
                 WHEN 'chao' THEN 1
                 WHEN 'jd' THEN 2
-                WHEN 'dk_diff' THEN 3
-                WHEN 'pikkit_fade' THEN 4
-                ELSE 5
+                WHEN 'vsin' THEN 3
+                WHEN 'dk_diff' THEN 4
+                WHEN 'pikkit_fade' THEN 5
+                ELSE 6
               END ASC,
               (COALESCE(p.dk_edge_pct, 0) + GREATEST(COALESCE(p.pk_crowd_delta, 0), 0) * 0.15) DESC,
               d.date ASC
-            LIMIT 2
+            LIMIT 12
             """,
             (PICK_AI_ADVISORY_CLASS_ID,),
         )
-        rows = cur.fetchall() or []
+        raw_rows = cur.fetchall() or []
+    rows = []
+    for r in raw_rows:
+        exp = r[2] or ""
+        p_src = (r[6] or "vsin").strip().lower()
+        if p_src == "vsin" and not is_capper_allowed_for_ai_service_plays(exp, conn=conn):
+            continue
+        rows.append(r)
+        if len(rows) >= 2:
+            break
     if not rows:
         return None
     chosen = rows[1] if len(rows) > 1 else rows[0]
@@ -529,9 +552,12 @@ def fetch_idle_tier2_prop(conn: Any) -> Optional[dict[str, Any]]:
 
 def fetch_idle_tier3_pick(conn: Any) -> Optional[dict[str, Any]]:
     """
-    Selects one unscored upcoming linked non-prop pick in `temp.picks` (aged >= 3m so
-    active scrapers are not raced) not advisory-locked by Mac Studio.
+    Selects one unscored upcoming linked non-prop pick in `temp.picks` from a
+    respected VSiN capper (or DrChao / JD / user_ai), aged >= 3m so active scrapers
+    are not raced, not advisory-locked by Mac Studio.
     """
+    from service_plays_filter import is_capper_allowed_for_ai_service_plays
+
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -556,11 +582,17 @@ def fetch_idle_tier3_pick(conn: Any) -> Optional[dict[str, Any]]:
                     AND objid = (p.mid::bigint & 2147483647)::int
               )
             ORDER BY d.date ASC, p.created_at ASC
-            LIMIT 1
+            LIMIT 15
             """,
             (PICK_AI_ADVISORY_CLASS_ID,),
         )
-        row = cur.fetchone()
+        raw_rows = cur.fetchall() or []
+    row = None
+    for r in raw_rows:
+        exp = (r[2] or "").strip()
+        if exp.lower() in ("drchao", "jonathan davis", "jd") or is_capper_allowed_for_ai_service_plays(exp, conn=conn):
+            row = r
+            break
     if not row:
         return None
     (

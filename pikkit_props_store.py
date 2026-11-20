@@ -309,7 +309,6 @@ def extract_pikkit_props_from_event(
 
     raw_status = str(info.get("status") or "").strip().lower()
     pregame_snap = event_data.get("_pregame_snapshot") if isinstance(event_data.get("_pregame_snapshot"), dict) else None
-    is_live_or_closed = raw_status not in PREGAME_STATUSES
 
     ev_info = info.get("event_info") or {}
     league_raw = str(((ev_info.get("league") or {}).get("short") or "")).strip().upper()
@@ -325,6 +324,14 @@ def extract_pikkit_props_from_event(
             game_date = dt_utc.astimezone(ZoneInfo("America/New_York")).replace(tzinfo=None)
         except Exception:
             game_date = None
+
+    from kickoff_cutoff import is_kicked_off_py
+    is_live_or_closed = is_kicked_off_py(
+        game_date,
+        status=raw_status,
+        is_final=(raw_status in ("closed", "final", "finished", "completed", "ended")),
+        grace_minutes=15,
+    )
 
     # Prefer pre-game prop markets (either live pre-game payload or preserved _pregame_snapshot)
     ppm = event_data.get("popular_prop_markets")
@@ -1117,6 +1124,261 @@ def sync_pikkit_props_to_temp_picks(conn, days: int = 35) -> Dict[str, int]:
     if not getattr(conn, "autocommit", False):
         conn.commit()
     return stats
+
+
+def stable_prop_mid(sd_id: int, player_norm: str, stat_canon: str, direction: str) -> int:
+    """Deterministic 9-digit mid in [800_000_000, 899_999_999] for a (game, player, stat, direction) prop."""
+    import hashlib
+    key = f"DK_PROP|{sd_id}|{player_norm}|{stat_canon}|{direction}".encode("utf-8")
+    digest = hashlib.md5(key).hexdigest()
+    return 800000000 + (int(digest[:8], 16) % 99000000)
+
+
+def does_pikkit_prop_qualify_for_pregame_analysis(
+    sport: str,
+    stat_canon: str,
+    line_val: Optional[float],
+    over_odds_am: Optional[int],
+    under_odds_am: Optional[int],
+    over_pick_pct: Optional[float],
+    paired_picks: Optional[int],
+    direction: Optional[str] = None,
+) -> Optional[str]:
+    """
+    Returns the qualifying direction ('UNDER' or 'OVER') if a Pikkit/DK prop meets the
+    mathematical pre-game criteria to be analyzed for `#goldmine-props` (Engine 1 / Engine 2)
+    or `#propawinnabaego` (Factor 1 mainline criteria: paired_picks >= 25, true mainline juice,
+    and either >= 86% Public Over for UNDER or <= 34% Public Over for OVER).
+    Returns None if it does not meet the criteria.
+    """
+    if line_val is None or over_pick_pct is None:
+        return None
+    ln_f = float(line_val)
+    if ln_f <= 0.5:
+        return None
+    paired_i = int(paired_picks or 0)
+    if paired_i < 25:
+        return None
+    sp = (sport or "").strip().upper()
+    st_clean = (stat_canon or "").strip().lower()
+    ob_f = float(over_pick_pct)
+    o_am = int(over_odds_am) if over_odds_am is not None else -110
+    u_am = int(under_odds_am) if under_odds_am is not None else -110
+    if o_am < -138 or u_am < -138 or o_am > 112 or u_am > 112:
+        return None
+
+    # 1. Goldmine Engine 1 or Propawinnabaego UNDER criteria:
+    if (
+        (direction in (None, "UNDER"))
+        and sp in ("NBA", "NHL", "MLB")
+        and ob_f >= 86.0
+        and u_am <= -101
+    ):
+        return "UNDER"
+
+    # 2. Goldmine Engine 2 or Propawinnabaego OVER criteria:
+    if (
+        (direction in (None, "OVER"))
+        and sp in ("NBA", "NHL", "MLB", "NFL")
+        and st_clean != "threes"
+        and ln_f >= 1.5
+        and ob_f <= 34.0
+        and o_am <= -101
+    ):
+        return "OVER"
+
+    return None
+
+
+def upsert_qualifying_prop_to_temp_picks(
+    cur,
+    *,
+    sports_data_id: int,
+    sport: str,
+    away_team: str,
+    home_team: str,
+    player_name: str,
+    stat_canon: str,
+    direction: str,
+    line_val: float,
+    odds_am: int,
+    vsingameid: Optional[str] = None,
+    expert_name: str = "DK Differential",
+    prop_source: str = "dk_diff",
+    pk_prop_market_id: Optional[int] = None,
+    pk_over_pct: Optional[float] = None,
+    pk_total_picks: Optional[int] = None,
+    dk_prop_line: Optional[float] = None,
+    dk_prop_odds: Optional[int] = None,
+    dk_consensus_line: Optional[float] = None,
+    dk_line_diff: Optional[float] = None,
+    dk_edge_pct: Optional[float] = None,
+    score_openai: Optional[float] = None,
+    score_claude: Optional[float] = None,
+    score_50_50: Optional[float] = None,
+    ai_summary: Optional[str] = None,
+) -> int:
+    """
+    Records a qualifying pre-game (~T-30m) Pikkit / Goldmine / Propawinnabaego prop in `temp.picks`
+    without EVER creating duplicate rows or clearing existing AI scores when Pikkit slip counts update.
+    Returns the canonical `mid`.
+    """
+    sd_id = int(sports_data_id)
+    p_norm = _norm_alpha(player_name or "")
+    st_clean = (stat_canon or "other").strip().lower()
+    p_dir = (direction or "UNDER").strip().upper()
+    canon_mid = stable_prop_mid(sd_id, p_norm, st_clean, p_dir)
+
+    stat_label = st_clean.replace("_", " ").title()
+    clean_pick_text = (
+        f"{away_team} at {home_team} {player_name} "
+        f"{p_dir} {float(line_val):g} ({int(odds_am):+d}) [ {stat_label} ]"
+    ).strip()
+
+    u_pct = round(100.0 - float(pk_over_pct), 2) if pk_over_pct is not None else None
+    c_delta = None
+    if pk_over_pct is not None:
+        c_delta = round(2.0 * float(pk_over_pct) - 100.0, 2) if p_dir == "UNDER" else round(100.0 - 2.0 * float(pk_over_pct), 2)
+
+    # Check if a row already exists in temp.picks for this (sports_data_id, player, stat, direction)
+    cur.execute(
+        """
+        SELECT mid, score_openai, score_claude, score_50_50
+        FROM temp.picks
+        WHERE mid = %s
+           OR (
+               sports_data_id = %s
+               AND prop IS TRUE
+               AND COALESCE(prop_source, '') IN ('dk_diff', 'pikkit_fade')
+               AND LOWER(COALESCE(player_name, '')) = LOWER(%s)
+               AND LOWER(COALESCE(prop_stat_type, '')) = LOWER(%s)
+               AND UPPER(COALESCE(prop_direction, '')) = %s
+           )
+        ORDER BY (score_openai IS NOT NULL OR score_claude IS NOT NULL) DESC,
+                 (mid = %s) DESC,
+                 created_at ASC
+        LIMIT 1
+        """,
+        (canon_mid, sd_id, player_name, st_clean, p_dir, canon_mid),
+    )
+    existing = cur.fetchone()
+
+    if existing:
+        keep_mid = int(existing[0])
+        cur.execute(
+            """
+            UPDATE temp.picks
+            SET prop_line = COALESCE(%s, prop_line),
+                pk_prop_market_id = COALESCE(%s, pk_prop_market_id),
+                pk_over_pct = COALESCE(%s, pk_over_pct),
+                pk_under_pct = COALESCE(%s, pk_under_pct),
+                pk_total_picks = COALESCE(%s, pk_total_picks),
+                pk_crowd_delta = COALESCE(%s, pk_crowd_delta),
+                dk_prop_line = COALESCE(%s, dk_prop_line),
+                dk_prop_odds = COALESCE(%s, dk_prop_odds),
+                dk_consensus_line = COALESCE(%s, dk_consensus_line),
+                dk_line_diff = COALESCE(%s, dk_line_diff),
+                dk_edge_pct = COALESCE(%s, dk_edge_pct),
+                score_openai = COALESCE(score_openai, %s),
+                score_claude = COALESCE(score_claude, %s),
+                score_50_50 = COALESCE(score_50_50, %s),
+                ai_summary = COALESCE(ai_summary, %s),
+                modified_at = NOW()
+            WHERE mid = %s
+            """,
+            (
+                float(line_val),
+                pk_prop_market_id,
+                pk_over_pct,
+                u_pct,
+                pk_total_picks,
+                c_delta,
+                dk_prop_line if dk_prop_line is not None else float(line_val),
+                dk_prop_odds if dk_prop_odds is not None else int(odds_am),
+                dk_consensus_line,
+                dk_line_diff,
+                dk_edge_pct,
+                score_openai,
+                score_claude,
+                score_50_50,
+                ai_summary,
+                keep_mid,
+            ),
+        )
+        return keep_mid
+
+    cur.execute(
+        """
+        INSERT INTO temp.picks (
+            mid, vsingameid, sports_data_id, sport, expert_name,
+            pick_text, prop, prop_source, player_name, prop_stat_type,
+            prop_direction, prop_line, pk_prop_market_id,
+            pk_over_pct, pk_under_pct, pk_total_picks, pk_crowd_delta,
+            dk_prop_line, dk_prop_odds, dk_consensus_line, dk_line_diff, dk_edge_pct,
+            score_openai, score_claude, score_50_50, ai_summary,
+            created_at, modified_at
+        )
+        VALUES (
+            %s, %s, %s, %s, %s,
+            %s, TRUE, %s, %s, %s,
+            %s, %s, %s,
+            %s, %s, %s, %s,
+            %s, %s, %s, %s, %s,
+            %s, %s, %s, %s,
+            NOW(), NOW()
+        )
+        ON CONFLICT (mid) DO UPDATE SET
+            sports_data_id = EXCLUDED.sports_data_id,
+            prop = TRUE,
+            player_name = COALESCE(temp.picks.player_name, EXCLUDED.player_name),
+            prop_stat_type = COALESCE(temp.picks.prop_stat_type, EXCLUDED.prop_stat_type),
+            prop_direction = COALESCE(temp.picks.prop_direction, EXCLUDED.prop_direction),
+            prop_line = COALESCE(EXCLUDED.prop_line, temp.picks.prop_line),
+            pk_prop_market_id = COALESCE(EXCLUDED.pk_prop_market_id, temp.picks.pk_prop_market_id),
+            pk_over_pct = COALESCE(EXCLUDED.pk_over_pct, temp.picks.pk_over_pct),
+            pk_under_pct = COALESCE(EXCLUDED.pk_under_pct, temp.picks.pk_under_pct),
+            pk_total_picks = COALESCE(EXCLUDED.pk_total_picks, temp.picks.pk_total_picks),
+            pk_crowd_delta = COALESCE(EXCLUDED.pk_crowd_delta, temp.picks.pk_crowd_delta),
+            dk_prop_line = COALESCE(EXCLUDED.dk_prop_line, temp.picks.dk_prop_line),
+            dk_prop_odds = COALESCE(EXCLUDED.dk_prop_odds, temp.picks.dk_prop_odds),
+            dk_consensus_line = COALESCE(EXCLUDED.dk_consensus_line, temp.picks.dk_consensus_line),
+            dk_line_diff = COALESCE(EXCLUDED.dk_line_diff, temp.picks.dk_line_diff),
+            dk_edge_pct = COALESCE(EXCLUDED.dk_edge_pct, temp.picks.dk_edge_pct),
+            score_openai = COALESCE(temp.picks.score_openai, EXCLUDED.score_openai),
+            score_claude = COALESCE(temp.picks.score_claude, EXCLUDED.score_claude),
+            score_50_50 = COALESCE(temp.picks.score_50_50, EXCLUDED.score_50_50),
+            ai_summary = COALESCE(temp.picks.ai_summary, EXCLUDED.ai_summary),
+            modified_at = NOW()
+        """,
+        (
+            canon_mid,
+            str(vsingameid or f"{sport}_{sd_id}"),
+            sd_id,
+            sport,
+            expert_name,
+            clean_pick_text,
+            prop_source,
+            player_name,
+            st_clean,
+            p_dir,
+            float(line_val),
+            pk_prop_market_id,
+            pk_over_pct,
+            u_pct,
+            pk_total_picks,
+            c_delta,
+            dk_prop_line if dk_prop_line is not None else float(line_val),
+            dk_prop_odds if dk_prop_odds is not None else int(odds_am),
+            dk_consensus_line,
+            dk_line_diff,
+            dk_edge_pct,
+            score_openai,
+            score_claude,
+            score_50_50,
+            ai_summary,
+        ),
+    )
+    return canon_mid
 
 
 GOLDEN_PROP_CI_GLOSSARY_URL = "https://betsy.gpt-bet.com/betsy/decision-tree/glossary/#prop-ability-ci"

@@ -199,15 +199,14 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
     games_by_sport = {}
     seen_gameids = set()
 
-    _circa_ko = kicked_off_sql(alias="sports.data")
-    circa_query = f"""
+    circa_query = """
         UPDATE sports.data
-        SET tickets_circa = CASE WHEN NOT {_circa_ko} THEN COALESCE(%(tickets_circa)s, tickets_circa) ELSE tickets_circa END,
-            tickets_circa_t = CASE WHEN NOT {_circa_ko} THEN COALESCE(%(tickets_circa_t)s, tickets_circa_t) ELSE tickets_circa_t END,
-            tickets_circa_ml = CASE WHEN NOT {_circa_ko} THEN COALESCE(%(tickets_circa_ml)s, tickets_circa_ml) ELSE tickets_circa_ml END,
-            cash_circa = CASE WHEN NOT {_circa_ko} THEN COALESCE(%(cash_circa)s, cash_circa) ELSE cash_circa END,
-            cash_circa_t = CASE WHEN NOT {_circa_ko} THEN COALESCE(%(cash_circa_t)s, cash_circa_t) ELSE cash_circa_t END,
-            cash_circa_ml = CASE WHEN NOT {_circa_ko} THEN COALESCE(%(cash_circa_ml)s, cash_circa_ml) ELSE cash_circa_ml END,
+        SET tickets_circa = COALESCE(%(tickets_circa)s, tickets_circa),
+            tickets_circa_t = COALESCE(%(tickets_circa_t)s, tickets_circa_t),
+            tickets_circa_ml = COALESCE(%(tickets_circa_ml)s, tickets_circa_ml),
+            cash_circa = COALESCE(%(cash_circa)s, cash_circa),
+            cash_circa_t = COALESCE(%(cash_circa_t)s, cash_circa_t),
+            cash_circa_ml = COALESCE(%(cash_circa_ml)s, cash_circa_ml),
             circa_id = COALESCE(NULLIF(%(circa_id)s, 'n/a'), circa_id),
             modified_at = CURRENT_TIMESTAMP
         WHERE id = (
@@ -796,20 +795,19 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
             state_dirty = True
 
             if not dry_run:
-                _hist_ko = kicked_off_sql(alias="sports.data")
                 if source == "DK":
                     cur.execute(
-                        f"""
+                        """
                         UPDATE sports.data
-                        SET cash_dk = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, cash_dk) ELSE cash_dk END,
-                            cash_dk_ml = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, cash_dk_ml) ELSE cash_dk_ml END,
-                            cash_dk_t = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, cash_dk_t) ELSE cash_dk_t END,
-                            tickets_dk = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, tickets_dk) ELSE tickets_dk END,
-                            tickets_dk_ml = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, tickets_dk_ml) ELSE tickets_dk_ml END,
-                            tickets_dk_t = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, tickets_dk_t) ELSE tickets_dk_t END,
-                            line_spread_dk = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, line_spread_dk) ELSE line_spread_dk END,
-                            line_moneyline_dk = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, line_moneyline_dk) ELSE line_moneyline_dk END,
-                            line_total_dk = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, line_total_dk) ELSE line_total_dk END,
+                        SET cash_dk = COALESCE(%s, cash_dk),
+                            cash_dk_ml = COALESCE(%s, cash_dk_ml),
+                            cash_dk_t = COALESCE(%s, cash_dk_t),
+                            tickets_dk = COALESCE(%s, tickets_dk),
+                            tickets_dk_ml = COALESCE(%s, tickets_dk_ml),
+                            tickets_dk_t = COALESCE(%s, tickets_dk_t),
+                            line_spread_dk = COALESCE(%s, line_spread_dk),
+                            line_moneyline_dk = COALESCE(%s, line_moneyline_dk),
+                            line_total_dk = COALESCE(%s, line_total_dk),
                             close_spread_pk = COALESCE(close_spread_pk, %s),
                             close_ml_pk = COALESCE(close_ml_pk, %s),
                             close_total_pk = COALESCE(close_total_pk, %s),
@@ -835,14 +833,14 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
                     dk_updated += 1
                 else:
                     cur.execute(
-                        f"""
+                        """
                         UPDATE sports.data
-                        SET cash_circa = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, cash_circa) ELSE cash_circa END,
-                            cash_circa_ml = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, cash_circa_ml) ELSE cash_circa_ml END,
-                            cash_circa_t = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, cash_circa_t) ELSE cash_circa_t END,
-                            tickets_circa = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, tickets_circa) ELSE tickets_circa END,
-                            tickets_circa_ml = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, tickets_circa_ml) ELSE tickets_circa_ml END,
-                            tickets_circa_t = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, tickets_circa_t) ELSE tickets_circa_t END,
+                        SET cash_circa = COALESCE(%s, cash_circa),
+                            cash_circa_ml = COALESCE(%s, cash_circa_ml),
+                            cash_circa_t = COALESCE(%s, cash_circa_t),
+                            tickets_circa = COALESCE(%s, tickets_circa),
+                            tickets_circa_ml = COALESCE(%s, tickets_circa_ml),
+                            tickets_circa_t = COALESCE(%s, tickets_circa_t),
                             modified_at = CURRENT_TIMESTAMP
                         WHERE id = %s
                         """,

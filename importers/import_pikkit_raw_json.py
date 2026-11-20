@@ -282,11 +282,11 @@ def parse_single_pikkit_dict(d):
     # the pre-kickoff rush was missed and we fall back to the latest community data.
     has_pregame_snapshot = bool(snap_comm and snap_vol > 0 and (live_vol <= 0 or snap_vol >= 0.35 * live_vol))
     from kickoff_cutoff import is_kicked_off_py
-    kicked_off_now = is_kicked_off_py(game_date, status=status, is_final=is_final)
+    kicked_off_now = is_kicked_off_py(game_date, status=status, is_final=is_final, grace_minutes=15)
 
-    # Community splits — use pre-game snapshot when valid; if pre-kickoff was missed completely,
-    # fall back to the latest community splits in the JSON.
-    if is_pregame_status and not kicked_off_now:
+    # Community splits — continue updating up to T+15m after kickoff to capture tipoff numbers;
+    # after T+15m use pre-game snapshot when valid.
+    if (is_pregame_status or bool(live_comm and live_comm.get('breakdowns'))) and not kicked_off_now:
         comm = live_comm
         lm_source_dict = d
         is_pregame_splits = True

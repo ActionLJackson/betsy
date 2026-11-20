@@ -204,31 +204,68 @@ def _read_existing_json_gz(path: str) -> Optional[dict]:
         return None
 
 
+def _is_within_tipoff_window(info_dict: Optional[dict]) -> bool:
+    """
+    Returns True if the event is still pre-game OR within 15 minutes after
+    scheduled start_time (and not already closed/final).
+    """
+    if not isinstance(info_dict, dict):
+        return False
+    status = str(info_dict.get("status") or "").strip().lower()
+    if status in ("closed", "final", "finished", "completed", "ended"):
+        return False
+    if status in PREGAME_STATUSES:
+        return True
+    st_raw = info_dict.get("start_time")
+    if not st_raw:
+        return False
+    try:
+        from datetime import datetime, timedelta, timezone
+        dt_utc = datetime.fromisoformat(str(st_raw).replace("Z", "+00:00"))
+        now_utc = datetime.now(timezone.utc)
+        return now_utc <= (dt_utc + timedelta(minutes=15))
+    except Exception:
+        return False
+
+
 def _preserve_pregame_fields(new_data: dict, existing_data: Optional[dict]) -> dict:
     """
     Preserves pre-game `popular_prop_markets`, `community`, `line_movement`, and `odds`
-    when a live or completed Pikkit poll would otherwise overwrite an earlier pre-game
-    cached snapshot (Pikkit sets `popular_prop_markets = None` and mutates `community`
-    with in-play handle once a match starts).
+    when a live or completed Pikkit poll after `T + 15m` would otherwise overwrite the
+    tipoff snapshot. Continues updating the tipoff snapshot until 15 minutes after kickoff.
     """
     if not isinstance(new_data, dict) or not isinstance(existing_data, dict):
         return new_data
 
-    new_status = str(((new_data.get("info") or {}).get("status") or "")).strip().lower()
-    old_status = str(((existing_data.get("info") or {}).get("status") or "")).strip().lower()
-    new_is_pregame = new_status in PREGAME_STATUSES
-    old_is_pregame = old_status in PREGAME_STATUSES
+    new_info = new_data.get("info") if isinstance(new_data.get("info"), dict) else {}
+    old_info = existing_data.get("info") if isinstance(existing_data.get("info"), dict) else {}
+    new_status = str(new_info.get("status") or "").strip().lower()
+    old_status = str(old_info.get("status") or "").strip().lower()
+    new_is_pregame = _is_within_tipoff_window(new_info)
+    old_is_pregame = (old_status in PREGAME_STATUSES) or _is_within_tipoff_window(old_info)
 
     merged = dict(new_data)
 
-    # 1. Never wipe `popular_prop_markets` if the existing cache captured it pre-game
+    # 1. Never wipe `popular_prop_markets` if the existing cache captured it before tipoff
     if not merged.get("popular_prop_markets") and existing_data.get("popular_prop_markets"):
         merged["popular_prop_markets"] = existing_data["popular_prop_markets"]
 
-    # 2. If incoming data is live/final, preserve the pre-game snapshot intact
-    #    (unless the old pre-game snapshot was an early-day stub with <35% of current volume)
-    if not new_is_pregame:
-        if old_is_pregame:
+    # 2. If incoming data is still within the T+15m tipoff window, refresh `_pregame_snapshot`
+    #    with the latest tipoff numbers so any post-T+15m poll has the final tipoff snapshot.
+    if new_is_pregame:
+        merged["_pregame_snapshot"] = {
+            "status": "not_started",
+            "community": merged.get("community") or existing_data.get("community"),
+            "line_movement": merged.get("line_movement") or existing_data.get("line_movement"),
+            "odds": merged.get("odds") or existing_data.get("odds"),
+            "popular_prop_markets": merged.get("popular_prop_markets") or existing_data.get("popular_prop_markets"),
+            "popular_picks": merged.get("popular_picks") or existing_data.get("popular_picks"),
+        }
+    else:
+        # Incoming poll is > 15m after kickoff (or final): freeze the tipoff snapshot
+        if isinstance(existing_data.get("_pregame_snapshot"), dict) and not merged.get("_pregame_snapshot"):
+            merged["_pregame_snapshot"] = existing_data["_pregame_snapshot"]
+        elif old_is_pregame:
             old_comm = existing_data.get("community") if isinstance(existing_data.get("community"), dict) else {}
             new_comm = merged.get("community") if isinstance(merged.get("community"), dict) else {}
             old_vol = float(old_comm.get("total_wagered") or 0)
@@ -242,8 +279,6 @@ def _preserve_pregame_fields(new_data: dict, existing_data: Optional[dict]) -> d
                 "popular_prop_markets": existing_data.get("popular_prop_markets"),
                 "popular_picks": existing_data.get("popular_picks"),
             }
-        elif isinstance(existing_data.get("_pregame_snapshot"), dict) and not merged.get("_pregame_snapshot"):
-            merged["_pregame_snapshot"] = existing_data["_pregame_snapshot"]
 
         if merged.get("line_movement") is None and existing_data.get("line_movement") is not None:
             merged["line_movement"] = existing_data.get("line_movement")

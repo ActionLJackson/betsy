@@ -111,10 +111,13 @@ COVERS_SCHEMA_STATEMENTS = (
 )
 
 
-from kickoff_cutoff import freeze_split_col_sql
+def _unfrozen_split_col_sql(col_name: str, incoming_expr: str, alias: str = "target") -> str:
+    prefix = f"{alias}." if alias else ""
+    return f"COALESCE({incoming_expr}, {prefix}{col_name})"
+
 
 _DK_TARGET_NEW_DATE = "%(game_date)s"
-_DK_CONFLICT_KO = freeze_split_col_sql
+_DK_CONFLICT_KO = _unfrozen_split_col_sql
 
 UPSERT_DK_GAME_SQL = f"""
 WITH candidate AS (
@@ -154,15 +157,15 @@ WITH candidate AS (
     LIMIT 1
 ), updated AS (
     UPDATE sports.data AS target
-    SET tickets_dk = {freeze_split_col_sql("tickets_dk", "%(tickets_spread)s", alias="target")},
-        tickets_dk_t = {freeze_split_col_sql("tickets_dk_t", "%(tickets_total)s", alias="target")},
-        tickets_dk_ml = {freeze_split_col_sql("tickets_dk_ml", "%(tickets_moneyline)s", alias="target")},
-        cash_dk = {freeze_split_col_sql("cash_dk", "%(cash_spread)s", alias="target")},
-        cash_dk_t = {freeze_split_col_sql("cash_dk_t", "%(cash_total)s", alias="target")},
-        cash_dk_ml = {freeze_split_col_sql("cash_dk_ml", "%(cash_moneyline)s", alias="target")},
-        line_spread_dk = {freeze_split_col_sql("line_spread_dk", "%(line_spread)s", alias="target")},
-        line_total_dk = {freeze_split_col_sql("line_total_dk", "%(line_total)s", alias="target")},
-        line_moneyline_dk = {freeze_split_col_sql("line_moneyline_dk", "%(line_moneyline)s", alias="target")},
+    SET tickets_dk = COALESCE(%(tickets_spread)s, target.tickets_dk),
+        tickets_dk_t = COALESCE(%(tickets_total)s, target.tickets_dk_t),
+        tickets_dk_ml = COALESCE(%(tickets_moneyline)s, target.tickets_dk_ml),
+        cash_dk = COALESCE(%(cash_spread)s, target.cash_dk),
+        cash_dk_t = COALESCE(%(cash_total)s, target.cash_dk_t),
+        cash_dk_ml = COALESCE(%(cash_moneyline)s, target.cash_dk_ml),
+        line_spread_dk = COALESCE(%(line_spread)s, target.line_spread_dk),
+        line_total_dk = COALESCE(%(line_total)s, target.line_total_dk),
+        line_moneyline_dk = COALESCE(%(line_moneyline)s, target.line_moneyline_dk),
         close_spread_pk = COALESCE(target.close_spread_pk, %(line_spread)s),
         close_total_pk = COALESCE(target.close_total_pk, %(line_total)s),
         close_ml_pk = COALESCE(target.close_ml_pk, %(line_moneyline)s),
@@ -207,15 +210,15 @@ WITH candidate AS (
     LIMIT 1
 ), updated_tennis AS (
     UPDATE sports.tennis AS target
-    SET tickets_dk = {freeze_split_col_sql("tickets_dk", "%(tickets_spread)s", alias="target")},
-        tickets_dk_t = {freeze_split_col_sql("tickets_dk_t", "%(tickets_total)s", alias="target")},
-        tickets_dk_ml = {freeze_split_col_sql("tickets_dk_ml", "%(tickets_moneyline)s", alias="target")},
-        cash_dk = {freeze_split_col_sql("cash_dk", "%(cash_spread)s", alias="target")},
-        cash_dk_t = {freeze_split_col_sql("cash_dk_t", "%(cash_total)s", alias="target")},
-        cash_dk_ml = {freeze_split_col_sql("cash_dk_ml", "%(cash_moneyline)s", alias="target")},
-        line_spread_dk = {freeze_split_col_sql("line_spread_dk", "%(line_spread)s", alias="target")},
-        line_total_dk = {freeze_split_col_sql("line_total_dk", "%(line_total)s", alias="target")},
-        line_moneyline_dk = {freeze_split_col_sql("line_moneyline_dk", "%(line_moneyline)s", alias="target")},
+    SET tickets_dk = COALESCE(%(tickets_spread)s, target.tickets_dk),
+        tickets_dk_t = COALESCE(%(tickets_total)s, target.tickets_dk_t),
+        tickets_dk_ml = COALESCE(%(tickets_moneyline)s, target.tickets_dk_ml),
+        cash_dk = COALESCE(%(cash_spread)s, target.cash_dk),
+        cash_dk_t = COALESCE(%(cash_total)s, target.cash_dk_t),
+        cash_dk_ml = COALESCE(%(cash_moneyline)s, target.cash_dk_ml),
+        line_spread_dk = COALESCE(%(line_spread)s, target.line_spread_dk),
+        line_total_dk = COALESCE(%(line_total)s, target.line_total_dk),
+        line_moneyline_dk = COALESCE(%(line_moneyline)s, target.line_moneyline_dk),
         close_spread_pk = COALESCE(target.close_spread_pk, %(line_spread)s),
         close_total_pk = COALESCE(target.close_total_pk, %(line_total)s),
         close_ml_pk = COALESCE(target.close_ml_pk, %(line_moneyline)s),
@@ -241,15 +244,15 @@ WITH candidate AS (
     WHERE NOT EXISTS (SELECT 1 FROM updated)
       AND NOT EXISTS (SELECT 1 FROM updated_tennis)
     ON CONFLICT (home_team, away_team, date) DO UPDATE SET
-        tickets_dk = {freeze_split_col_sql("tickets_dk", "EXCLUDED.tickets_dk", alias="sports.data")},
-        tickets_dk_t = {freeze_split_col_sql("tickets_dk_t", "EXCLUDED.tickets_dk_t", alias="sports.data")},
-        tickets_dk_ml = {freeze_split_col_sql("tickets_dk_ml", "EXCLUDED.tickets_dk_ml", alias="sports.data")},
-        cash_dk = {freeze_split_col_sql("cash_dk", "EXCLUDED.cash_dk", alias="sports.data")},
-        cash_dk_t = {freeze_split_col_sql("cash_dk_t", "EXCLUDED.cash_dk_t", alias="sports.data")},
-        cash_dk_ml = {freeze_split_col_sql("cash_dk_ml", "EXCLUDED.cash_dk_ml", alias="sports.data")},
-        line_spread_dk = {freeze_split_col_sql("line_spread_dk", "EXCLUDED.line_spread_dk", alias="sports.data")},
-        line_total_dk = {freeze_split_col_sql("line_total_dk", "EXCLUDED.line_total_dk", alias="sports.data")},
-        line_moneyline_dk = {freeze_split_col_sql("line_moneyline_dk", "EXCLUDED.line_moneyline_dk", alias="sports.data")},
+        tickets_dk = COALESCE(EXCLUDED.tickets_dk, sports.data.tickets_dk),
+        tickets_dk_t = COALESCE(EXCLUDED.tickets_dk_t, sports.data.tickets_dk_t),
+        tickets_dk_ml = COALESCE(EXCLUDED.tickets_dk_ml, sports.data.tickets_dk_ml),
+        cash_dk = COALESCE(EXCLUDED.cash_dk, sports.data.cash_dk),
+        cash_dk_t = COALESCE(EXCLUDED.cash_dk_t, sports.data.cash_dk_t),
+        cash_dk_ml = COALESCE(EXCLUDED.cash_dk_ml, sports.data.cash_dk_ml),
+        line_spread_dk = COALESCE(EXCLUDED.line_spread_dk, sports.data.line_spread_dk),
+        line_total_dk = COALESCE(EXCLUDED.line_total_dk, sports.data.line_total_dk),
+        line_moneyline_dk = COALESCE(EXCLUDED.line_moneyline_dk, sports.data.line_moneyline_dk),
         close_spread_pk = COALESCE(sports.data.close_spread_pk, EXCLUDED.line_spread_dk),
         close_total_pk = COALESCE(sports.data.close_total_pk, EXCLUDED.line_total_dk),
         close_ml_pk = COALESCE(sports.data.close_ml_pk, EXCLUDED.line_moneyline_dk),

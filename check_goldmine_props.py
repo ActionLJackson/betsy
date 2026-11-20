@@ -304,8 +304,9 @@ def evaluate_goldmine_candidates_for_window(
                 })
 
     # ------------------------------------------------------------------
-    # ENGINE 3: Elite Capper + 50/50 AI + Crowd Confluence (temp.picks)
+    # ENGINE 3: Respected Capper + 50/50 AI + Crowd Confluence (temp.picks)
     # ------------------------------------------------------------------
+    from service_plays_filter import is_capper_allowed_for_ai_service_plays
     cur.execute(
         """
         SELECT p.mid, UPPER(COALESCE(d.sport, p.sport, '')) AS sp, p.expert_name, p.pick_text,
@@ -331,6 +332,9 @@ def evaluate_goldmine_candidates_for_window(
             c_circa_t, lm_tot,
         ) = row
         if gid in already_alerted:
+            continue
+        exp_clean = (expert or "").strip().lower()
+        if exp_clean not in ("drchao", "jonathan davis", "jd") and not is_capper_allowed_for_ai_service_plays(expert or "", conn=cur.connection):
             continue
         ai_50 = _compute_50_50_ai(s_oai, s_cld, s_avg)
         if ai_50 is None:
@@ -527,6 +531,8 @@ def scan_live_goldmine_props(
                         ),
                     )
                     # Also insert individual PROP_ keys so #propawinnabaego can detect exact Gold Bar overlaps
+                    # AND record qualifying Engine 1 / Engine 2 Pikkit props into `temp.picks` at T-30m!
+                    from pikkit_props_store import upsert_qualifying_prop_to_temp_picks
                     for cand in cands:
                         prop_key = make_goldmine_prop_key(
                             gid,
@@ -553,6 +559,28 @@ def scan_live_goldmine_props(
                                 cand["crowd_picks"],
                             ),
                         )
+                        if cand.get("line_value") is not None and cand.get("odds_am") is not None:
+                            try:
+                                upsert_qualifying_prop_to_temp_picks(
+                                    cur,
+                                    sports_data_id=gid,
+                                    sport=sp,
+                                    away_team=away_t,
+                                    home_team=home_t,
+                                    player_name=cand.get("player_name") or "",
+                                    stat_canon=cand.get("stat_type") or "other",
+                                    direction=cand["direction"],
+                                    line_val=float(cand["line_value"]),
+                                    odds_am=int(cand["odds_am"]),
+                                    expert_name="DK Differential",
+                                    prop_source="pikkit_fade",
+                                    pk_over_pct=cand.get("crowd_over_pct"),
+                                    pk_total_picks=cand.get("crowd_picks"),
+                                    score_50_50=cand.get("ai_50_50_score"),
+                                    ai_summary=cand.get("telemetry"),
+                                )
+                            except Exception as rec_exc:
+                                print(f"[goldmine-props] Note recording prop to temp.picks: {rec_exc}")
                     conn.commit()
                     already_alerted_gids.add(gid)
                     posted += 1

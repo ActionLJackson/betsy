@@ -309,8 +309,11 @@ def compute_dk_differential_metrics(
 
 def run_upcoming_curated_prop_ai(conn, ai_limit: int = 3, dry_run: bool = False) -> int:
     """
-    Finds upcoming unscored curated props (DrChao, DK Differential, VSiN, JD) starting
-    within 4 hours and runs `run_pick_pipeline.py --providers openai,claude` on up to `ai_limit`.
+    Finds upcoming unscored curated props and runs `run_pick_pipeline.py --providers openai,claude`:
+      - Respected VSiN cappers (`is_capper_allowed_for_ai_service_plays`) + specialists (`chao`, `jd`, `user_ai`):
+        evaluated up to 4 hours before game time (with Pikkit prop data included as context).
+      - Pikkit / DK / Goldmine / Propawinnabaego props (`dk_diff`, `pikkit_fade`):
+        WAIT until <= 35 minutes (~half an hour) before game time, and ONLY once!
     """
     if ai_limit <= 0:
         return 0
@@ -329,6 +332,8 @@ def run_upcoming_curated_prop_ai(conn, ai_limit: int = 3, dry_run: bool = False)
         except Exception:
             lock_fd = None
 
+    from service_plays_filter import is_capper_allowed_for_ai_service_plays
+
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -343,9 +348,18 @@ def run_upcoming_curated_prop_ai(conn, ai_limit: int = 3, dry_run: bool = False)
               AND COALESCE(d.is_final, FALSE) IS FALSE
               AND LOWER(COALESCE(d.status, 'upcoming')) NOT IN ('inprogress', 'live', 'halftime', 'finished', 'final', 'closed')
               AND d.date >= (NOW() AT TIME ZONE 'America/New_York') - INTERVAL '5 minutes'
-              AND d.date <= (NOW() AT TIME ZONE 'America/New_York') + INTERVAL '240 minutes'
+              AND (
+                  (
+                      COALESCE(p.prop_source, 'vsin') IN ('dk_diff', 'pikkit_fade')
+                      AND d.start_time_confirmed IS TRUE
+                      AND d.date <= (NOW() AT TIME ZONE 'America/New_York') + INTERVAL '35 minutes'
+                  )
+                  OR (
+                      COALESCE(p.prop_source, 'vsin') IN ('chao', 'jd', 'vsin', 'user_ai')
+                      AND d.date <= (NOW() AT TIME ZONE 'America/New_York') + INTERVAL '240 minutes'
+                  )
+              )
               AND (p.score_openai IS NULL OR p.score_claude IS NULL)
-              AND COALESCE(p.prop_source, 'vsin') IN ('chao', 'dk_diff', 'pikkit_fade', 'jd', 'vsin')
               AND NOT EXISTS (
                   SELECT 1 FROM pg_locks
                   WHERE locktype = 'advisory'
@@ -356,17 +370,28 @@ def run_upcoming_curated_prop_ai(conn, ai_limit: int = 3, dry_run: bool = False)
               CASE COALESCE(p.prop_source, 'vsin')
                 WHEN 'chao' THEN 1
                 WHEN 'jd' THEN 2
-                WHEN 'dk_diff' THEN 3
-                WHEN 'pikkit_fade' THEN 4
-                ELSE 5
+                WHEN 'vsin' THEN 3
+                WHEN 'dk_diff' THEN 4
+                WHEN 'pikkit_fade' THEN 5
+                ELSE 6
               END ASC,
               (COALESCE(p.dk_edge_pct, 0) + GREATEST(COALESCE(p.pk_crowd_delta, 0), 0) * 0.15) DESC,
               d.date ASC
             LIMIT %s
             """,
-            (ai_limit,),
+            (max(ai_limit * 4, 15),),
         )
-        queue = cur.fetchall()
+        raw_queue = cur.fetchall()
+
+    queue = []
+    for row in raw_queue:
+        exp_name = row[2] or ""
+        p_src = (row[6] or "vsin").strip().lower()
+        if p_src == "vsin" and not is_capper_allowed_for_ai_service_plays(exp_name, conn=conn):
+            continue
+        queue.append(row)
+        if len(queue) >= ai_limit:
+            break
 
     ran = 0
     for (
@@ -698,60 +723,67 @@ def main() -> int:
                     ),
                 )
 
-            if metrics.get("qualifies"):
-                direction = metrics["direction"]
-                dk_odds_am = metrics["dk_odds_am"]
+            # ONLY record a Pikkit/DK prop as a pick in `temp.picks` when:
+            #   1. The game is within the ~30-minute pre-game window ([-5, 35] minutes before kickoff), AND
+            #   2. The prop meets the criteria to analyze for #goldmine-props or #propawinnabaego!
+            from pikkit_props_store import (
+                does_pikkit_prop_qualify_for_pregame_analysis,
+                upsert_qualifying_prop_to_temp_picks,
+            )
+            g_dt = bg[2]
+            now_et_naive = now_et.replace(tzinfo=None)
+            in_t30m_window = False
+            if isinstance(g_dt, dt.datetime) and g_dt.time() != dt.time(0, 0):
+                mins_to_start = (g_dt.replace(tzinfo=None) - now_et_naive).total_seconds() / 60.0
+                in_t30m_window = (-5.0 <= mins_to_start <= 35.0)
+
+            qual_dir = None
+            if in_t30m_window and pm_match is not None:
+                qual_dir = does_pikkit_prop_qualify_for_pregame_analysis(
+                    sport=sport,
+                    stat_canon=stat_canon,
+                    line_val=dk["line"],
+                    over_odds_am=dk.get("over_am"),
+                    under_odds_am=dk.get("under_am"),
+                    over_pick_pct=pk_over_pct,
+                    paired_picks=pk_slips,
+                )
+
+            if in_t30m_window and qual_dir:
+                direction = qual_dir
+                dk_odds_am = (dk.get("under_am") if direction == "UNDER" else dk.get("over_am")) or metrics.get("dk_odds_am") or -110
                 stat_label = STAT_LABELS.get(stat_canon, stat_canon.replace("_", " ").title())
                 mid = stable_prop_mid(sd_id, p_norm, stat_canon, direction)
                 pick_text = (
                     f"{away_team} at {home_team} {entry['player_name']} "
-                    f"{direction} {dk['line']} ({dk_odds_am:+d}) [ {stat_label} ] "
-                    f"[DK Diff: {metrics['reason_tag']}]"
+                    f"{direction} {dk['line']:g} ({int(dk_odds_am):+d}) [ {stat_label} ]"
                 )
                 if args.dry_run:
-                    print(f"  [DRY-RUN PROMOTE] mid={mid}: {pick_text}")
+                    print(f"  [DRY-RUN T-30m PROMOTE] mid={mid}: {pick_text}")
                     promoted_count += 1
                 else:
-                    cur.execute(
-                        """
-                        INSERT INTO temp.picks (
-                            mid, vsingameid, sports_data_id, sport, expert_name,
-                            pick_text, prop, prop_source, player_name, prop_stat_type,
-                            prop_direction, prop_line, dk_prop_line, dk_prop_odds,
-                            dk_consensus_line, dk_line_diff, dk_edge_pct,
-                            created_at, modified_at
-                        )
-                        VALUES (
-                            %s, %s, %s, %s, 'DK Differential',
-                            %s, TRUE, 'dk_diff', %s, %s,
-                            %s, %s, %s, %s,
-                            %s, %s, %s,
-                            NOW(), NOW()
-                        )
-                        ON CONFLICT (mid) DO UPDATE SET
-                            sports_data_id = EXCLUDED.sports_data_id,
-                            pick_text = EXCLUDED.pick_text,
-                            prop = TRUE,
-                            prop_source = 'dk_diff',
-                            player_name = EXCLUDED.player_name,
-                            prop_stat_type = EXCLUDED.prop_stat_type,
-                            prop_direction = EXCLUDED.prop_direction,
-                            prop_line = EXCLUDED.prop_line,
-                            dk_prop_line = EXCLUDED.dk_prop_line,
-                            dk_prop_odds = EXCLUDED.dk_prop_odds,
-                            dk_consensus_line = EXCLUDED.dk_consensus_line,
-                            dk_line_diff = EXCLUDED.dk_line_diff,
-                            dk_edge_pct = EXCLUDED.dk_edge_pct,
-                            modified_at = NOW()
-                        """,
-                        (
-                            mid, str(dk_id), sd_id, sport,
-                            pick_text, entry["player_name"], stat_canon,
-                            direction, dk["line"], dk["line"], dk_odds_am,
-                            metrics.get("consensus_line"),
-                            metrics.get("dk_line_diff"),
-                            metrics.get("dk_edge_pct"),
-                        ),
+                    upsert_qualifying_prop_to_temp_picks(
+                        cur,
+                        sports_data_id=sd_id,
+                        sport=sport,
+                        away_team=away_team,
+                        home_team=home_team,
+                        player_name=entry["player_name"],
+                        stat_canon=stat_canon,
+                        direction=direction,
+                        line_val=float(dk["line"]),
+                        odds_am=int(dk_odds_am),
+                        vsingameid=str(dk_id),
+                        expert_name="DK Differential",
+                        prop_source="dk_diff",
+                        pk_prop_market_id=int(pm_match[0]) if pm_match else None,
+                        pk_over_pct=pk_over_pct,
+                        pk_total_picks=pk_slips,
+                        dk_prop_line=float(dk["line"]),
+                        dk_prop_odds=int(dk_odds_am),
+                        dk_consensus_line=metrics.get("consensus_line"),
+                        dk_line_diff=metrics.get("dk_line_diff"),
+                        dk_edge_pct=metrics.get("dk_edge_pct"),
                     )
                     promoted_count += 1
 

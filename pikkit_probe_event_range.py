@@ -27,15 +27,14 @@ _PK_PROBE_PREGAME = "%(is_pregame_splits)s IS TRUE"
 
 
 def _pk_split_col_sql(col_name: str, param_expr: str) -> str:
-    return (
-        f"CASE "
-        f"WHEN %(is_pregame_splits)s IS TRUE AND ("
-        f"  {col_name} IS NULL "
-        f"  OR total_wagered_pk IS NULL "
-        f"  OR COALESCE(%(total_wagered_pk)s, 0) >= COALESCE(total_wagered_pk, 0)"
-        f") THEN COALESCE({param_expr}, {col_name}) "
-        f"WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE({col_name}, {param_expr}) "
-        f"ELSE {col_name} END"
+    return freeze_split_col_sql(
+        col_name,
+        param_expr,
+        alias="",
+        new_date_expr="%(game_date)s",
+        pregame_cond=_PK_PROBE_PREGAME,
+        archive_backfill_cond=_PK_PROBE_PREGAME,
+        grace_minutes=15,
     )
 
 

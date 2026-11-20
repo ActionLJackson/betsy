@@ -2529,7 +2529,8 @@ def deduplicate_temp_picks(cursor):
                    p.prediction_openai_text, p.prediction_gemini_text, p.prediction_claude_text,
                    p.slack_message_id, p.result, p.prop, d.date::date AS match_date,
                    p.score_grok, p.prediction_grok_text, p.score_kimi, p.prediction_kimi_text,
-                   p.score_gpt_oss, p.gpt_oss_score, p.prediction_gpt_oss_text, p.gpt_oss_text, p.ai_summary
+                   p.score_gpt_oss, p.gpt_oss_score, p.prediction_gpt_oss_text, p.gpt_oss_text, p.ai_summary,
+                   p.prop_source, p.player_name, p.prop_stat_type, p.prop_direction
             FROM temp.picks p
             LEFT JOIN sports.data d ON p.sports_data_id = d.id
             WHERE p.pick_text IS NOT NULL AND p.pick_text != ''
@@ -2549,14 +2550,29 @@ def deduplicate_temp_picks(cursor):
                 return r[5].date()
             return None
 
+        SYSTEM_PROP_EXPERTS = {"dk differential", "goldmine props", "propawinnabaego", "pikkit fade"}
+        SYSTEM_PROP_SOURCES = {"dk_diff", "pikkit_fade"}
+
         by_expert_pick = defaultdict(list)
         for row in rows:
             expert = row[3]
             raw_text = row[4]
-            clean_txt = re.sub(r'\[(.*?)\]\(/propicks/game/\?[^)]+\)', r'\1', raw_text or "")
-            clean_txt = re.sub(r'\(/propicks/game/\?[^)]+\)', '', clean_txt).strip().lower()
             exp_clean = (expert or "").strip().lower()
-            by_expert_pick[(exp_clean, clean_txt)].append(row)
+            p_src = (row[28] or "").strip().lower() if len(row) > 28 else ""
+            p_name = re.sub(r"[^a-z]+", " ", (row[29] or "").lower()).strip() if len(row) > 29 else ""
+            p_stat = (row[30] or "").strip().lower() if len(row) > 30 else ""
+            p_dir = (row[31] or "").strip().upper() if len(row) > 31 else ""
+            sd_id = row[1]
+
+            if (p_src in SYSTEM_PROP_SOURCES or exp_clean in SYSTEM_PROP_EXPERTS) and sd_id and p_name:
+                # Group all Pikkit / DK Differential / Goldmine / Propawinnabaego props by (game, player, stat, direction)
+                # regardless of volatile slip count or percentage suffixes in pick_text!
+                by_expert_pick[("sys_prop", f"{sd_id}|{p_name}|{p_stat}|{p_dir}")].append(row)
+            else:
+                clean_txt = re.sub(r'\[(.*?)\]\(/propicks/game/\?[^)]+\)', r'\1', raw_text or "")
+                clean_txt = re.sub(r'\(/propicks/game/\?[^)]+\)', '', clean_txt)
+                clean_txt = re.sub(r'\[DK Diff:[^\]]*\]', '', clean_txt, flags=re.IGNORECASE).strip().lower()
+                by_expert_pick[(exp_clean, clean_txt)].append(row)
 
         clusters = []
         for (exp_clean, clean_txt), group in by_expert_pick.items():
@@ -2645,12 +2661,26 @@ def deduplicate_temp_picks(cursor):
             cursor.execute("DELETE FROM temp.picks WHERE mid IN %s;", [tuple(mids_to_delete)])
             print(f"[vsin] Cleaned out {cursor.rowcount} duplicate rows from temp.picks based on match date (merged AI predictions on {merged_count} rows).")
 
-        # Re-align any remaining rows whose mid is non-canonical after repair
+        # Re-align any remaining VSiN rows whose mid is non-canonical after repair.
+        # NEVER rewrite `mid` on non-VSiN rows (DK Differential, Goldmine Props, Propawinnabaego, DrChao, JD, user_ai),
+        # which use stable_prop_mid(sports_data_id, player_norm, stat_canon, direction).
+        NON_VSIN_EXPERTS = {
+            "dk differential", "goldmine props", "propawinnabaego", "pikkit fade",
+            "drchao", "jonathan davis", "jd",
+        }
+        NON_VSIN_SOURCES = {"dk_diff", "pikkit_fade", "chao", "jd", "user_ai", "nhl_niche", "nba_live"}
         cursor.execute("SELECT mid FROM temp.picks WHERE mid IS NOT NULL")
         existing_mids = {r[0] for r in cursor.fetchall()}
-        cursor.execute("SELECT mid, vsingameid, expert_name, pick_text FROM temp.picks WHERE pick_text IS NOT NULL AND pick_text != ''")
+        cursor.execute(
+            "SELECT mid, vsingameid, expert_name, pick_text, prop_source "
+            "FROM temp.picks WHERE pick_text IS NOT NULL AND pick_text != ''"
+        )
         all_rows = cursor.fetchall()
-        for row_mid, vs_id, exp_name, p_text in all_rows:
+        for row_mid, vs_id, exp_name, p_text, p_src in all_rows:
+            if (p_src or "").strip().lower() in NON_VSIN_SOURCES:
+                continue
+            if (exp_name or "").strip().lower() in NON_VSIN_EXPERTS:
+                continue
             canon = pick_mid(vs_id or "", exp_name or "", p_text or "")
             if canon and canon != row_mid and canon not in existing_mids:
                 cursor.execute("UPDATE temp.picks SET mid = %s WHERE mid = %s", (canon, row_mid))
