@@ -13,7 +13,7 @@ import time
 import re
 import datetime
 import shutil
-from threading import Thread
+from threading import Lock, Thread
 
 REPO_DIR = os.path.dirname(os.path.realpath(__file__))
 ANALYSIS_PROVIDERS = {
@@ -120,12 +120,23 @@ load_dotenv(os.path.join(REPO_DIR, ".env.local"))
 load_dotenv(os.path.join(REPO_DIR, "env.txt"))
 
 APP_TOKEN = os.getenv("SLACK_APP_TOKEN")
+GEMINI_APP_TOKEN = os.getenv("GEMINI_SLACK_APP_TOKEN")
+OPENAI_APP_TOKEN = os.getenv("OPENAI_SLACK_APP_TOKEN")
 BOT_TOKEN = os.getenv("PICKALERTS_SLACK_TOKEN") or os.getenv("SLACK_BOT_TOKEN")
 GEMINI_BOT_TOKEN = os.getenv("GEMINI_SLACK_TOKEN") or os.getenv("SLACK_GEMINI_TOKEN") or BOT_TOKEN
 OPENAI_BOT_TOKEN = os.getenv("OPENAI_SLACK_TOKEN") or os.getenv("SLACK_OPENAI_TOKEN") or BOT_TOKEN
+READ_BOT_TOKEN = os.getenv("SLACK_READ_TOKEN") or os.getenv("BETSY3_SLACK_TOKEN")
+if not READ_BOT_TOKEN:
+    try:
+        import backfill_slack_claude_scores as _bf_scores
+        _bf_client = _bf_scores.get_slack_client("CJ6HJ8GAD")
+        if _bf_client and getattr(_bf_client, "token", None):
+            READ_BOT_TOKEN = _bf_client.token
+    except Exception as _bf_err:
+        print(f"Warning resolving fallback SLACK_READ_TOKEN: {_bf_err}")
 
-if not APP_TOKEN:
-    print("Error: SLACK_APP_TOKEN is not set in environment or env.txt.")
+if not APP_TOKEN and not GEMINI_APP_TOKEN:
+    print("Error: Neither SLACK_APP_TOKEN nor GEMINI_SLACK_APP_TOKEN is set in environment or env.txt.")
     sys.exit(1)
 if not BOT_TOKEN:
     print("Error: PICKALERTS_SLACK_TOKEN / SLACK_BOT_TOKEN is not set.")
@@ -135,7 +146,27 @@ if not BOT_TOKEN:
 web_client = WebClient(token=BOT_TOKEN)
 gemini_web_client = WebClient(token=GEMINI_BOT_TOKEN)
 openai_web_client = WebClient(token=OPENAI_BOT_TOKEN)
-socket_client = SocketModeClient(app_token=APP_TOKEN, web_client=web_client)
+read_web_client = WebClient(token=READ_BOT_TOKEN) if READ_BOT_TOKEN else gemini_web_client
+socket_client = SocketModeClient(app_token=APP_TOKEN, web_client=web_client) if APP_TOKEN else None
+gemini_socket_client = (
+    SocketModeClient(app_token=GEMINI_APP_TOKEN, web_client=gemini_web_client)
+    if GEMINI_APP_TOKEN and GEMINI_APP_TOKEN != APP_TOKEN
+    else None
+)
+openai_socket_client = (
+    SocketModeClient(app_token=OPENAI_APP_TOKEN, web_client=openai_web_client)
+    if OPENAI_APP_TOKEN and OPENAI_APP_TOKEN not in (APP_TOKEN, GEMINI_APP_TOKEN)
+    else None
+)
+
+PICKALERTS_BOT_USER_ID = "U0B9MTNSVLG"
+try:
+    _main_auth = web_client.auth_test()
+    if _main_auth and _main_auth.get("user_id"):
+        PICKALERTS_BOT_USER_ID = _main_auth["user_id"]
+        print(f"Resolved Main Slack Bot identity: user={_main_auth.get('user')} user_id={PICKALERTS_BOT_USER_ID}")
+except Exception as _main_err:
+    print(f"Warning resolving Main bot user_id (defaulting to {PICKALERTS_BOT_USER_ID}): {_main_err}")
 
 GEMINI_BOT_USER_ID = "U0B9KM5JP2L"
 try:
@@ -155,7 +186,25 @@ try:
 except Exception as _oai_err:
     print(f"Warning resolving OpenAI bot user_id (defaulting to {OPENAI_BOT_USER_ID}): {_oai_err}")
 
+READ_BOT_USER_ID = "U0BKZ0QHJ78"
+try:
+    _read_auth = read_web_client.auth_test()
+    if _read_auth and _read_auth.get("user_id"):
+        READ_BOT_USER_ID = _read_auth["user_id"]
+        print(f"Resolved Read Slack Bot identity: user={_read_auth.get('user')} user_id={READ_BOT_USER_ID}")
+except Exception as _read_err:
+    print(f"Warning resolving Read bot user_id (defaulting to {READ_BOT_USER_ID}): {_read_err}")
+
+ALL_OUR_BOT_USER_IDS = {
+    PICKALERTS_BOT_USER_ID,
+    GEMINI_BOT_USER_ID,
+    OPENAI_BOT_USER_ID,
+    READ_BOT_USER_ID,
+}
+
 SLACK_GEMINI_CONFIG_PATH = os.path.join(REPO_DIR, "slack_gemini_chat_config.json")
+ACTIVE_CHAT_THREADS_PATH = os.path.join(REPO_DIR, "slack_active_chat_threads.json")
+_CHAT_EVENT_LOCK = Lock()
 _PROCESSED_CHAT_EVENTS = set()
 _MODEL_SHORTCUTS = {
     "argon": "gemini-4-argon-high",
@@ -242,6 +291,106 @@ def save_gemini_chat_config(cfg: dict) -> None:
 def resolve_agy_model_name(raw_name: str) -> str:
     clean = (raw_name or "").strip().lower()
     return _MODEL_SHORTCUTS.get(clean, clean or "gemini-4-argon-high")
+
+
+def resolve_agy_cli_model(model: str, effort: str) -> str:
+    """
+    Antigravity CLI (`agy`) model IDs already encode their effort tier suffix
+    (e.g. `gemini-4-argon-high`, `gpt-oss-120b-medium`), and passing a mismatched
+    `--effort` flag causes `agy` to exit with a conflict error. Resolve `(model, effort)`
+    into a single valid `agy` `--model=<id>` slug.
+    """
+    m = resolve_agy_model_name(model)
+    eff = (effort or "high").strip().lower()
+    if m.startswith("gpt-oss-") or m.startswith("gemini-pro-orchestrator"):
+        return m
+    base = re.sub(r"-(?:low|medium|high|xhigh|max)$", "", m)
+    xhigh_capable = {"gemini-4-neon", "gemini-4-hydrogen"}
+    tiered_families = {
+        "gemini-4-neon",
+        "gemini-4-hydrogen",
+        "gemini-4-argon",
+        "gemini-4-carbon",
+        "gemini-3.8-flash",
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+    }
+    if base in tiered_families:
+        if eff in ("xhigh", "max"):
+            eff = "xhigh" if base in xhigh_capable else "high"
+        elif eff not in ("low", "medium", "high"):
+            eff = "high"
+        return f"{base}-{eff}"
+    return m
+
+
+def load_active_chat_threads() -> dict:
+    if not os.path.isfile(ACTIVE_CHAT_THREADS_PATH):
+        return {}
+    try:
+        with open(ACTIVE_CHAT_THREADS_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            cutoff = time.time() - 172800  # 48h retention
+            return {
+                k: v for k, v in data.items()
+                if isinstance(v, dict) and float(v.get("updated_at") or 0) >= cutoff
+            }
+    except Exception:
+        pass
+    return {}
+
+
+ACTIVE_CHAT_THREADS = load_active_chat_threads()
+
+
+def record_active_chat_thread(channel: str, thread_ts: str, provider: str) -> None:
+    if not channel or not thread_ts:
+        return
+    key = f"{channel}:{thread_ts}"
+    with _CHAT_EVENT_LOCK:
+        ACTIVE_CHAT_THREADS[key] = {
+            "provider": provider,
+            "channel": channel,
+            "thread_ts": thread_ts,
+            "updated_at": time.time(),
+        }
+        if len(ACTIVE_CHAT_THREADS) > 400:
+            cutoff = time.time() - 172800
+            stale = [k for k, v in ACTIVE_CHAT_THREADS.items() if float(v.get("updated_at") or 0) < cutoff]
+            for k in stale:
+                ACTIVE_CHAT_THREADS.pop(k, None)
+        try:
+            with open(ACTIVE_CHAT_THREADS_PATH, "w", encoding="utf-8") as f:
+                json.dump(ACTIVE_CHAT_THREADS, f, indent=2)
+        except Exception as e:
+            print(f"Warning saving active chat threads: {e}")
+
+
+def remove_active_chat_thread(channel: str, thread_ts: str) -> None:
+    key = f"{channel}:{thread_ts}"
+    with _CHAT_EVENT_LOCK:
+        if key in ACTIVE_CHAT_THREADS:
+            ACTIVE_CHAT_THREADS.pop(key, None)
+            try:
+                with open(ACTIVE_CHAT_THREADS_PATH, "w", encoding="utf-8") as f:
+                    json.dump(ACTIVE_CHAT_THREADS, f, indent=2)
+            except Exception:
+                pass
+
+
+def fetch_slack_thread_messages(channel: str, thread_ts: str, limit: int = 25) -> list:
+    for client in (read_web_client, gemini_web_client, web_client):
+        if not client:
+            continue
+        try:
+            res = client.conversations_replies(channel=channel, ts=thread_ts, limit=limit)
+            msgs = res.get("messages", [])
+            if msgs is not None:
+                return msgs
+        except Exception:
+            continue
+    return []
 
 ANALYSIS_JOBS = {
     "openai": {

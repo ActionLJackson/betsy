@@ -60,3 +60,4 @@ cache_sharpapi/
 models/*.pkl
 django/staticfiles/
 slack_cache_*.json.gz
+claude/last_model_used.txt
