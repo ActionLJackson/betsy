@@ -611,11 +611,24 @@ def ops_studio_node_api(request):
 
         # Default: Run via Mac Studio Antigravity CLI (agy)
         agy_bin = os.environ.get("AGY_BIN") or shutil.which("agy") or "/Users/joe/.gemini/bin/agy"
+        cli_model = model
+        if not (cli_model.startswith("gpt-oss-") or cli_model.startswith("gemini-pro-orchestrator")):
+            base_m = re.sub(r"-(?:low|medium|high|xhigh|max)$", "", cli_model)
+            if base_m in {
+                "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-argon",
+                "gemini-4-carbon", "gemini-3.8-flash", "claude-opus-5-5", "claude-sonnet-5-5",
+            }:
+                eff_norm = effort.lower() if effort else "high"
+                if eff_norm in ("xhigh", "max"):
+                    eff_norm = "xhigh" if base_m in {"gemini-4-neon", "gemini-4-hydrogen"} else "high"
+                elif eff_norm not in ("low", "medium", "high"):
+                    eff_norm = "high"
+                cli_model = f"{base_m}-{eff_norm}"
         try:
             res = subprocess.run(
                 [
                     agy_bin, "--print", prompt,
-                    f"--model={model}", f"--effort={effort}",
+                    f"--model={cli_model}",
                     "--print-timeout=220s", "--dangerously-skip-permissions",
                 ],
                 cwd=str(repo),
