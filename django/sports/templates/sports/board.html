@@ -758,6 +758,7 @@
     min-width: 310px;
     max-height: 360px;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     background: rgba(11, 17, 30, 0.98);
     border: 1px solid rgba(56, 189, 248, 0.45);
     border-radius: 10px;
@@ -769,7 +770,8 @@
 .board-autocomplete-dropdown.is-open {
     display: block;
 }
-.ac-item {
+.ac-item,
+.board-ac-item {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -782,7 +784,10 @@
     cursor: pointer;
     transition: background 0.12s ease;
 }
-.ac-item:hover, .ac-item.is-Highlighted {
+.ac-item:hover,
+.ac-item.is-Highlighted,
+.board-ac-item:hover,
+.board-ac-item.is-active {
     background: rgba(56, 189, 248, 0.18);
 }
 .ac-item-left {
@@ -792,30 +797,41 @@
     min-width: 0;
     overflow: hidden;
 }
-.ac-item-sport {
+.ac-item-sport,
+.board-ac-sport {
     font-size: 0.65rem;
     font-weight: 800;
     padding: 1px 5px;
+    margin-right: 6px;
     border-radius: 4px;
     background: rgba(16, 185, 129, 0.2);
     color: #6ee7b7;
     border: 1px solid rgba(16, 185, 129, 0.45);
     flex-shrink: 0;
 }
-.ac-item-matchup {
+.ac-item-matchup,
+.board-ac-matchup {
     font-weight: 700;
     color: #f8fafc;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
-.ac-item-right {
+.ac-item-right,
+.board-ac-meta {
     display: flex;
     align-items: center;
     gap: 6px;
     flex-shrink: 0;
     font-size: 0.7rem;
     color: #94a3b8;
+    white-space: nowrap;
+}
+.board-ac-empty {
+    padding: 10px 12px;
+    font-size: 0.76rem;
+    color: #94a3b8;
+    text-align: center;
 }
 
 /* Top-Right Dual Gap Stack (Total Gap + Avg Gap / Source) */
@@ -825,6 +841,25 @@
     align-items: flex-end;
     gap: 2px;
     line-height: 1.15;
+    border-bottom: none !important;
+}
+.gap-total-lbl {
+    font-size: 0.64rem;
+    font-weight: 700;
+    color: #94a3b8;
+    text-transform: uppercase;
+    margin-right: 2px;
+}
+.gap-avg-pill {
+    font-size: 0.68rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: #cbd5e1;
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-radius: 4px;
+    padding: 1px 5px;
+    white-space: nowrap;
 }
 .gap-total-line {
     font-size: 0.86rem;
@@ -874,6 +909,9 @@
     font-weight: 800 !important;
     letter-spacing: -0.02em !important;
     white-space: nowrap !important;
+    max-width: 47%;
+    overflow: hidden;
+    text-overflow: ellipsis;
     z-index: 3;
     pointer-events: none;
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8) !important;
@@ -895,11 +933,15 @@
     padding: 3px 6px !important;
     min-width: 0 !important;
 }
-.pred-btn-label {
+.pred-btn-label,
+.btn-side-label {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: 750;
+    min-width: 0;
+    flex: 1 1 auto;
+    text-align: left;
 }
 .btn-b-score {
     display: inline-flex;
@@ -988,6 +1030,119 @@
     border-color: #60a5fa;
     color: #ffffff;
     box-shadow: 0 0 10px rgba(59, 130, 246, 0.35);
+}
+
+/* Mobile-First Responsive Layout for Top Control Bar, Autocomplete, Cascading Bars & 3-Col Buttons */
+@media (max-width: 767px) {
+    #board-team-search {
+        flex: 1 1 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        height: 40px !important;
+    }
+    .board-search-input {
+        font-size: 16px !important; /* Prevents iOS Safari auto-zoom on focus */
+    }
+    .board-search-kbd {
+        display: none !important;
+    }
+    .board-autocomplete-dropdown {
+        min-width: 0 !important;
+        width: 100% !important;
+        max-width: calc(100vw - 20px) !important;
+        max-height: 55vh !important;
+    }
+    .board-ac-item,
+    .ac-item {
+        min-height: 42px;
+        padding: 8px 10px;
+        flex-wrap: wrap;
+        gap: 4px 8px;
+    }
+    .board-ac-meta,
+    .ac-item-right {
+        font-size: 0.68rem;
+    }
+    .sort-pill-group {
+        width: 100% !important;
+        gap: 6px !important;
+    }
+    .sharpest-segment-wrap {
+        width: 100% !important;
+        justify-content: space-between !important;
+        padding: 4px 6px !important;
+        box-sizing: border-box !important;
+    }
+    .sharpest-segment-label {
+        font-size: 0.67rem !important;
+        margin-right: 2px !important;
+    }
+    .sharpest-seg-btns {
+        flex: 1 1 auto !important;
+        display: grid !important;
+        grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+        gap: 3px !important;
+    }
+    .sharpest-seg-btn {
+        padding: 6px 3px !important;
+        font-size: 0.71rem !important;
+        text-align: center !important;
+        min-height: 32px;
+    }
+    .sort-pill-group > .sort-pill-btn {
+        flex: 1 1 auto !important;
+        justify-content: center !important;
+        min-height: 36px !important;
+        padding: 5px 8px !important;
+        font-size: 0.73rem !important;
+    }
+    .sort-pill-group > select.compact-select {
+        flex: 1 1 auto !important;
+        min-height: 36px !important;
+        font-size: 0.76rem !important;
+    }
+    .scale-0-100-row {
+        height: 24px !important;
+    }
+    .cas-white-text {
+        font-size: 0.67rem !important;
+    }
+    .cas-white-outside {
+        font-size: 0.64rem !important;
+        max-width: 48% !important;
+    }
+    .prediction-actions.prediction-actions-3col {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto !important;
+        gap: 5px !important;
+    }
+    .prediction-actions-3col .prediction-button {
+        min-height: 40px !important;
+        padding: 4px 6px !important;
+        font-size: 0.74rem !important;
+    }
+    .ai-score-corner-box {
+        min-height: 40px !important;
+        padding: 0 9px !important;
+        font-size: 0.73rem !important;
+    }
+}
+
+@media (max-width: 390px) {
+    .sharpest-segment-label {
+        display: none !important;
+    }
+    .prediction-actions-3col .prediction-button {
+        padding: 4px 5px !important;
+        font-size: 0.70rem !important;
+    }
+    .btn-b-score {
+        font-size: 0.62rem !important;
+        padding: 1px 3px !important;
+    }
+    .ai-score-corner-box {
+        padding: 0 7px !important;
+        font-size: 0.69rem !important;
+    }
 }
 </style>
 {% endblock %}
@@ -2253,7 +2408,7 @@ function triggerRefreshScores(btn) {
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'sports/board.js' %}?v=20261120-redesign-1"></script>
+<script src="{% static 'sports/board.js' %}?v=20261120-mobile-1"></script>
 {% if is_live_board %}
 <script>
 function getLiveCsrf() {

@@ -198,7 +198,7 @@
     }
     .snapshot-side-b-row {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         gap: 6px;
         margin-top: 8px;
     }
@@ -206,6 +206,8 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 4px;
+        min-width: 0;
         padding: 5px 8px;
         border-radius: 6px;
         background: rgba(15, 23, 42, 0.9);
@@ -214,6 +216,12 @@
         font-weight: 700;
         color: #e2e8f0;
         text-decoration: none;
+    }
+    .snapshot-side-b-pill > span:first-child {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
     .snapshot-side-b-pill:hover {
         border-color: #38bdf8;
@@ -229,6 +237,7 @@
         background: rgba(30, 41, 59, 0.95);
         border: 1px solid rgba(148, 163, 184, 0.45);
         color: #f8fafc;
+        flex-shrink: 0;
     }
 
     /* Open-Ended AI Studio & Historical Similarity Section */
@@ -239,7 +248,7 @@
     }
     .prompt-options-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
         gap: 14px;
         margin-top: 12px;
     }
@@ -265,6 +274,7 @@
     }
     .similar-table-wrap {
         overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
         margin-top: 10px;
         border: 1px solid rgba(51, 65, 85, 0.7);
         border-radius: 8px;
@@ -306,6 +316,59 @@
         background: rgba(168, 85, 247, 0.22);
         color: #d8b4fe;
         border: 1px solid rgba(168, 85, 247, 0.5);
+    }
+
+    /* Mobile Responsiveness for 0-50-100% Snapshot, Open-Ended AI Studio & Historical Analogs Table */
+    @media (max-width: 767px) {
+        .prompt-options-grid {
+            grid-template-columns: 1fr !important;
+            gap: 10px;
+        }
+        .prompt-option-card {
+            padding: 12px;
+        }
+        #btn-prompt-best-angle,
+        #btn-find-similar-games,
+        #btn-prompt-similar-ai {
+            width: 100%;
+            min-height: 42px;
+            justify-content: center;
+            text-align: center;
+        }
+        #similar-games-top-n,
+        #similar-games-market,
+        #game-question-input {
+            font-size: 16px !important; /* Prevents iOS Safari auto-zoom on tap */
+        }
+        #game-chat-form {
+            flex-direction: column;
+        }
+        #game-send-btn {
+            width: 100%;
+            min-height: 44px;
+            justify-content: center;
+        }
+        .snapshot-50-card {
+            padding: 8px 9px;
+        }
+        .scale-0-100-row {
+            height: 24px;
+        }
+        .snapshot-side-b-pill {
+            min-height: 38px;
+            padding: 6px 8px;
+            font-size: 0.74rem;
+        }
+        .similar-angle-banner {
+            padding: 10px 11px;
+        }
+        .similar-games-table {
+            font-size: 0.74rem;
+        }
+        .similar-games-table th,
+        .similar-games-table td {
+            padding: 6px 8px;
+        }
     }
 </style>
 {% endblock %}

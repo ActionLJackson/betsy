@@ -641,6 +641,9 @@ function initBoardSearch() {
 
             rowEl.addEventListener("mousedown", (e) => {
                 e.preventDefault();
+            });
+            rowEl.addEventListener("click", (e) => {
+                e.preventDefault();
                 selectAutocompleteItem(item);
             });
             dropdown.appendChild(rowEl);
