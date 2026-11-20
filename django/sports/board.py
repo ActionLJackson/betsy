@@ -2679,15 +2679,16 @@ def build_market(raw, spec):
                 tip_color = "#fcd34d"
 
         # Smart anti-clipping label anchor for 0-50-100% Snapshot view (used on Analysis Page)
+        min_edge_space = 34.0 if is_small_span else 22.0
         if go_left:
-            if x1 >= 21.0:
+            if x1 >= min_edge_space:
                 label_on_left = True
                 label_pos_style = f"right:{round(100.0 - x1 + 1.2, 1)}%;"
             else:
                 label_on_left = False
                 label_pos_style = f"left:{round(x2 + 1.2, 1)}%;"
         else:
-            if x2 <= 79.0:
+            if x2 <= (100.0 - min_edge_space):
                 label_on_left = False
                 label_pos_style = f"left:{round(x2 + 1.2, 1)}%;"
             else:

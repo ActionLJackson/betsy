@@ -90,13 +90,31 @@
         margin-bottom: 6px;
     }
     .snapshot-50-scale-legend {
-        display: flex;
-        justify-content: space-between;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        align-items: center;
+        gap: 6px;
         font-size: 0.65rem;
         font-weight: 800;
         color: #64748b;
-        padding: 0 2px 3px;
-        letter-spacing: 0.03em;
+        padding: 0 2px 4px;
+        letter-spacing: 0.02em;
+    }
+    .snapshot-50-scale-legend > span:first-child {
+        text-align: left;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .snapshot-50-scale-legend > span:nth-child(2) {
+        text-align: center;
+        white-space: nowrap;
+    }
+    .snapshot-50-scale-legend > span:last-child {
+        text-align: right;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
     .scale-0-100-list {
         display: flex;
@@ -105,7 +123,7 @@
     }
     .scale-0-100-row {
         position: relative;
-        height: 22px;
+        height: 24px;
         background: rgba(15, 23, 42, 0.9);
         border: 1px solid rgba(51, 65, 85, 0.65);
         border-radius: 5px;
@@ -164,8 +182,9 @@
     }
     .scale-tip-wrap {
         position: absolute;
-        top: 0;
-        bottom: 0;
+        top: 50%;
+        bottom: auto;
+        transform: translateY(-50%);
         display: inline-flex;
         align-items: center;
         gap: 4px;
@@ -173,20 +192,25 @@
         white-space: nowrap;
         font-size: 0.70rem;
         font-weight: 800;
+        line-height: 1;
+        pointer-events: none;
     }
     .scale-outside-name {
         color: #ffffff;
         font-weight: 800;
+        line-height: 1;
         text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
     }
     .scale-tip-pct {
         color: #ffffff !important;
         font-weight: 800;
+        line-height: 1;
         text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
     }
     .scale-even-center {
         position: absolute;
         inset: 0;
+        transform: none;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -194,6 +218,7 @@
         z-index: 4;
         font-size: 0.71rem;
         font-weight: 800;
+        line-height: 1;
         color: #ffffff;
     }
     .snapshot-side-b-row {
@@ -720,9 +745,9 @@
                         {% endif %}
                     </div>
                     <div class="snapshot-50-scale-legend">
-                        <span style="color: #6ee7b7;">0% &larr; {% if market.key == 'total' %}UNDER{% else %}ROAD ({{ game.away_team }}){% endif %}</span>
+                        <span style="color: #6ee7b7;" title="0% &larr; {% if market.key == 'total' %}UNDER{% else %}ROAD ({{ game.away_team }}){% endif %}">0% &larr; {% if market.key == 'total' %}UNDER{% else %}ROAD ({{ game.away_team }}){% endif %}</span>
                         <span style="color: #f8fafc;">50%</span>
-                        <span style="color: #fcd34d;">{% if market.key == 'total' %}OVER{% else %}HOME ({{ game.home_team }}){% endif %} &rarr; 100%</span>
+                        <span style="color: #fcd34d;" title="{% if market.key == 'total' %}OVER{% else %}HOME ({{ game.home_team }}){% endif %} &rarr; 100%">{% if market.key == 'total' %}OVER{% else %}HOME ({{ game.home_team }}){% endif %} &rarr; 100%</span>
                     </div>
                     <div class="scale-0-100-list" role="group" aria-label="0-50-100% What Side of 50 and Magnitude Snapshot">
                         {% for source in market.sources %}
