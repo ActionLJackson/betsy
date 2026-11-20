@@ -60,25 +60,40 @@ UPDATE_SQL = f"""
             THEN NOW()
             ELSE status_updated_at
         END,
-        status = COALESCE(NULLIF(%(status)s, ''), status),
+        status = CASE
+            WHEN is_final IS TRUE THEN status
+            WHEN status IN ('inprogress', 'halftime') AND %(status)s IN ('notstarted', 'not_started', 'pre_match', 'scheduled') THEN status
+            ELSE COALESCE(NULLIF(%(status)s, ''), status)
+        END,
         is_overtime = CASE 
-            WHEN %(set_time)s IS TRUE AND %(status)s IN ('not_started', 'pre_match', 'scheduled') THEN false
-            ELSE %(is_overtime)s
+            WHEN %(set_time)s IS TRUE AND %(status)s IN ('notstarted', 'not_started', 'pre_match', 'scheduled') THEN false
+            WHEN is_overtime IS TRUE THEN true
+            ELSE COALESCE(%(is_overtime)s, is_overtime)
         END,
         home_score = CASE 
-            WHEN %(set_time)s IS TRUE AND %(status)s IN ('not_started', 'pre_match', 'scheduled') THEN NULL
+            WHEN %(status)s IN ('notstarted', 'not_started', 'pre_match', 'scheduled') AND status NOT IN ('inprogress', 'halftime', 'finished') THEN NULL
+            WHEN %(status)s IN ('notstarted', 'not_started', 'pre_match', 'scheduled') THEN home_score
+            WHEN is_final IS TRUE AND home_score IS NOT NULL THEN home_score
+            WHEN %(is_final)s IS NOT TRUE AND home_score IS NOT NULL AND %(home_score)s IS NOT NULL THEN GREATEST(home_score, %(home_score)s)
             ELSE COALESCE(%(home_score)s, home_score)
         END,
         away_score = CASE 
-            WHEN %(set_time)s IS TRUE AND %(status)s IN ('not_started', 'pre_match', 'scheduled') THEN NULL
+            WHEN %(status)s IN ('notstarted', 'not_started', 'pre_match', 'scheduled') AND status NOT IN ('inprogress', 'halftime', 'finished') THEN NULL
+            WHEN %(status)s IN ('notstarted', 'not_started', 'pre_match', 'scheduled') THEN away_score
+            WHEN is_final IS TRUE AND away_score IS NOT NULL THEN away_score
+            WHEN %(is_final)s IS NOT TRUE AND away_score IS NOT NULL AND %(away_score)s IS NOT NULL THEN GREATEST(away_score, %(away_score)s)
             ELSE COALESCE(%(away_score)s, away_score)
         END,
         home_reg_score = CASE 
-            WHEN %(set_time)s IS TRUE AND %(status)s IN ('not_started', 'pre_match', 'scheduled') THEN NULL
+            WHEN %(status)s IN ('notstarted', 'not_started', 'pre_match', 'scheduled') AND status NOT IN ('inprogress', 'halftime', 'finished') THEN NULL
+            WHEN %(status)s IN ('notstarted', 'not_started', 'pre_match', 'scheduled') THEN home_reg_score
+            WHEN is_final IS TRUE AND home_reg_score IS NOT NULL THEN home_reg_score
             ELSE COALESCE(%(home_reg_score)s, home_reg_score)
         END,
         away_reg_score = CASE 
-            WHEN %(set_time)s IS TRUE AND %(status)s IN ('not_started', 'pre_match', 'scheduled') THEN NULL
+            WHEN %(status)s IN ('notstarted', 'not_started', 'pre_match', 'scheduled') AND status NOT IN ('inprogress', 'halftime', 'finished') THEN NULL
+            WHEN %(status)s IN ('notstarted', 'not_started', 'pre_match', 'scheduled') THEN away_reg_score
+            WHEN is_final IS TRUE AND away_reg_score IS NOT NULL THEN away_reg_score
             ELSE COALESCE(%(away_reg_score)s, away_reg_score)
         END,
         -- STRICT T-0 FREEZE: Pre-game Pikkit handle/tickets/LM freeze once kickoff passes

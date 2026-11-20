@@ -234,24 +234,117 @@ def get_next_available_account() -> dict | None:
     return candidates[0]
 
 
-def send_slack_alert(message: str, channel: str = "betsy-knn") -> bool:
+def _read_saved_channel_ts(channel: str = "betsy-knn") -> str | None:
+    ch_clean = channel.lstrip("#").strip()
+    for base in (REPO_DIR, BASE_DIR, Path.cwd()):
+        ts_file = base / f"slack-msg-ts-{ch_clean}.txt"
+        if ts_file.is_file():
+            try:
+                raw = ts_file.read_text(encoding="utf-8").strip()
+                m = re.search(r"([0-9]+\.[0-9]+)", raw)
+                if m:
+                    return m.group(1)
+            except Exception:
+                pass
+    return None
+
+
+def send_slack_alert(message: str, channel: str = "betsy-knn") -> tuple[bool, str | None]:
     post_slack_script = REPO_DIR / "post_slack.py"
     if not post_slack_script.is_file():
         print(f"[codex_accounts] WARNING: {post_slack_script} not found; cannot send Slack alert.", file=sys.stderr)
-        return False
+        return False, None
 
     cmd = [sys.executable, str(post_slack_script), message, channel]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30, cwd=str(REPO_DIR))
         if proc.returncode == 0:
-            print(f"[codex_accounts] Slack alert posted to #{channel}.", file=sys.stderr)
-            return True
+            m = re.search(r"at ts ([0-9]+\.[0-9]+)", proc.stdout or "")
+            ts = m.group(1) if m else _read_saved_channel_ts(channel)
+            print(f"[codex_accounts] Slack alert posted to #{channel} (ts={ts}).", file=sys.stderr)
+            return True, ts
         else:
             print(f"[codex_accounts] Slack alert exited code {proc.returncode}: {proc.stderr.strip()}", file=sys.stderr)
-            return False
+            return False, None
     except Exception as exc:
         print(f"[codex_accounts] Exception posting Slack alert: {exc}", file=sys.stderr)
+        return False, None
+
+
+def delete_slack_alert(ts: str, channel: str = "betsy-knn") -> bool:
+    if not ts:
         return False
+    post_slack_script = REPO_DIR / "post_slack.py"
+    if not post_slack_script.is_file():
+        return False
+    cmd = [sys.executable, str(post_slack_script), "--delete-ts", str(ts), "-c", channel]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=20, cwd=str(REPO_DIR))
+        if proc.returncode == 0:
+            print(f"[codex_accounts] Deleted previous Codex warning message from #{channel} (ts={ts}).", file=sys.stderr)
+            return True
+    except Exception as exc:
+        print(f"[codex_accounts] Warning deleting Slack alert ts={ts}: {exc}", file=sys.stderr)
+    return False
+
+
+def _delete_recent_codex_warnings_from_channel(channel_name: str = "betsy-knn", max_delete: int = 5) -> int:
+    """Deletes the last saved warning message timestamp in #betsy-knn."""
+    deleted = 0
+    saved_ts = _read_saved_channel_ts(channel_name)
+    if saved_ts and delete_slack_alert(saved_ts, channel=channel_name):
+        deleted += 1
+    return deleted
+
+
+def mark_codex_working() -> bool:
+    """
+    Called when a Codex CLI invocation succeeds.
+    If a Codex rate-limit / quota warning was active:
+      1. Deletes the last warning message(s) from #betsy-knn.
+      2. Resets warning_sent = False so a future outage can alert once again.
+      3. Clears cooldown on the active account.
+    """
+    import fcntl
+    ensure_accounts_dir()
+    lock_file = ACCOUNTS_DIR / "account_state.lock"
+    with lock_file.open("a+", encoding="utf-8") as lf:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        try:
+            state = load_state()
+            had_warning = bool(state.get("warning_sent") or state.get("last_warning_ts") or state.get("active_warning_messages"))
+            active_acc = state.get("active_account")
+            cooldowns = state.get("cooldowns") or {}
+            had_cooldown = bool(active_acc and active_acc in cooldowns)
+            if not had_warning and not had_cooldown:
+                return False
+
+            # Delete tracked warning messages
+            deleted_any = False
+            msgs = list(state.get("active_warning_messages") or [])
+            last_ts = state.get("last_warning_ts")
+            if last_ts and not any(m.get("ts") == last_ts for m in msgs):
+                msgs.append({"channel": state.get("last_warning_channel") or "betsy-knn", "ts": last_ts})
+
+            for item in msgs:
+                ts = item.get("ts")
+                ch = item.get("channel") or "betsy-knn"
+                if ts and delete_slack_alert(ts, channel=ch):
+                    deleted_any = True
+
+            if had_warning and not deleted_any:
+                _delete_recent_codex_warnings_from_channel("betsy-knn", max_delete=1)
+
+            state["warning_sent"] = False
+            state["last_warning_ts"] = None
+            state["active_warning_messages"] = []
+            if active_acc and active_acc in cooldowns:
+                cooldowns.pop(active_acc, None)
+                state["cooldowns"] = cooldowns
+            save_state(state)
+            return True
+        finally:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
 
 
 def handle_rate_limit(error_text: str = "", model: str = "gpt-6-astra") -> bool:
@@ -262,57 +355,97 @@ def handle_rate_limit(error_text: str = "", model: str = "gpt-6-astra") -> bool:
     3. Finds the next available fresh account from ~/.codex/accounts/.
     4. If found:
        - Switches to the new account.
-       - Sends Slack notification on #betsy-knn.
+       - Sends Slack notification on #betsy-knn (at most once per rotation).
        - Returns True (caller can retry execution).
     5. If no other account available:
-       - Sends urgent Slack alert on #betsy-knn requesting manual re-login.
+       - Sends urgent Slack alert on #betsy-knn ONE TIME ONLY and stops sending duplicates.
+       - Stores the Slack message ts so mark_codex_working() can delete it once Codex recovers.
        - Returns False.
     """
-    state = load_state()
-    current_acc = state.get("active_account")
-    current_id = get_current_account_id()
+    import fcntl
+    ensure_accounts_dir()
+    lock_file = ACCOUNTS_DIR / "account_state.lock"
+    with lock_file.open("a+", encoding="utf-8") as lf:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        try:
+            state = load_state()
+            current_acc = state.get("active_account")
+            current_id = get_current_account_id()
 
-    if not current_acc:
-        # Match by ID
-        for acc in list_accounts():
-            if acc.get("account_id") == current_id:
-                current_acc = acc["name"]
-                break
-        if not current_acc:
-            current_acc = f"account_id_{current_id[:8]}" if current_id else "primary"
+            if not current_acc:
+                for acc in list_accounts():
+                    if acc.get("account_id") == current_id:
+                        current_acc = acc["name"]
+                        break
+                if not current_acc:
+                    current_acc = f"account_id_{current_id[:8]}" if current_id else "primary"
 
-    # Mark current account on cooldown
-    mark_account_429(current_acc, cooldown_hours=2.0)
+            # Mark current account on cooldown
+            cooldowns = state.get("cooldowns", {})
+            cooldowns[current_acc] = time.time() + (2.0 * 3600)
+            state["cooldowns"] = cooldowns
+            save_state(state)
 
-    next_acc = get_next_available_account()
-    if next_acc:
-        next_name = next_acc["name"]
-        print(f"[codex_accounts] 429 on '{current_acc}'. Swapping to fresh account '{next_name}'...", file=sys.stderr)
-        switched = switch_account(next_name)
-        if switched:
+            next_acc = get_next_available_account()
+            if next_acc:
+                next_name = next_acc["name"]
+                print(f"[codex_accounts] 429 on '{current_acc}'. Swapping to fresh account '{next_name}'...", file=sys.stderr)
+                switched = switch_account(next_name)
+                if switched:
+                    state = load_state()
+                    if not state.get("warning_sent"):
+                        msg = (
+                            f"⚠️ *Codex Rate Limit (429)* on model `{model}`.\n"
+                            f"• Rate-limited account: `{current_acc}`\n"
+                            f"• Automatically rotated to: `{next_name}`\n"
+                            f"• Retrying analysis now..."
+                        )
+                        ok, ts = send_slack_alert(msg, channel="betsy-knn")
+                        if ok:
+                            state["warning_sent"] = True
+                            state["last_warning_ts"] = ts
+                            state["last_warning_channel"] = "betsy-knn"
+                            if ts:
+                                state["active_warning_messages"] = (state.get("active_warning_messages") or []) + [
+                                    {"channel": "betsy-knn", "ts": ts, "sent_at": time.time()}
+                                ]
+                            save_state(state)
+                    return True
+
+            # No alternate account available — send ONE warning and then stop
+            state = load_state()
+            if state.get("warning_sent"):
+                print(
+                    f"[codex_accounts] Codex warning already sent once for current outage "
+                    f"(ts={state.get('last_warning_ts')}); suppressing duplicate Slack alert.",
+                    file=sys.stderr,
+                )
+                return False
+
+            all_accounts = list_accounts()
+            count = len(all_accounts)
             msg = (
-                f"⚠️ *Codex Rate Limit (429)* on model `{model}`.\n"
-                f"• Rate-limited account: `{current_acc}`\n"
-                f"• Automatically rotated to: `{next_name}`\n"
-                f"• Retrying analysis now..."
+                f"🚨 *Codex 429 Rate Limit Alert (#betsy-knn)*\n"
+                f"Codex encountered a 429 / usage quota limit using `{model}` on account `{current_acc}`.\n"
+                f"• Accounts registered in `~/.codex/accounts/`: {count}\n"
+                f"• Status: No other fresh accounts available (all in cooldown or none configured).\n"
+                f"• *Action Required*: Please run `codex logout && codex login` on the machine with a fresh account, "
+                f"or save other account credentials to `~/.codex/accounts/`.\n"
+                f"• Error snippet: `{error_text[:200].strip() if error_text else 'Rate limit exceeded (429)'}`"
             )
-            send_slack_alert(msg, channel="betsy-knn")
-            return True
-
-    # No alternate account available
-    all_accounts = list_accounts()
-    count = len(all_accounts)
-    msg = (
-        f"🚨 *Codex 429 Rate Limit Alert (#betsy-knn)*\n"
-        f"Codex encountered a 429 / usage quota limit using `{model}` on account `{current_acc}`.\n"
-        f"• Accounts registered in `~/.codex/accounts/`: {count}\n"
-        f"• Status: No other fresh accounts available (all in cooldown or none configured).\n"
-        f"• *Action Required*: Please run `codex logout && codex login` on the machine with a fresh account, "
-        f"or save other account credentials to `~/.codex/accounts/`.\n"
-        f"• Error snippet: `{error_text[:200].strip() if error_text else 'Rate limit exceeded (429)'}`"
-    )
-    send_slack_alert(msg, channel="betsy-knn")
-    return False
+            ok, ts = send_slack_alert(msg, channel="betsy-knn")
+            if ok:
+                state["warning_sent"] = True
+                state["last_warning_ts"] = ts
+                state["last_warning_channel"] = "betsy-knn"
+                if ts:
+                    state["active_warning_messages"] = (state.get("active_warning_messages") or []) + [
+                        {"channel": "betsy-knn", "ts": ts, "sent_at": time.time()}
+                    ]
+                save_state(state)
+            return False
+        finally:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
 
 
 def main():
@@ -334,6 +467,8 @@ def main():
     p_handle = subparsers.add_parser("handle-429", help="Trigger 429 handler (for scripts)")
     p_handle.add_argument("--error", default="", help="Error output snippet")
     p_handle.add_argument("--model", default="gpt-6-astra", help="Model name")
+
+    subparsers.add_parser("mark-working", help="Mark Codex as online/working and delete the last warning message from Slack")
 
     args = parser.parse_args()
 
@@ -381,6 +516,10 @@ def main():
     elif args.command == "handle-429":
         rotated = handle_rate_limit(error_text=args.error, model=args.model)
         sys.exit(0 if rotated else 1)
+
+    elif args.command == "mark-working":
+        mark_codex_working()
+        sys.exit(0)
 
     else:
         parser.print_help()

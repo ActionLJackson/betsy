@@ -8,15 +8,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-try:
-    from codex_accounts import is_rate_limit_error, handle_rate_limit
-except ImportError:
-    from openai.codex_accounts import is_rate_limit_error, handle_rate_limit
-
-
-
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
+from codex_accounts import is_rate_limit_error, handle_rate_limit, mark_codex_working
 DEFAULT_MODELS = ("gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-luna", "gpt-5.6-terra")
 
 PREDICTION_SCHEMA = {
@@ -329,6 +326,7 @@ def generate():
                 if proc.returncode == 0 and isinstance(parsed_json, dict) and "analysis" in parsed_json:
                     prediction = parsed_json
                     model_used = model
+                    mark_codex_working()
                     break
                 else:
                     err_msg = proc.stderr.strip() or proc.stdout.strip() or f"Process exited with code {proc.returncode}"
@@ -358,6 +356,7 @@ def generate():
                                             if isinstance(retry_json, dict) and "analysis" in retry_json:
                                                 prediction = retry_json
                                                 model_used = model
+                                                mark_codex_working()
                                                 break
                                         except json.JSONDecodeError:
                                             pass
@@ -369,11 +368,15 @@ def generate():
                                             if isinstance(retry_json, dict) and "analysis" in retry_json:
                                                 prediction = retry_json
                                                 model_used = model
+                                                mark_codex_working()
                                                 break
                                         except json.JSONDecodeError:
                                             pass
                             except Exception as retry_exc:
                                 print(f"[openai-business] WARNING: Retry after account rotation failed: {retry_exc}", file=sys.stderr)
+                        else:
+                            print("[openai-business] No alternate Codex account available; stopping candidate loop.", file=sys.stderr)
+                            break
 
             except subprocess.TimeoutExpired:
                 print(f"[openai-business] WARNING: {model} timed out after {timeout}s; trying next model.", file=sys.stderr)

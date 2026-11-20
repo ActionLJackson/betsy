@@ -148,6 +148,7 @@ for RAW_MODEL in "${MODEL_CANDIDATES[@]}"; do
     if [ -s answer_approval.html ]; then
       MODEL_USED="$MODEL"
       rm -f tmp_codex_err.txt
+      python3 "${SCRIPT_DIR}/codex_accounts.py" mark-working >/dev/null 2>&1 || true
       break
     fi
   fi
@@ -161,9 +162,14 @@ for RAW_MODEL in "${MODEL_CANDIDATES[@]}"; do
       if echo "$COMBINED_PROMPT" | "$CODEX_BIN" $SEARCH_FLAG exec -m "$MODEL" -c "model_reasoning_effort=$REASONING_EFFORT" -c "web_search=\"$WEB_SEARCH_MODE\"" --ephemeral --dangerously-bypass-approvals-and-sandbox -o answer_approval.html; then
         if [ -s answer_approval.html ]; then
           MODEL_USED="$MODEL"
+          python3 "${SCRIPT_DIR}/codex_accounts.py" mark-working >/dev/null 2>&1 || true
           break
         fi
       fi
+    else
+      echo "No alternate Codex account available; skipping remaining Codex models."
+      CODEX_CREDITS_EMPTY=1
+      break
     fi
   fi
   echo "Model $MODEL failed; trying the next candidate."

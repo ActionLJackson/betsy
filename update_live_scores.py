@@ -2394,7 +2394,18 @@ def sync_nhl_exact_odds(conn, target_date=None, dry_run=False):
 
                 if any(v is not None for v in (home_sp, home_sp_j, away_sp_j, tot_line, over_tot_j, under_tot_j, home_ml)):
                     if not dry_run:
-                        is_live_state = str(g_status or "").lower() in ("inprogress", "halftime", "live", "in_progress")
+                        is_live_state = (
+                            str(g_status or "").lower() in ("inprogress", "halftime", "live", "in_progress")
+                            or bool(g_final)
+                            or is_kicked_off_py(g_date, status=g_status, is_final=bool(g_final))
+                        )
+                        pre_sp = home_sp if (not is_live_state and home_sp is not None and abs(float(home_sp)) == 1.5) else None
+                        pre_sp_j = home_sp_j if not is_live_state else None
+                        pre_away_sp_j = away_sp_j if not is_live_state else None
+                        pre_tot = tot_line if (not is_live_state and tot_line is not None and 4.5 <= float(tot_line) <= 7.5) else None
+                        pre_over_j = over_tot_j if not is_live_state else None
+                        pre_under_j = under_tot_j if not is_live_state else None
+                        pre_ml = home_ml if not is_live_state else None
                         cur.execute("""
                             UPDATE sports.data
                             SET line_spread_dk = COALESCE(%s, line_spread_dk),
@@ -2414,9 +2425,9 @@ def sync_nhl_exact_odds(conn, target_date=None, dry_run=False):
                                 live_odds_book = CASE WHEN %s THEN COALESCE(live_odds_book, 'bovada') ELSE live_odds_book END
                             WHERE id = %s
                         """, (
-                            home_sp, home_sp_j, home_sp_j, away_sp_j,
-                            tot_line, over_tot_j, over_tot_j, under_tot_j,
-                            home_ml,
+                            pre_sp, pre_sp_j, pre_sp_j, pre_away_sp_j,
+                            pre_tot, pre_over_j, pre_over_j, pre_under_j,
+                            pre_ml,
                             is_live_state, home_sp,
                             is_live_state, home_sp_j,
                             is_live_state, tot_line,

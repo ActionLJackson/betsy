@@ -470,12 +470,17 @@ def parse_covers_pregame_datetime(
 
 def parse_covers_live_telemetry(card: BeautifulSoup) -> Dict[str, Any]:
     """
-    Extracts live game clock/period, scores, "Trending to" total projection, and
-    "Cover By" margin from a live or final Covers `<article class="gamebox">`.
+    Extracts live game clock/period, scores, regulation scores, overtime flag,
+    "Trending to" total projection, and "Cover By" margin from a live or final
+    Covers `<article class="gamebox">`.
     """
-    classes = set(card.get("class") or [])
+    classes = {c.lower() for c in (card.get("class") or [])}
     is_ingame = "ingamebox" in classes
     is_postgame = "postgamebox" in classes
+    is_nhl = "nhl" in classes
+    is_ncaab = "ncaab" in classes
+    is_mlb = "mlb" in classes
+    reg_periods = 3 if is_nhl else (2 if is_ncaab else (9 if is_mlb else 4))
 
     away_score: Optional[float] = None
     home_score: Optional[float] = None
@@ -488,9 +493,89 @@ def parse_covers_live_telemetry(card: BeautifulSoup) -> Dict[str, Any]:
         except (ValueError, TypeError):
             pass
 
+    # Parse period-by-period boxscore table when present on the card
+    completed_reg_periods = 0
+    has_period_table = False
+    has_ot_period = False
+    away_reg_sum = 0
+    home_reg_sum = 0
+    away_reg_score: Optional[int] = None
+    home_reg_score: Optional[int] = None
+
+    score_table = card.select_one(".scoring-and-betgraph-btn-container table") or card.find("table")
+    if score_table:
+        ths = [th.get_text(" ", strip=True).upper() for th in score_table.select("thead th")]
+        trs = score_table.select("tbody tr")
+        if ths and len(trs) >= 2:
+            away_cells = [td.get_text(" ", strip=True) for td in trs[0].find_all(["th", "td"])]
+            home_cells = [td.get_text(" ", strip=True) for td in trs[1].find_all(["th", "td"])]
+            for col_idx in range(1, min(len(ths), len(away_cells), len(home_cells))):
+                hdr = ths[col_idx].strip()
+                if hdr in ("", "TEAM", "SCORE", "T", "TOT", "TOTAL", "R", "H", "E"):
+                    continue
+                has_period_table = True
+                a_txt = away_cells[col_idx].strip()
+                h_txt = home_cells[col_idx].strip()
+                a_val: Optional[int] = None
+                h_val: Optional[int] = None
+                if re.match(r"^\d+$", a_txt) and re.match(r"^\d+$", h_txt):
+                    a_val = int(a_txt)
+                    h_val = int(h_txt)
+                if hdr.isdigit():
+                    p_num = int(hdr)
+                    if p_num <= reg_periods:
+                        if a_val is not None and h_val is not None:
+                            completed_reg_periods += 1
+                            away_reg_sum += a_val
+                            home_reg_sum += h_val
+                    else:
+                        if a_val is not None or h_val is not None:
+                            has_ot_period = True
+                elif re.search(r"\b(?:\d*\s*OT|OVERTIME|SO|SHOOTOUT)\b", hdr, re.IGNORECASE):
+                    if a_val is not None or h_val is not None or (a_txt not in ("", "-") or h_txt not in ("", "-")):
+                        has_ot_period = True
+
     live_clock: Optional[str] = None
     status_str: Optional[str] = None
     is_overtime: Optional[bool] = None
+
+    if is_postgame:
+        pg_el = card.select_one(".post-game-status, .postgame-status, .gamebox-status")
+        pg_txt = pg_el.get_text(" ", strip=True) if pg_el else ""
+        has_final_badge = bool(re.search(r"\bfinal\b", pg_txt, re.IGNORECASE))
+        is_tied_non_draw_sport = (
+            away_score is not None
+            and home_score is not None
+            and away_score == home_score
+            and ("nhl" in classes or "nba" in classes or "ncaab" in classes or "mlb" in classes or "wnba" in classes)
+        )
+        incomplete_nhl_reg = (
+            is_nhl
+            and has_period_table
+            and completed_reg_periods < 3
+        )
+        if not has_final_badge or away_score is None or home_score is None or is_tied_non_draw_sport or incomplete_nhl_reg:
+            # Guard against premature/false postgame finalization (e.g. NHL intermission or tied end of regulation)
+            is_postgame = False
+            if away_score is not None and home_score is not None:
+                is_ingame = True
+        else:
+            status_str = "finished"
+            if (
+                re.search(r"\bfinal\s*(?:[/\-•(\s]+)?\s*(?:\d*\s*ot|overtime|so|shootout)\b", pg_txt, re.IGNORECASE)
+                or has_ot_period
+            ):
+                is_overtime = True
+            else:
+                is_overtime = False
+
+            if is_overtime is False:
+                away_reg_score = int(round(away_score))
+                home_reg_score = int(round(home_score))
+            elif completed_reg_periods >= reg_periods:
+                away_reg_score = away_reg_sum
+                home_reg_score = home_reg_sum
+
     if is_ingame:
         st_el = card.select_one(".ingame-status")
         tm_el = card.select_one(".ingame-time")
@@ -498,35 +583,58 @@ def parse_covers_live_telemetry(card: BeautifulSoup) -> Dict[str, Any]:
         tm_txt = tm_el.get_text(" ", strip=True) if tm_el else ""
         # Strip leading "Live •" or "LIVE" prefix from period label
         period_clean = re.sub(r"^live\s*[•·\-]?\s*", "", st_txt, flags=re.IGNORECASE).strip()
+        is_end_token = tm_txt.lower() in ("end", "end of period", "int", "intermission")
+
         if period_clean and tm_txt:
             if tm_txt.lower() in ("half", "halftime"):
                 live_clock = "Halftime"
-            elif tm_txt.lower() == "end":
-                live_clock = f"End {period_clean}"
+            elif is_end_token:
+                if is_nhl and period_clean.lower() in ("1st", "2nd"):
+                    live_clock = f"{period_clean} INT"
+                else:
+                    live_clock = f"End {period_clean}"
             else:
                 live_clock = f"{period_clean} • {tm_txt}"
         elif period_clean:
             live_clock = period_clean
         elif tm_txt:
-            live_clock = "Halftime" if tm_txt.lower() in ("half", "halftime") else tm_txt
+            if tm_txt.lower() in ("half", "halftime"):
+                live_clock = "Halftime"
+            elif is_end_token:
+                # Covers drops the period from .ingame-status during NHL intermissions (.ingame-status="Live", .ingame-time="End")
+                if completed_reg_periods == 1:
+                    live_clock = "1st INT" if is_nhl else "End 1st"
+                elif completed_reg_periods == 2:
+                    live_clock = "2nd INT" if is_nhl else ("Halftime" if is_ncaab else "End 2nd")
+                elif completed_reg_periods == 3:
+                    live_clock = "End 3rd"
+                elif completed_reg_periods >= 4:
+                    live_clock = "End OT" if is_nhl else f"End {completed_reg_periods}th"
+                else:
+                    live_clock = "INT" if is_nhl else "End of Period"
+            else:
+                live_clock = tm_txt
         else:
-            live_clock = "LIVE"
+            if completed_reg_periods == 1 and is_nhl:
+                live_clock = "1st INT"
+            elif completed_reg_periods == 2 and is_nhl:
+                live_clock = "2nd INT"
+            elif completed_reg_periods >= 3 and is_nhl and away_score == home_score:
+                live_clock = "OT"
+            else:
+                live_clock = "LIVE"
 
-        if period_clean and re.search(r"\b(?:\d*\s*ot|overtime|so|shootout)\b", period_clean, re.IGNORECASE):
+        if (period_clean and re.search(r"\b(?:\d*\s*ot|overtime|so|shootout)\b", period_clean, re.IGNORECASE)) or has_ot_period:
             is_overtime = True
+
+        if completed_reg_periods >= reg_periods:
+            away_reg_score = away_reg_sum
+            home_reg_score = home_reg_sum
 
         if live_clock and "half" in live_clock.lower():
             status_str = "halftime"
         else:
             status_str = "inprogress"
-    elif is_postgame:
-        status_str = "finished"
-        pg_el = card.select_one(".postgame-status, .gamebox-status")
-        pg_txt = pg_el.get_text(" ", strip=True) if pg_el else card.get_text(" ", strip=True)
-        if re.search(r"\bfinal\s*(?:[/\-•(\s]+)\s*(?:\d*\s*ot|overtime|so|shootout)\b", pg_txt, re.IGNORECASE):
-            is_overtime = True
-        elif re.search(r"\bfinal\b", pg_txt, re.IGNORECASE):
-            is_overtime = False
 
     trending_total: Optional[float] = None
     trending_to: Optional[str] = None
@@ -565,6 +673,8 @@ def parse_covers_live_telemetry(card: BeautifulSoup) -> Dict[str, Any]:
         "is_overtime": is_overtime,
         "away_score": away_score,
         "home_score": home_score,
+        "away_reg_score": away_reg_score,
+        "home_reg_score": home_reg_score,
         "live_clock": live_clock,
         "trending_total": trending_total,
         "trending_to": trending_to,
@@ -1040,12 +1150,14 @@ def scrape_covers_sport_matchups(
         parts = [p.strip() for p in header_txt.split("@", 1)]
         raw_away, raw_home = parts[0], parts[1]
 
-        # Filter out non-D1 exhibition games in NCAAB (CBB)
-        away_conf = (card.get("data-awayconference") or "").strip().lower()
-        home_conf = (card.get("data-homeconference") or "").strip().lower()
+        # Filter out non-D1 exhibition games in NCAAB (CBB) when seeding pre-game cards
+        away_conf = re.sub(r"-conference$", "", (card.get("data-awayconference") or "").strip().lower())
+        home_conf = re.sub(r"-conference$", "", (card.get("data-homeconference") or "").strip().lower())
         pregame_odds = parse_covers_pregame_card_odds(card, sport)
+        card_classes = {c.lower() for c in (card.get("class") or [])}
+        is_live_or_post_card = ("ingamebox" in card_classes) or ("postgamebox" in card_classes)
 
-        if sport == "CBB":
+        if sport == "CBB" and not is_live_or_post_card:
             if (away_conf not in NCAAB_D1_CONFERENCES or home_conf not in NCAAB_D1_CONFERENCES) and not pregame_odds["has_odds"]:
                 stats["skipped_non_d1"] += 1
                 continue
@@ -1153,13 +1265,46 @@ def scrape_covers_sport_matchups(
             # Determine scores oriented to existing row
             a_sc = live_info["away_score"]
             h_sc = live_info["home_score"]
-            if is_inverted and a_sc is not None and h_sc is not None:
-                a_sc, h_sc = h_sc, a_sc
+            a_reg = live_info.get("away_reg_score")
+            h_reg = live_info.get("home_reg_score")
+            if is_inverted:
+                if a_sc is not None and h_sc is not None:
+                    a_sc, h_sc = h_sc, a_sc
+                if a_reg is not None and h_reg is not None:
+                    a_reg, h_reg = h_reg, a_reg
+
+            eff_status = live_info["status"]
+            eff_clock = live_info["live_clock"]
+            # Guard against cross-date false finalization or premature finalization (<105 min after confirmed start)
+            if (
+                eff_status in ("finished", "inprogress", "halftime")
+                and existing_dt is not None
+                and existing_dt.time() != dt.time(0, 0)
+                and bool(existing.get("start_time_confirmed"))
+                and str(existing.get("covers_id") or "") != str(covers_id or "")
+                and existing_dt.date() != target_date
+            ):
+                # Do not apply live/postgame score from target_date to an unlinked game confirmed on a different calendar date
+                continue
+
+            if (
+                eff_status == "finished"
+                and new_dt_val is not None
+                and new_dt_val.time() != dt.time(0, 0)
+                and bool(existing.get("start_time_confirmed") or time_confirmed)
+            ):
+                now_naive_et = dt.datetime.now(NY_TZ).replace(tzinfo=None)
+                elapsed_min = (now_naive_et - new_dt_val).total_seconds() / 60.0
+                if elapsed_min < 105:
+                    # Premature finalization guard: game started <105 minutes ago
+                    eff_status = "inprogress" if elapsed_min >= -5 else None
+                    if eff_status == "inprogress" and not eff_clock:
+                        eff_clock = "INT" if sport == "NHL" else "LIVE"
 
             if dry_run:
                 print(
                     f"  [DRY-RUN Update] {sport} #{gid}: {existing['away_team']} @ {existing['home_team']} "
-                    f"(covers_id={covers_id}, live_clock={live_info['live_clock']!r}, trending_to={live_info['trending_to']!r}, "
+                    f"(covers_id={covers_id}, status={eff_status!r}, live_clock={eff_clock!r}, trending_to={live_info['trending_to']!r}, "
                     f"logos=({eff_away_logo}, {eff_home_logo}))"
                 )
                 stats["updated"] += 1
@@ -1202,13 +1347,15 @@ def scrape_covers_sport_matchups(
                     END,
                     is_overtime = COALESCE(%s, is_overtime),
                     away_score = CASE
-                        WHEN %s IS NOT NULL AND (is_final IS NOT TRUE OR away_score IS NULL) THEN %s
+                        WHEN %s IS NOT NULL AND (is_final IS NOT TRUE OR away_score IS NULL OR %s = 'finished') THEN %s
                         ELSE away_score
                     END,
                     home_score = CASE
-                        WHEN %s IS NOT NULL AND (is_final IS NOT TRUE OR home_score IS NULL) THEN %s
+                        WHEN %s IS NOT NULL AND (is_final IS NOT TRUE OR home_score IS NULL OR %s = 'finished') THEN %s
                         ELSE home_score
                     END,
+                    away_reg_score = COALESCE(%s, away_reg_score),
+                    home_reg_score = COALESCE(%s, home_reg_score),
                     live_clock = CASE
                         WHEN %s IN ('inprogress', 'halftime') THEN %s
                         WHEN %s = 'finished' THEN NULL
@@ -1239,20 +1386,24 @@ def scrape_covers_sport_matchups(
                     (-pregame_odds["home_spread_line"] if is_inverted and pregame_odds["home_spread_line"] is not None else pregame_odds["home_spread_line"]),
                     pregame_odds["total_line"],
                     pregame_odds["home_ml_line"],
-                    live_info["status"],
-                    live_info["status"],
-                    live_info["status"],
-                    live_info["status"],
-                    live_info["status"],
-                    live_info["status"],
+                    eff_status,
+                    eff_status,
+                    eff_status,
+                    eff_status,
+                    eff_status,
+                    eff_status,
                     live_info["is_overtime"],
                     a_sc,
+                    eff_status,
                     a_sc,
                     h_sc,
+                    eff_status,
                     h_sc,
-                    live_info["status"],
-                    live_info["live_clock"],
-                    live_info["status"],
+                    a_reg,
+                    h_reg,
+                    eff_status,
+                    eff_clock,
+                    eff_status,
                     live_info["trending_total"],
                     live_info["trending_to"],
                     live_info["covers_cover_by"],
@@ -1260,13 +1411,13 @@ def scrape_covers_sport_matchups(
                 ),
             )
             stats["updated"] += 1
-            if live_info["is_ingame"]:
+            if eff_status in ("inprogress", "halftime"):
                 stats["live_updated"] += 1
                 print(
                     f"  🔴 [Covers LIVE] {sport} #{gid}: {existing['away_team']} {a_sc} @ {existing['home_team']} {h_sc} "
-                    f"| {live_info['live_clock']} | {live_info['trending_to'] or 'N/A'}"
+                    f"| {eff_clock} | {live_info['trending_to'] or 'N/A'}"
                 )
-            elif live_info["status"] == "finished" and not existing.get("is_final") and a_sc is not None and h_sc is not None:
+            elif eff_status == "finished" and not existing.get("is_final") and a_sc is not None and h_sc is not None:
                 stats["live_updated"] += 1
                 ot_lbl = " (OT)" if live_info.get("is_overtime") else ""
                 print(

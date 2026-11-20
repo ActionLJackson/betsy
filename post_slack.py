@@ -1963,6 +1963,22 @@ def chat_update_message(channel, ts, text, blocks=None):
         raise
 
 
+def chat_delete_message(channel, ts):
+    target_channel = channel
+    if target_channel.startswith("#"):
+        discovered_id = _discover_and_join_channel(slack_client, target_channel)
+        if discovered_id:
+            target_channel = discovered_id
+    try:
+        return slack_client.chat_delete(channel=target_channel, ts=str(ts))
+    except SlackApiError as e:
+        if e.response.get("error") in ("channel_not_found", "not_in_channel"):
+            discovered_id = _discover_and_join_channel(slack_client, channel)
+            if discovered_id:
+                return slack_client.chat_delete(channel=discovered_id, ts=str(ts))
+        raise
+
+
 def print_dry_run_blocks(blocks):
     if blocks:
         print("[dry-run] Block Kit payload:")
@@ -1989,6 +2005,8 @@ def main(argv=None):
                         help='Slack message ts (timestamp) to reply to in a thread')
     parser.add_argument('--update-ts', type=str, default=None, metavar='MSG_TS',
                         help='Slack message ts (timestamp) to edit/update in place')
+    parser.add_argument('--delete-ts', type=str, default=None, metavar='MSG_TS',
+                        help='Slack message ts (timestamp) to delete from the channel')
     parser.add_argument('--score',   type=float, default=None,
                         help='Gemini score for emoji reaction (>=7.5: thumbsup, <=2.5: thumbsdown)')
     parser.add_argument('--result', type=str, default="0",
@@ -2064,7 +2082,7 @@ def main(argv=None):
         sys.exit(1)
     slack_client = WebClient(token=TOKEN or "dry-run-token")
 
-    if not message and not blocks and int(args.result) not in (1, -1) and args.score is None:
+    if not message and not blocks and not getattr(args, "delete_ts", None) and int(args.result) not in (1, -1) and args.score is None:
         print('Error: Message is empty. Nothing to send.')
         sys.exit(0)
 
@@ -2099,6 +2117,14 @@ def main(argv=None):
             print(f"[post_slack] Warning checking service_plays_filter: {filt_exc}")
 
     try:
+        if getattr(args, "delete_ts", None):
+            del_ts = args.delete_ts
+            if dry_run:
+                print(f"[dry-run] Would delete message at ts {del_ts} in channel {channel_name}.")
+            else:
+                chat_delete_message(channel=resolved_channel, ts=del_ts)
+                print(f"Message successfully deleted from {channel_name} at ts {del_ts}.")
+            return
         if getattr(args, "update_ts", None):
             update_ts = args.update_ts
             if dry_run:
