@@ -65,6 +65,248 @@
         margin: 0.45rem 0 0.65rem;
         flex-wrap: wrap;
     }
+
+    /* Hide distracting blue question marks; preserve mouseover tooltip & click-to-glossary */
+    .betsy-q-help {
+        display: none !important;
+    }
+
+    /* 0-50-100% What Side of 50 & Magnitude Visual Snapshot Card */
+    .snapshot-50-card {
+        background: rgba(9, 15, 29, 0.78);
+        border: 1px solid rgba(56, 189, 248, 0.24);
+        border-radius: 9px;
+        padding: 10px 11px;
+        margin: 8px 0 10px;
+    }
+    .snapshot-50-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        flex-wrap: wrap;
+        font-size: 0.72rem;
+        color: #94a3b8;
+        margin-bottom: 6px;
+    }
+    .snapshot-50-scale-legend {
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.65rem;
+        font-weight: 800;
+        color: #64748b;
+        padding: 0 2px 3px;
+        letter-spacing: 0.03em;
+    }
+    .scale-0-100-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+    .scale-0-100-row {
+        position: relative;
+        height: 22px;
+        background: rgba(15, 23, 42, 0.9);
+        border: 1px solid rgba(51, 65, 85, 0.65);
+        border-radius: 5px;
+        overflow: hidden;
+    }
+    .scale-grid-30, .scale-grid-70 {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 1px;
+        background: rgba(148, 163, 184, 0.14);
+        pointer-events: none;
+    }
+    .scale-grid-30 { left: 30%; }
+    .scale-grid-70 { left: 70%; }
+    .scale-grid-50 {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 50%;
+        width: 2px;
+        background: rgba(248, 250, 252, 0.55);
+        z-index: 2;
+        pointer-events: none;
+    }
+    .scale-bar {
+        position: absolute;
+        top: 2px;
+        bottom: 2px;
+        border-radius: 4px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 3;
+        overflow: hidden;
+    }
+    .scale-bar.fill-green {
+        background: linear-gradient(90deg, rgba(16, 185, 129, 0.92), rgba(5, 150, 105, 0.78));
+        border: 1px solid rgba(52, 211, 153, 0.85);
+    }
+    .scale-bar.fill-amber {
+        background: linear-gradient(90deg, rgba(217, 119, 6, 0.78), rgba(245, 158, 11, 0.92));
+        border: 1px solid rgba(251, 191, 36, 0.85);
+    }
+    .scale-bar.star-gold-border {
+        box-shadow: 0 0 8px rgba(250, 204, 21, 0.45);
+        border-color: #fde047 !important;
+    }
+    .scale-inside-name-dark, .scale-inside-name-light {
+        color: #ffffff !important;
+        font-size: 0.71rem;
+        font-weight: 800;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+        white-space: nowrap;
+        padding: 0 4px;
+    }
+    .scale-tip-wrap {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        z-index: 4;
+        white-space: nowrap;
+        font-size: 0.70rem;
+        font-weight: 800;
+    }
+    .scale-outside-name {
+        color: #ffffff;
+        font-weight: 800;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+    }
+    .scale-tip-pct {
+        color: #ffffff !important;
+        font-weight: 800;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+    }
+    .scale-even-center {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        z-index: 4;
+        font-size: 0.71rem;
+        font-weight: 800;
+        color: #ffffff;
+    }
+    .snapshot-side-b-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        margin-top: 8px;
+    }
+    .snapshot-side-b-pill {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 5px 8px;
+        border-radius: 6px;
+        background: rgba(15, 23, 42, 0.9);
+        border: 1px solid rgba(71, 85, 105, 0.65);
+        font-size: 0.76rem;
+        font-weight: 700;
+        color: #e2e8f0;
+        text-decoration: none;
+    }
+    .snapshot-side-b-pill:hover {
+        border-color: #38bdf8;
+    }
+    .snapshot-b-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        padding: 1px 6px;
+        border-radius: 4px;
+        font-size: 0.72rem;
+        font-weight: 900;
+        background: rgba(30, 41, 59, 0.95);
+        border: 1px solid rgba(148, 163, 184, 0.45);
+        color: #f8fafc;
+    }
+
+    /* Open-Ended AI Studio & Historical Similarity Section */
+    .open-studio-section {
+        border: 1px solid rgba(56, 189, 248, 0.45) !important;
+        background: linear-gradient(180deg, rgba(15, 23, 42, 0.92), rgba(9, 15, 29, 0.96)) !important;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+    }
+    .prompt-options-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+        gap: 14px;
+        margin-top: 12px;
+    }
+    .prompt-option-card {
+        background: rgba(15, 23, 42, 0.85);
+        border: 1px solid rgba(71, 85, 105, 0.65);
+        border-radius: 10px;
+        padding: 14px 16px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 10px;
+    }
+    .prompt-option-card:hover {
+        border-color: rgba(56, 189, 248, 0.65);
+    }
+    .similar-angle-banner {
+        background: rgba(16, 185, 129, 0.12);
+        border: 1px solid rgba(16, 185, 129, 0.45);
+        border-radius: 9px;
+        padding: 12px 14px;
+        margin: 14px 0 10px;
+    }
+    .similar-table-wrap {
+        overflow-x: auto;
+        margin-top: 10px;
+        border: 1px solid rgba(51, 65, 85, 0.7);
+        border-radius: 8px;
+    }
+    .similar-games-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.79rem;
+    }
+    .similar-games-table th,
+    .similar-games-table td {
+        padding: 8px 10px;
+        text-align: left;
+        border-bottom: 1px solid rgba(51, 65, 85, 0.45);
+        white-space: nowrap;
+    }
+    .similar-games-table th {
+        background: rgba(15, 23, 42, 0.95);
+        color: #94a3b8;
+        font-size: 0.71rem;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+    }
+    .sim-pct-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-weight: 800;
+        font-size: 0.75rem;
+    }
+    .sim-pct-pre {
+        background: rgba(59, 130, 246, 0.18);
+        color: #93c5fd;
+        border: 1px solid rgba(59, 130, 246, 0.4);
+    }
+    .sim-pct-post {
+        background: rgba(168, 85, 247, 0.22);
+        color: #d8b4fe;
+        border: 1px solid rgba(168, 85, 247, 0.5);
+    }
 </style>
 {% endblock %}
 
@@ -373,8 +615,8 @@
     <section class="detail-section" aria-labelledby="raw-data-heading">
         <div class="section-heading">
             <div>
-                <p class="eyebrow">Frozen Input</p>
-                <h2 id="raw-data-heading">Market data</h2>
+                <p class="eyebrow">0–50–100% Market Snapshot &amp; Splits</p>
+                <h2 id="raw-data-heading">Market Data &amp; "What Side of 50" Visual Snapshot</h2>
             </div>
             {% if not is_public_paid %}
             {% if game.total_wagered_pk != "-" or game.num_bets_pk != "-" %}
@@ -391,18 +633,95 @@
                         <span>{{ market.label }}</span>
                         <small>Line {{ market.line_label }}</small>
                     </div>
-                    <strong
-                        class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}">
-                        {{ market.combined_gap_label }}
-                    </strong>
+                    <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px;">
+                        <strong
+                            class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}"
+                            title="Total Combined Gap across {{ market.source_count }} sources">
+                            Tot {{ market.combined_gap_label }}
+                        </strong>
+                        {% if market.avg_gap_label %}
+                        <span style="font-size: 0.72rem; font-weight: 800; color: #cbd5e1; background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(148, 163, 184, 0.28); border-radius: 4px; padding: 1px 5px;">
+                            Avg {{ market.avg_gap_label }}/src
+                        </span>
+                        {% endif %}
+                    </div>
                 </div>
+
+                {% if market.sources %}
+                <!-- 0-50-100% Scale "What Side of 50 & Magnitude" Visual Snapshot -->
+                <div class="snapshot-50-card">
+                    <div class="snapshot-50-header">
+                        <span>{% if market.retail_avg_label %}{{ market.retail_avg_label }}{% else %}0–50–100% Tickets &rarr; Cash Span{% endif %}</span>
+                        {% if market.lm_box_label %}
+                        <span style="{{ market.lm_box_style }} padding: 1px 6px; border-radius: 4px; font-weight: 800;" title="{{ market.lm_box_tooltip }}">{{ market.lm_box_label }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="snapshot-50-scale-legend">
+                        <span style="color: #6ee7b7;">0% &larr; {% if market.key == 'total' %}UNDER{% else %}ROAD ({{ game.away_team }}){% endif %}</span>
+                        <span style="color: #f8fafc;">50%</span>
+                        <span style="color: #fcd34d;">{% if market.key == 'total' %}OVER{% else %}HOME ({{ game.home_team }}){% endif %} &rarr; 100%</span>
+                    </div>
+                    <div class="scale-0-100-list" role="group" aria-label="0-50-100% What Side of 50 and Magnitude Snapshot">
+                        {% for source in market.sources %}
+                        <div class="scale-0-100-row" title="{{ source.hover_title }}">
+                            <div class="scale-grid-30"></div>
+                            <div class="scale-grid-50"></div>
+                            <div class="scale-grid-70"></div>
+                            {% if not source.has_scale_pair %}
+                                <div class="scale-even-center">
+                                    <span class="scale-outside-name">{{ source.bar_label }}</span>
+                                    {% if source.tix_only_label %}
+                                        <span class="scale-tip-pct">{{ source.tix_only_label }}</span>
+                                    {% endif %}
+                                </div>
+                            {% elif source.is_even_center %}
+                                <div class="scale-even-center">
+                                    <span class="scale-outside-name">{{ source.bar_label }}</span>
+                                    <span class="scale-tip-pct">50%</span>
+                                </div>
+                            {% else %}
+                                <div class="scale-bar {{ source.bar_classes }}" style="{{ source.bar_inline_style }}">
+                                    {% if not source.is_small_span %}
+                                        <span class="{{ source.inside_text_class }}">{{ source.bar_label }}</span>
+                                    {% endif %}
+                                </div>
+                                <div class="scale-tip-wrap" style="{{ source.label_pos_style }}">
+                                    {% if source.label_on_left %}
+                                        <span class="scale-tip-pct">{{ source.scale_tip }}</span>
+                                        {% if source.is_small_span %}
+                                            <span class="scale-outside-name">{{ source.bar_label }}</span>
+                                        {% endif %}
+                                    {% else %}
+                                        {% if source.is_small_span %}
+                                            <span class="scale-outside-name">{{ source.bar_label }}</span>
+                                        {% endif %}
+                                        <span class="scale-tip-pct">{{ source.scale_tip }}</span>
+                                    {% endif %}
+                                </div>
+                            {% endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% if market.pick_options %}
+                    <div class="snapshot-side-b-row">
+                        {% for option in market.pick_options %}
+                        <a class="snapshot-side-b-pill" href="{% url 'game_analysis_detail' snapshot.sports_data_id market.key option.value %}" title="{{ option.composite_tooltip }}">
+                            <span>{{ option.label }}</span>
+                            <span class="snapshot-b-badge">B {{ option.composite_score }}</span>
+                        </a>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                </div>
+                {% endif %}
+
                 <table class="raw-source-table">
                     <thead>
                         <tr>
                             <th>Source</th>
-                            <th>Tickets <span class="betsy-q-help" tabindex="0" data-tip="Percentage of public bet slips placed on Home (Spread/ML) or OVER (Total)." title="Percentage of public bet slips placed on Home or OVER.">?</span></th>
-                            <th>Cash <span class="betsy-q-help" tabindex="0" data-tip="Percentage of real-money dollar handle wagered on Home (Spread/ML) or OVER (Total)." title="Percentage of real-money dollar handle on Home or OVER.">?</span></th>
-                            <th>Gap <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Cash % minus Tickets % (+Gap favors Home/OVER; -Gap favors Road/UNDER)." title="Cash % minus Tickets % (+Gap = Home/OVER; -Gap = Road/UNDER).">?</span></th>
+                            <th title="Percentage of public bet slips placed on Home (Spread/ML) or OVER (Total).">Tickets</th>
+                            <th title="Percentage of real-money dollar handle wagered on Home (Spread/ML) or OVER (Total).">Cash</th>
+                            <th title="Cash % minus Tickets % (+Gap favors Home/OVER; -Gap favors Road/UNDER).">Gap</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -429,6 +748,111 @@
             {% endfor %}
         </div>
     </section>
+
+    {% if not is_public_paid %}
+    <!-- Open-Ended AI Analysis & Historical Similarity Studio -->
+    <section class="detail-section open-studio-section" id="open-ended-studio-section" aria-labelledby="open-ended-studio-heading">
+        <div class="section-heading" style="flex-wrap: wrap; gap: 0.75rem;">
+            <div>
+                <p class="eyebrow" style="color: #38bdf8;">✨ Open-Ended AI Studio &amp; Historical Analogs</p>
+                <h2 id="open-ended-studio-heading">Suggested AI Prompts &amp; Top-N Historical Similar Games</h2>
+            </div>
+            <div class="section-meta" style="color: #93c5fd; font-weight: 700;">
+                Explore best betting angle or compare against past games with matching volume, gaps &amp; line moves
+            </div>
+        </div>
+
+        <div class="prompt-options-grid">
+            <!-- Prompt Option 1: Decide Best Angle & Calibrated Score -->
+            <div class="prompt-option-card">
+                <div>
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;">
+                        <span class="pill" style="background: rgba(59, 130, 246, 0.22); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.45); font-weight: 800;">Prompt Option 1 • Best Angle Discovery</span>
+                        <span style="font-size: 0.75rem; color: #64748b; font-weight: 700;">0.0–10.0 Scale</span>
+                    </div>
+                    <h3 style="margin: 0 0 6px; font-size: 1rem; color: #f8fafc;">🎯 Decide the Best Angle to Bet &amp; Score It</h3>
+                    <p style="margin: 0; font-size: 0.83rem; color: #cbd5e1; line-height: 1.45;">
+                        <em>"Decide what is the best angle to bet in this game (Spread, Moneyline, Total, or Team Total) based on the information you have and give it a score consistent with other analyses."</em>
+                    </p>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px;">
+                    <button type="button" class="primary-button" id="btn-prompt-best-angle" onclick="runSuggestedBestAnglePrompt()"
+                        style="background: linear-gradient(135deg, #2563eb, #0284c7); border-color: #38bdf8; font-weight: 800; font-size: 0.82rem; padding: 8px 14px;">
+                        🤖 Ask AI Models for Best Angle &amp; Score &rarr;
+                    </button>
+                </div>
+            </div>
+
+            <!-- Prompt Option 2: Top N Similar Historical Games (Pre & Post Handicap Similarity + Common Angle) -->
+            <div class="prompt-option-card">
+                <div>
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;">
+                        <span class="pill" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.45); font-weight: 800;">Prompt Option 2 • Historical Analogs</span>
+                        <span style="font-size: 0.75rem; color: #64748b; font-weight: 700;">Pre &amp; Post Handicap Similarity</span>
+                    </div>
+                    <h3 style="margin: 0 0 6px; font-size: 1rem; color: #f8fafc;">📚 Top-N Most Similar Historical Games &amp; Common Angle</h3>
+                    <p style="margin: 0; font-size: 0.83rem; color: #cbd5e1; line-height: 1.45;">
+                        Finds the Top <strong>N</strong> most similar settled games by volume, Total/Avg gap sizes, per-book splits, line moves &amp; bet type — plus a <strong>Post-Handicap Similarity %</strong> that adjusts slightly from the text across all handicaps, and reveals what winning angle the Top N had in common.
+                    </p>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px;">
+                    <label style="font-size: 0.78rem; color: #94a3b8; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;">
+                        Top N:
+                        <select id="similar-games-top-n" style="background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 6px; padding: 4px 8px; font-weight: 800; font-size: 0.78rem;" onchange="loadSimilarHistoricalGames(false)">
+                            <option value="5">5</option>
+                            <option value="10" selected>10 (Default)</option>
+                            <option value="15">15</option>
+                            <option value="20">20</option>
+                        </select>
+                    </label>
+                    <label style="font-size: 0.78rem; color: #94a3b8; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;">
+                        Bet Type:
+                        <select id="similar-games-market" style="background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 6px; padding: 4px 8px; font-weight: 800; font-size: 0.78rem;" onchange="loadSimilarHistoricalGames(false)">
+                            <option value="spread" {% if snapshot.market == 'spread' %}selected{% endif %}>Spread</option>
+                            <option value="moneyline" {% if snapshot.market == 'moneyline' %}selected{% endif %}>Moneyline</option>
+                            <option value="total" {% if snapshot.market == 'total' %}selected{% endif %}>Total (O/U)</option>
+                        </select>
+                    </label>
+                    <button type="button" class="primary-button" id="btn-find-similar-games" onclick="loadSimilarHistoricalGames(false)"
+                        style="background: linear-gradient(135deg, #059669, #0d9488); border-color: #34d399; font-weight: 800; font-size: 0.8rem; padding: 7px 12px;">
+                        🔍 Find Top-N Similar Games
+                    </button>
+                    <button type="button" class="link-button" id="btn-prompt-similar-ai" onclick="loadSimilarHistoricalGames(true)"
+                        style="font-weight: 800; font-size: 0.78rem; padding: 7px 11px; border-color: rgba(52, 211, 153, 0.5); color: #6ee7b7;">
+                        🤖 Send Analogs to AI Handicap &rarr;
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Dynamic Top-N Historical Similar Games Results Container -->
+        <div id="similar-games-results-box" style="display: none; margin-top: 14px;">
+            <div id="similar-games-angle-banner" class="similar-angle-banner"></div>
+            <div class="similar-table-wrap">
+                <table class="similar-games-table">
+                    <thead>
+                        <tr>
+                            <th>Rank</th>
+                            <th>Date</th>
+                            <th>Historical Matchup</th>
+                            <th>Final</th>
+                            <th>Tot Gap</th>
+                            <th>Avg/Src</th>
+                            <th>Volume</th>
+                            <th>LM / RLM</th>
+                            <th title="Pre-Handicap Quantitative Similarity based on volume, gap sizes, line moves, and bet type.">Pre-Hcap Sim</th>
+                            <th title="Post-Handicap Similarity adjusted for textual concepts &amp; themes across all handicaps on the page.">Post-Hcap Sim</th>
+                            <th>Spread ATS</th>
+                            <th>Moneyline</th>
+                            <th>Total (O/U)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="similar-games-tbody"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+    {% endif %}
 
     <section class="detail-section" aria-labelledby="model-analysis-heading">
         <div class="section-heading">
@@ -813,6 +1237,159 @@
         return m ? m[1] : '';
     }
 
+    function collectCurrentHandicapProse() {
+        const chunks = [];
+        document.querySelectorAll('[data-provider-text], [data-ai-summary], [data-super-grok-fable-summary], [data-full-summary], #game-chat-history div').forEach((el) => {
+            const t = (el.textContent || '').trim();
+            if (t && !t.includes('No analysis runs yet') && !t.includes('No completed analysis')) {
+                chunks.push(t);
+            }
+        });
+        return chunks.join('\n').slice(0, 12000);
+    }
+
+    function runSuggestedBestAnglePrompt() {
+        const input = document.getElementById('game-question-input');
+        const form = document.getElementById('game-chat-form');
+        const promptText = (
+            "Decide what is the best angle to bet in this game ({{ game.away_team }} @ {{ game.home_team }}) " +
+            "— whether Spread, Moneyline, Total (Over/Under), or Team Total — based on all the market splits, " +
+            "Total Gap, Avg Gap/Source, Pikkit handle volume, line movement/RLM, and team health information you have. " +
+            "Explain the primary sharp/situational edge and give your recommended play a calibrated 0.0 to 10.0 conviction score consistent with other Betsy analyses."
+        );
+        if (input && form) {
+            selectGameConversationModel('all', true);
+            input.value = promptText;
+            form.requestSubmit ? form.requestSubmit() : sendGameModelQuestion(new Event('submit'));
+        }
+    }
+
+    async function loadSimilarHistoricalGames(sendToAi) {
+        const url = '{{ similar_games_url|default:"" }}';
+        if (!url) return;
+        const topNEl = document.getElementById('similar-games-top-n');
+        const mktEl = document.getElementById('similar-games-market');
+        const box = document.getElementById('similar-games-results-box');
+        const banner = document.getElementById('similar-games-angle-banner');
+        const tbody = document.getElementById('similar-games-tbody');
+        const findBtn = document.getElementById('btn-find-similar-games');
+
+        const topN = topNEl ? topNEl.value : '10';
+        const mkt = mktEl ? mktEl.value : '{{ snapshot.market|default:"spread" }}';
+        const hcapText = collectCurrentHandicapProse();
+
+        if (findBtn) {
+            findBtn.disabled = true;
+            findBtn.textContent = '⏳ Finding Similar Games...';
+        }
+
+        try {
+            const fd = new URLSearchParams();
+            fd.set('n', topN);
+            fd.set('market', mkt);
+            if (hcapText) {
+                fd.set('handicap_text', hcapText);
+            }
+            const resp = await fetch(`${url}?${fd.toString()}`, {
+                headers: { 'Accept': 'application/json' }
+            });
+            const data = await resp.json();
+            if (!data.ok) {
+                if (banner) banner.textContent = data.error || 'Could not load similar games.';
+                return;
+            }
+
+            if (box) box.style.display = 'block';
+            if (banner) {
+                const anglesHtml = (data.angles || []).map((a, idx) => {
+                    const isBest = idx === 0;
+                    const badgeStyle = isBest
+                        ? 'background: rgba(16, 185, 129, 0.25); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.65);'
+                        : 'background: rgba(15, 23, 42, 0.85); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.35);';
+                    return `<span style="${badgeStyle} padding: 4px 10px; border-radius: 6px; font-size: 0.79rem; font-weight: 800; display: inline-flex; align-items: center; gap: 6px;">` +
+                           `${isBest ? '🏆 Strongest Common Angle: ' : ''}${a.label} — <strong>${a.record} (${a.win_pct}%)</strong></span>`;
+                }).join(' ');
+
+                const postNote = data.has_post_handicap_adjustment
+                    ? `<span style="color: #d8b4fe; font-weight: 700;">✨ Post-Handicap Similarity Active (blending quantitative splits + handicap text concepts)</span>`
+                    : `<span style="color: #94a3b8;">Pre-Handicap Quantitative Similarity (run an AI model or ask a question below to activate Post-Handicap text similarity re-ranking)</span>`;
+
+                banner.innerHTML = `
+                    <div style="display: flex; flex-direction: column; gap: 8px;">
+                        <div style="font-size: 0.9rem; font-weight: 800; color: #f8fafc;">
+                            📊 ${data.headline_summary || 'Historical Similarity Summary'}
+                        </div>
+                        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+                            ${anglesHtml}
+                        </div>
+                        <div style="font-size: 0.76rem;">
+                            ${postNote}
+                        </div>
+                    </div>
+                `;
+            }
+
+            if (tbody) {
+                tbody.innerHTML = '';
+                (data.games || []).forEach((g) => {
+                    const tr = document.createElement('tr');
+                    let shiftBadge = '';
+                    if (g.rank_shift > 0) {
+                        shiftBadge = ` <span style="color: #34d399; font-size: 0.7rem; font-weight: 800;" title="Moved up ${g.rank_shift} spot(s) post-handicap">▲+${g.rank_shift}</span>`;
+                    } else if (g.rank_shift < 0) {
+                        shiftBadge = ` <span style="color: #f87171; font-size: 0.7rem; font-weight: 800;" title="Moved down ${Math.abs(g.rank_shift)} spot(s) post-handicap">▼${g.rank_shift}</span>`;
+                    }
+                    const conceptsStr = (g.shared_concepts && g.shared_concepts.length)
+                        ? `<div style="font-size: 0.66rem; color: #c084fc; margin-top: 2px;">Shared: ${g.shared_concepts.join(', ')}</div>`
+                        : '';
+                    const gapColor = g.total_gap > 0 ? '#fcd34d' : (g.total_gap < 0 ? '#6ee7b7' : '#cbd5e1');
+                    tr.innerHTML = `
+                        <td style="font-weight: 800; color: #f8fafc;">#${g.post_rank}${shiftBadge}</td>
+                        <td style="color: #94a3b8;">${g.date}</td>
+                        <td style="font-weight: 700; color: #e2e8f0;">${g.matchup} <small style="color:#64748b;">(${g.line_spread_label} / O/U ${g.line_total_label})</small></td>
+                        <td style="font-weight: 800; color: #f8fafc;">${g.score_label}</td>
+                        <td style="font-weight: 800; color: ${gapColor};">${g.total_gap_label}</td>
+                        <td style="color: #cbd5e1;">${g.avg_gap_label}</td>
+                        <td style="color: #93c5fd;">${g.volume_label}</td>
+                        <td style="color: #cbd5e1;">${g.lm_label}</td>
+                        <td><span class="sim-pct-pill sim-pct-pre">${g.pre_similarity_pct}%</span></td>
+                        <td><span class="sim-pct-pill sim-pct-post">${g.post_similarity_pct}%</span>${conceptsStr}</td>
+                        <td style="font-weight: 700; color: ${g.ats_outcome === 'AWAY' ? '#6ee7b7' : (g.ats_outcome === 'HOME' ? '#fcd34d' : '#94a3b8')};">${g.ats_winner_label}</td>
+                        <td style="font-weight: 700; color: ${g.ml_outcome === 'AWAY' ? '#6ee7b7' : '#fcd34d'};">${g.ml_winner_label}</td>
+                        <td style="font-weight: 700; color: ${g.tot_outcome === 'UNDER' ? '#6ee7b7' : (g.tot_outcome === 'OVER' ? '#fcd34d' : '#94a3b8')};">${g.tot_winner_label}</td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            }
+
+            if (sendToAi && data.games && data.games.length > 0) {
+                const topSummaryLines = data.games.slice(0, 10).map((g) =>
+                    `#${g.post_rank} (${g.post_similarity_pct}% sim, ${g.date}) ${g.matchup} [${g.score_label}]: TotGap ${g.total_gap_label}, Avg/Src ${g.avg_gap_label}, Vol ${g.volume_label}, LM ${g.lm_label} -> ${g.ats_winner_label}, ${g.tot_winner_label}`
+                ).join('; ');
+                const aiPrompt = (
+                    `Here are the Top ${data.games.length} most similar historical ${data.sport} games to {{ game.away_team }} @ {{ game.home_team }} ` +
+                    `(considering volume, Total Gap, Avg Gap/Source, line movement, and handicap concepts): ` +
+                    `${data.headline_summary} Historical analogs: ${topSummaryLines}. ` +
+                    `Based on these Top ${data.games.length} historical analogs and our current market splits, examine whether the common historical angle aligns with what our current data is hinting at, recommend the sharpest bet (Side, ML, or Over/Under), and provide a calibrated 0.0-10.0 conviction score.`
+                );
+                const input = document.getElementById('game-question-input');
+                const form = document.getElementById('game-chat-form');
+                if (input && form) {
+                    selectGameConversationModel('all', true);
+                    input.value = aiPrompt;
+                    form.requestSubmit ? form.requestSubmit() : sendGameModelQuestion(new Event('submit'));
+                }
+            }
+        } catch (err) {
+            console.error('Failed loading similar games:', err);
+        } finally {
+            if (findBtn) {
+                findBtn.disabled = false;
+                findBtn.textContent = '🔍 Find Top-N Similar Games';
+            }
+        }
+    }
+
     async function sendGameModelQuestion(ev) {
         ev.preventDefault();
         const input = document.getElementById('game-question-input');
@@ -858,6 +1435,11 @@
                     div.lastChild.textContent = turn.text;
                     historyBox.appendChild(div);
                 });
+                // Re-compute Post-Handicap Similarity automatically with the newly generated handicap text
+                const simBox = document.getElementById('similar-games-results-box');
+                if (simBox && simBox.style.display !== 'none') {
+                    loadSimilarHistoricalGames(false);
+                }
             } else if (data.error) {
                 alert(data.error);
             }
@@ -879,6 +1461,14 @@
             if (sec) {
                 sec.style.display = '';
                 setTimeout(() => sec.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+            }
+        } else if (params.get('mode') === 'open' || {% if is_open_mode %}true{% else %}false{% endif %}) {
+            loadSimilarHistoricalGames(false);
+            if (params.get('mode') === 'open') {
+                const studio = document.getElementById('open-ended-studio-section');
+                if (studio) {
+                    setTimeout(() => studio.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+                }
             }
         }
     });

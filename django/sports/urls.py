@@ -115,6 +115,16 @@ urlpatterns = [
         name='ai_grade_good_candidates',
     ),
     path(
+        'api/board/autocomplete/',
+        views.board_autocomplete_api,
+        name='board_autocomplete_api',
+    ),
+    path(
+        'api/games/<int:sports_data_id>/similar-games/',
+        views.find_similar_historical_games_api,
+        name='find_similar_historical_games_api',
+    ),
+    path(
         'api/analysis/<uuid:snapshot_id>/refresh-data/',
         views.refresh_game_data,
         name='refresh_game_data',

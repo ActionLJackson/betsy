@@ -475,16 +475,191 @@ function changeInMemoryPage(delta) {
     }
 }
 
-// Real-Time Client-Side Board Search & Live Filtering
+// Real-Time Client-Side Board Search, Instant Autocomplete & Live Filtering
 function initBoardSearch() {
     const searchInput = document.getElementById("board-search-input");
     const clearBtn = document.getElementById("board-search-clear");
     const countBadge = document.getElementById("board-search-count");
+    const dropdown = document.getElementById("board-autocomplete-dropdown");
     if (!searchInput) return;
 
     let debounceTimeout = null;
+    let activeIdx = -1;
+    let currentMatches = [];
+    let remoteGamesLoaded = false;
+    const gameIndexMap = new Map();
 
-    function performSearch() {
+    function buildLocalDomIndex() {
+        const rows = document.querySelectorAll(".game-row-target");
+        const sourceEls = rows.length > 0 ? rows : document.querySelectorAll(".mobile-game-card");
+        sourceEls.forEach((el) => {
+            const gid = String(el.dataset.gameId || "").trim();
+            if (!gid) return;
+            const titleEl = el.querySelector(".game-title");
+            const sportEl = el.querySelector(".pill-green");
+            const pills = Array.from(el.querySelectorAll(".game-meta .pill")).map((p) => (p.textContent || "").trim());
+            const title = titleEl ? (titleEl.textContent || "").trim() : `Game #${gid}`;
+            const sport = sportEl ? (sportEl.textContent || "").trim() : "";
+            const metaStr = pills.filter((p) => p && p !== sport && !p.startsWith("⚡")).join(" • ");
+            const searchBlob = `${sport} ${title} ${metaStr} ${(el.textContent || "")}`.toLowerCase();
+            gameIndexMap.set(gid, {
+                id: gid,
+                title: title,
+                sport: sport,
+                meta: metaStr,
+                date_iso: "",
+                isLocal: true,
+                searchBlob: searchBlob,
+            });
+        });
+    }
+
+    async function ensureRemoteAutocompleteIndex() {
+        if (remoteGamesLoaded) return;
+        remoteGamesLoaded = true;
+        try {
+            const resp = await fetch("/api/board/autocomplete/", {
+                headers: { "Accept": "application/json" }
+            });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            if (!data || !Array.isArray(data.items)) return;
+            data.items.forEach((item) => {
+                const gid = String(item.id || "");
+                if (!gid) return;
+                if (gameIndexMap.has(gid)) {
+                    const existing = gameIndexMap.get(gid);
+                    existing.date_iso = item.date_iso || existing.date_iso;
+                    return;
+                }
+                const title = `${item.away_team} at ${item.home_team}`;
+                const meta = [item.date_label, item.time_label, item.rot ? `Rot ${item.rot}` : ""].filter(Boolean).join(" • ");
+                gameIndexMap.set(gid, {
+                    id: gid,
+                    title: title,
+                    sport: item.sport || "",
+                    meta: meta,
+                    date_iso: item.date_iso || "",
+                    bucket_label: item.bucket_label || "",
+                    isLocal: false,
+                    searchBlob: `${item.sport || ""} ${title} ${meta} ${item.bucket_label || ""}`.toLowerCase(),
+                });
+            });
+            if (document.activeElement === searchInput && searchInput.value.trim()) {
+                renderAutocomplete(searchInput.value.trim().toLowerCase());
+            }
+        } catch (err) {
+            // Silent fallback to local DOM index
+        }
+    }
+
+    function hideAutocomplete() {
+        if (!dropdown) return;
+        dropdown.style.display = "none";
+        dropdown.innerHTML = "";
+        activeIdx = -1;
+        currentMatches = [];
+    }
+
+    function selectAutocompleteItem(item) {
+        if (!item) return;
+        hideAutocomplete();
+        if (item.isLocal) {
+            searchInput.value = item.title;
+            performSearch(false);
+            scrollToGameAnchor(`game-${item.id}`);
+        } else if (item.date_iso) {
+            const url = new URL(window.location.href);
+            url.searchParams.set("date", item.date_iso);
+            url.searchParams.set("sport", "ALL");
+            url.hash = `game-${item.id}`;
+            window.location.assign(url.toString());
+        }
+    }
+
+    function renderAutocomplete(query) {
+        if (!dropdown) return;
+        if (!query) {
+            hideAutocomplete();
+            return;
+        }
+        const tokens = query.split(/\s+/).filter(Boolean);
+        const matches = [];
+        gameIndexMap.forEach((item) => {
+            const allMatch = tokens.every((tok) => item.searchBlob.includes(tok));
+            if (allMatch) {
+                matches.push(item);
+            }
+        });
+        // Sort local active-page matches first, then remote today/Sunday matches
+        matches.sort((a, b) => {
+            if (a.isLocal !== b.isLocal) return a.isLocal ? -1 : 1;
+            const aStarts = a.title.toLowerCase().includes(query) ? 0 : 1;
+            const bStarts = b.title.toLowerCase().includes(query) ? 0 : 1;
+            return aStarts - bStarts;
+        });
+
+        currentMatches = matches.slice(0, 10);
+        activeIdx = -1;
+
+        if (currentMatches.length === 0) {
+            dropdown.innerHTML = `<div class="board-ac-empty">No matching games on active slate or latest Sunday</div>`;
+            dropdown.style.display = "block";
+            return;
+        }
+
+        dropdown.innerHTML = "";
+        currentMatches.forEach((item, idx) => {
+            const rowEl = document.createElement("div");
+            rowEl.className = "board-ac-item";
+            rowEl.setAttribute("role", "option");
+            rowEl.dataset.idx = String(idx);
+
+            const leftEl = document.createElement("div");
+            leftEl.style.display = "flex";
+            leftEl.style.alignItems = "center";
+            leftEl.style.minWidth = "0";
+
+            if (item.sport) {
+                const sp = document.createElement("span");
+                sp.className = "board-ac-sport";
+                sp.textContent = item.sport;
+                leftEl.appendChild(sp);
+            }
+
+            const titleSpan = document.createElement("span");
+            titleSpan.className = "board-ac-matchup";
+            titleSpan.textContent = item.title;
+            leftEl.appendChild(titleSpan);
+
+            const rightEl = document.createElement("span");
+            rightEl.className = "board-ac-meta";
+            rightEl.textContent = item.isLocal ? item.meta : `${item.bucket_label ? item.bucket_label + " • " : ""}${item.meta}`;
+
+            rowEl.appendChild(leftEl);
+            rowEl.appendChild(rightEl);
+
+            rowEl.addEventListener("mousedown", (e) => {
+                e.preventDefault();
+                selectAutocompleteItem(item);
+            });
+            dropdown.appendChild(rowEl);
+        });
+        dropdown.style.display = "block";
+    }
+
+    function updateActiveHighlight() {
+        if (!dropdown) return;
+        const items = dropdown.querySelectorAll(".board-ac-item");
+        items.forEach((el, i) => {
+            el.classList.toggle("is-active", i === activeIdx);
+            if (i === activeIdx) {
+                el.scrollIntoView({ block: "nearest" });
+            }
+        });
+    }
+
+    function performSearch(showDropdown = true) {
         const query = searchInput.value.trim().toLowerCase();
         if (clearBtn) {
             clearBtn.style.display = query ? "flex" : "none";
@@ -498,6 +673,7 @@ function initBoardSearch() {
             desktopRows.forEach((row) => { row.style.display = ""; });
             mobileCards.forEach((card) => { card.style.display = ""; });
             if (countBadge) countBadge.style.display = "none";
+            hideAutocomplete();
             if (typeof updateInMemoryPagination === "function") {
                 updateInMemoryPagination();
             }
@@ -505,17 +681,18 @@ function initBoardSearch() {
         }
 
         let matchCount = 0;
+        const tokens = query.split(/\s+/).filter(Boolean);
 
         desktopRows.forEach((row) => {
             const text = (row.textContent || "").toLowerCase();
-            const isMatch = text.includes(query);
+            const isMatch = tokens.every((tok) => text.includes(tok));
             row.style.display = isMatch ? "" : "none";
             if (isMatch) matchCount++;
         });
 
         mobileCards.forEach((card) => {
             const text = (card.textContent || "").toLowerCase();
-            const isMatch = text.includes(query);
+            const isMatch = tokens.every((tok) => text.includes(tok));
             card.style.display = isMatch ? "" : "none";
         });
 
@@ -523,18 +700,53 @@ function initBoardSearch() {
             countBadge.style.display = "inline-block";
             countBadge.textContent = `${matchCount} of ${totalItems}`;
         }
+
+        if (showDropdown && document.activeElement === searchInput) {
+            renderAutocomplete(query);
+        }
     }
 
+    buildLocalDomIndex();
+
+    searchInput.addEventListener("focus", () => {
+        ensureRemoteAutocompleteIndex();
+        if (searchInput.value.trim()) {
+            renderAutocomplete(searchInput.value.trim().toLowerCase());
+        }
+    });
+
     searchInput.addEventListener("input", () => {
+        ensureRemoteAutocompleteIndex();
         clearTimeout(debounceTimeout);
-        debounceTimeout = setTimeout(performSearch, 80);
+        debounceTimeout = setTimeout(() => performSearch(true), 60);
     });
 
     searchInput.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") {
-            searchInput.value = "";
-            performSearch();
-            searchInput.blur();
+        if (e.key === "ArrowDown" && currentMatches.length > 0) {
+            e.preventDefault();
+            activeIdx = (activeIdx + 1) % currentMatches.length;
+            updateActiveHighlight();
+        } else if (e.key === "ArrowUp" && currentMatches.length > 0) {
+            e.preventDefault();
+            activeIdx = (activeIdx - 1 + currentMatches.length) % currentMatches.length;
+            updateActiveHighlight();
+        } else if (e.key === "Enter" && activeIdx >= 0 && currentMatches[activeIdx]) {
+            e.preventDefault();
+            selectAutocompleteItem(currentMatches[activeIdx]);
+        } else if (e.key === "Escape") {
+            if (dropdown && dropdown.style.display === "block") {
+                hideAutocomplete();
+            } else {
+                searchInput.value = "";
+                performSearch(false);
+                searchInput.blur();
+            }
+        }
+    });
+
+    document.addEventListener("click", (e) => {
+        if (!e.target.closest("#board-team-search")) {
+            hideAutocomplete();
         }
     });
 
@@ -547,8 +759,39 @@ function initBoardSearch() {
     });
 
     if (searchInput.value) {
-        performSearch();
+        performSearch(false);
     }
+}
+
+// Mouseover Question Tooltip & Click-During-Mouseover -> Glossary Navigation
+function initHoverGlossaryLinks() {
+    const cfg = document.getElementById("board-glossary-config");
+    const glossaryUrl = (cfg && cfg.dataset.glossaryUrl) ? cfg.dataset.glossaryUrl : "/glossary/#board-legend";
+
+    document.querySelectorAll(".betsy-q-help").forEach((qEl) => {
+        const tip = qEl.getAttribute("data-tip") || qEl.getAttribute("title") || "";
+        const parent = qEl.parentElement;
+        if (!parent) return;
+        if (tip) {
+            const existingTitle = parent.getAttribute("title") || "";
+            if (!existingTitle || existingTitle.length < tip.length) {
+                parent.setAttribute("title", `${tip} (Click to open Glossary)`);
+            }
+        }
+        const interactiveParent = parent.closest("button, select, input, a[href]");
+        if (!interactiveParent) {
+            parent.dataset.glossaryClickable = "1";
+            parent.style.cursor = "pointer";
+        }
+    });
+
+    document.addEventListener("click", (e) => {
+        if (e.target.closest("button, select, input, a[href]")) return;
+        const target = e.target.closest("[data-glossary-clickable='1']");
+        if (target) {
+            window.location.assign(glossaryUrl);
+        }
+    });
 }
 
 function toggleVsinExpand(btn) {
@@ -588,6 +831,7 @@ function checkVsinCollapsibles() {
 document.addEventListener("DOMContentLoaded", function() {
     updateInMemoryPagination();
     initBoardSearch();
+    initHoverGlossaryLinks();
     checkVsinCollapsibles();
 });
 

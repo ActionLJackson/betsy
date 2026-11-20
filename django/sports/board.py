@@ -30,9 +30,10 @@ SPORT_CHOICES = [
 
 SORT_CHOICES = [
     ("stars_aligned", "Most Stars Aligned (Composite Score, Side+ML, Side+Total)"),
-    ("spread", "Sharpest: Sides (Spread)"),
-    ("moneyline", "Sharpest: MLs (Moneyline)"),
-    ("total", "Sharpest: Team Total"),
+    ("spread", "Sharpest: Side (Spread)"),
+    ("moneyline", "Sharpest: ML (Moneyline)"),
+    ("total", "Sharpest: Total"),
+    ("team_total", "Sharpest: Team Total"),
     ("starting_soon", "Starting Soon"),
     ("individual_gap", "Top signals (Largest gap)"),
     ("per_source", "Best values (Unanimous + 7+ AI + Health + RLM)"),
@@ -51,11 +52,11 @@ DEFAULT_MIN_SOURCES = 2
 MAJOR_SPORTS = {"WNBA", "NBA", "CBB", "NHL", "MLB", "NFL", "CFB", "UFC", "MLS", "XFB"}
 
 MARKET_PICK_OPTIONS = {
-    "spread": ("away", "home", "pass"),
-    "moneyline": ("away", "home", "pass"),
-    "total": ("over", "under", "pass"),
-    "team_total": ("away_over", "away_under", "home_over", "home_under", "away", "home", "over", "under", "pass"),
-    "tt": ("away_over", "away_under", "home_over", "home_under", "away", "home", "over", "under", "pass"),
+    "spread": ("away", "home"),
+    "moneyline": ("away", "home"),
+    "total": ("over", "under"),
+    "team_total": ("away_over", "away_under", "home_over", "home_under", "away", "home", "over", "under"),
+    "tt": ("away_over", "away_under", "home_over", "home_under", "away", "home", "over", "under"),
 }
 
 PICK_LABELS = {
@@ -2456,10 +2457,6 @@ def build_market(raw, spec):
             bar_inline_style += "background:rgba(148,163,184,0.55);"
             inside_text_class = "scale-bar-name-light"
             tip_color = "#cbd5e1"
-        elif is_trap:
-            bar_classes.append("ghost-stripe-green" if go_left else "ghost-stripe-amber")
-            inside_text_class = "scale-bar-name-muted"
-            tip_color = "#94a3b8"
         elif is_whale_rlm or is_prime or rlm_confirms:
             bar_classes.append("scale-bar-rounded")
             if go_left:
@@ -2469,13 +2466,13 @@ def build_market(raw, spec):
         else:
             bar_classes.append("scale-bar-rounded")
             if go_left:
-                bar_inline_style += "background:rgba(16,185,129,0.75);"
+                bar_inline_style += "background:rgba(16,185,129,0.78);"
                 tip_color = "#6ee7b7"
             else:
-                bar_inline_style += "background:rgba(245,158,11,0.80);"
+                bar_inline_style += "background:rgba(245,158,11,0.82);"
                 tip_color = "#fcd34d"
 
-        # Smart anti-clipping label anchor: place at outer tip unless outer tip is within 21% of card edge
+        # Smart anti-clipping label anchor for 0-50-100% Snapshot view (used on Analysis Page)
         if go_left:
             if x1 >= 21.0:
                 label_on_left = True
@@ -2491,6 +2488,70 @@ def build_market(raw, spec):
                 label_on_left = True
                 label_pos_style = f"right:{round(100.0 - x1 + 1.2, 1)}%;"
 
+        # Cascading Pressure from 50% Centerline geometry (used on main Board cards)
+        # Shoots LEFT from 50% in Green when favoring Road/Under (go_left), or RIGHT from 50% in Amber when favoring Home/Over.
+        cas_width = round(min(48.5, max(2.5, abs_gap * 0.92)), 1)
+        if is_zero_gap:
+            cas_left = 48.8
+            cas_width = 2.4
+            cas_bg = "background:rgba(148,163,184,0.55);"
+        elif go_left:
+            cas_left = round(50.0 - cas_width, 1)
+            cas_bg = (
+                "background:linear-gradient(90deg,#059669,#10b981);box-shadow:0 0 7px rgba(16,185,129,0.25);"
+                if (is_whale_rlm or is_prime or rlm_confirms)
+                else "background:rgba(16,185,129,0.82);"
+            )
+        else:
+            cas_left = 50.0
+            cas_bg = (
+                "background:linear-gradient(90deg,#d97706,#f59e0b);box-shadow:0 0 7px rgba(245,158,11,0.25);"
+                if (is_whale_rlm or is_prime or rlm_confirms)
+                else "background:rgba(245,158,11,0.84);"
+            )
+
+        cas_bar_style = f"left:{cas_left}%;width:{cas_width}%;{cas_bg}"
+        fav_tix = int(round((100.0 - r_tix) if go_left else r_tix))
+        fav_cash = int(round((100.0 - r_cash) if go_left else r_cash))
+        gap_int = int(round(float(gap_val)))
+        cas_pct_str = f"{fav_tix}/{fav_cash}% ({gap_int:+d}%)"
+        cas_short_pct = f"{fav_tix}/{fav_cash}% {gap_int:+d}%"
+        cas_full_str = f"{s['bar_label']} {cas_short_pct}"
+
+        # Placement rules for white text on Cascading 50% bar:
+        # - 'full_inside': bar is wide enough (>= 33% of card width) to hold "Book tix/cash% gap%" inside in white text
+        # - 'name_inside': bar is medium width (16%..33%) -> white Book name inside bar, "%s" right outside the bar
+        # - 'split_sides': bar is narrow (< 16%) -> white Book name on one side of 50%/bar, "%s" on the other side
+        if cas_width >= 33.0:
+            cas_mode = "full_inside"
+            cas_outside_style = ""
+            cas_opp_style = ""
+        elif cas_width >= 16.0:
+            cas_mode = "name_inside"
+            if go_left:
+                # Bar is in [50-cas_width, 50]; place %s to the right of 50% if left edge < 22%, else to left of bar
+                if cas_left >= 22.0:
+                    cas_outside_style = f"right:{round(50.0 + cas_width + 1.2, 1)}%;"
+                else:
+                    cas_outside_style = "left:51.5%;"
+            else:
+                # Bar is in [50, 50+cas_width]; place %s to the right of bar if right edge <= 78%, else to left of 50%
+                if (50.0 + cas_width) <= 78.0:
+                    cas_outside_style = f"left:{round(50.0 + cas_width + 1.2, 1)}%;"
+                else:
+                    cas_outside_style = "right:51.5%;"
+            cas_opp_style = ""
+        else:
+            cas_mode = "split_sides"
+            if go_left:
+                # Bar shoots slightly left from 50%: put Book name on the left of the bar and %s to the right of 50%
+                cas_outside_style = f"right:{round(50.0 + cas_width + 1.4, 1)}%;"
+                cas_opp_style = "left:51.5%;"
+            else:
+                # Bar shoots slightly right from 50%: put Book name to the left of 50% and %s to the right of the bar
+                cas_outside_style = "right:51.5%;"
+                cas_opp_style = f"left:{round(50.0 + cas_width + 1.4, 1)}%;"
+
         s.update(
             {
                 "x1": x1,
@@ -2499,7 +2560,7 @@ def build_market(raw, spec):
                 "go_left": go_left,
                 "is_even_center": is_even_center,
                 "is_small_span": is_small_span,
-                "is_trap": is_trap,
+                "is_trap": False,
                 "is_prime": is_prime,
                 "is_whale_rlm": is_whale_rlm,
                 "show_rlm_arrows": show_rlm_arrows,
@@ -2507,13 +2568,21 @@ def build_market(raw, spec):
                 "tip_color": tip_color,
                 "bar_classes": " ".join(bar_classes),
                 "bar_inline_style": bar_inline_style,
-                "inside_text_class": inside_text_class,
+                "inside_text_class": "scale-bar-name-light",
                 "label_on_left": label_on_left,
                 "label_pos_style": label_pos_style,
-                "eff_score": eff_score,
+                "eff_score": abs_gap + (0.5 if s_key == "circa" and abs_gap > 0 else 0.0) - idx_s * 0.001,
+                "cas_bar_style": cas_bar_style,
+                "cas_mode": cas_mode,
+                "cas_full_str": cas_full_str,
+                "cas_pct_str": cas_pct_str,
+                "cas_short_pct": cas_short_pct,
+                "cas_outside_style": cas_outside_style,
+                "cas_opp_style": cas_opp_style,
             }
         )
 
+    # Sort cascading bars from largest pressure at the top to smallest at the bottom
     sources.sort(key=lambda item: item.get("eff_score", -99.0), reverse=True)
 
     return {
@@ -3112,6 +3181,8 @@ def sort_board_rows(rows, sort_key):
         sort_key = "moneyline"
     elif sort_key == "sharp_total":
         sort_key = "total"
+    elif sort_key == "team_total":
+        sort_key = "total_combined"
 
     for row in rows:
         if "max_composite_score" not in row:
@@ -6148,7 +6219,7 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
     }
 
 
-def pick_options_for_market(market, row, sharp_pick=""):
+def pick_options_for_market(market, row, sharp_pick="", market_obj=None):
     labels = {
         "away": row["away_team"],
         "home": row["home_team"],
@@ -6156,10 +6227,21 @@ def pick_options_for_market(market, row, sharp_pick=""):
         "under": "Under",
         "pass": "Pass",
     }
-    return [
-        {"value": pick, "label": labels[pick], "is_sharp": pick == sharp_pick}
-        for pick in MARKET_PICK_OPTIONS[market]
-    ]
+    side_comps = (market_obj.get("side_composites") if isinstance(market_obj, dict) else None) or {}
+    opts = []
+    for pick in MARKET_PICK_OPTIONS[market]:
+        sc_info = side_comps.get(pick) or {}
+        opts.append(
+            {
+                "value": pick,
+                "label": labels.get(pick, pick.title()),
+                "is_sharp": pick == sharp_pick,
+                "composite_score": sc_info.get("score"),
+                "composite_tier_class": sc_info.get("tier_class", "comp-neutral"),
+                "composite_tooltip": sc_info.get("tooltip", ""),
+            }
+        )
+    return opts
 
 
 def consensus_label(counts):
@@ -6535,19 +6617,11 @@ def get_top3_r_models_for_sport(sport):
     )
 
 
-def compute_market_composite_score(row, market):
+def _compute_directional_composite_for_side(row, market, target_dir: float, side_key: str) -> dict:
     """
-    4-Factor Betsy Composite Scoring System:
-      1. Raw Complete Sum (`combined_gap` = sum(g_i))
-      2. Low-Variance / Multi-Source Breadth Consistency:
-         - Uses Inverse Herfindahl Effective Sources N_eff = (sum w_i)^2 / sum(w_i^2)
-           and coefficient-of-variation damping so 5–6 sources all agreeing at ~20% each
-           (N_eff = 5..6, low variance) strictly outscores a 100–120 sum dominated by 1 source.
-      3. Top-3 Highest-R Correlated AI Models Average for that sport (`top3_ai_score`).
-      4. Confluence Signals:
-         - RLM / Line Movement (`lm_pct`, `is_lm_highlight`, `is_lm_big`)
-         - SIC Health Grade Gap (`row['health_diff']`) aligned with sharp direction
-         - Covers Top 10% Sharp Contest Consensus (`top10_covers*` vs `tickets_covers*`)
+    Computes the 4-Factor Betsy Composite Score (B, 0..99) oriented specifically for `side_key`
+    (`target_dir = -1.0` for Road/Away or Under; `target_dir = +1.0` for Home or Over).
+    Flipping `target_dir` evaluates the symmetric opposite side of the market.
     """
     import math
 
@@ -6555,41 +6629,51 @@ def compute_market_composite_score(row, market):
     raw_gaps = [float(s["gap"]) for s in sources if s.get("gap") is not None]
     m_key = market.get("key") or "spread"
     sport = (row.get("sport") or row.get("sport_prefix") or "").upper()
+    k = len(raw_gaps)
 
-    raw_sum = sum(raw_gaps) if raw_gaps else 0.0
-    abs_raw_sum = abs(raw_sum)
-    net_dir = 1.0 if raw_sum > 0 else (-1.0 if raw_sum < 0 else 0.0)
+    if k == 0:
+        return {
+            "score": None,
+            "pre_ai_score": 0,
+            "rating": 0.0,
+            "tier": "NEUTRAL",
+            "tier_class": "comp-neutral",
+            "n_eff": 0.0,
+            "sd": 0.0,
+            "agree_count": 0,
+            "tooltip": "No split sources reporting for this market yet.",
+        }
 
-    # Orient each source's gap along net_dir
-    aligned_gaps = [net_dir * g for g in raw_gaps] if net_dir != 0 else [abs(g) for g in raw_gaps]
+    # Orient each source's gap along target_dir (+ = favors this side, - = opposes this side)
+    aligned_gaps = [target_dir * g for g in raw_gaps]
+    dir_raw_sum = sum(aligned_gaps)
     pos_weights = [max(0.0, a) for a in aligned_gaps]
     agree_count = sum(1 for a in aligned_gaps if a >= 5.0)
     oppose_count = sum(1 for a in aligned_gaps if a <= -5.0)
-    k = len(raw_gaps)
 
-    # Effective number of sources N_eff (Inverse Herfindahl index: 1.0 = 1 source dominates, k = equal split)
     sum_w = sum(pos_weights)
     sum_w2 = sum(w * w for w in pos_weights)
     n_eff = (sum_w * sum_w) / sum_w2 if sum_w2 > 0 else 0.0
 
-    # Sample standard deviation across reporting sources
     mean_a = (sum(aligned_gaps) / k) if k > 0 else 0.0
     variance_a = (sum((a - mean_a) ** 2 for a in aligned_gaps) / k) if k > 1 else 0.0
     sd_a = math.sqrt(variance_a)
     cv_a = sd_a / max(10.0, abs(mean_a)) if k > 1 else 0.0
 
-    # 1 + 2. Variance-Adjusted Multi-Source Base Score (0 .. 58 pts)
-    # Capping per-source contribution at 32 prevents a single +85 outlier from dominating,
-    # while multiplying by sqrt(N_eff / max(1, k)) and 1/(1 + 0.35*cv_a) + breadth bonus
-    # guarantees 5–6 balanced 20% sources score much higher than 1 dominant 100–120 source.
     capped_sum = sum(min(w, 32.0) for w in pos_weights)
     balance_ratio = math.sqrt(n_eff / max(1.0, float(k))) if k > 0 else 0.0
     low_var_factor = 1.0 / (1.0 + 0.35 * cv_a)
     breadth_bonus = 4.8 * agree_count - 3.5 * oppose_count
     effective_gap = capped_sum * balance_ratio * low_var_factor + breadth_bonus
-    split_pts = max(0.0, min(58.0, 58.0 * (1.0 - math.exp(-max(0.0, effective_gap) / 55.0))))
 
-    # 3. Top-3 Highest-R Correlated AI Models Score (-12 .. +20 pts, brings B up or down from pre-AI base)
+    if effective_gap >= 0:
+        split_pts = min(58.0, 14.0 + 44.0 * (1.0 - math.exp(-effective_gap / 52.0)))
+    else:
+        # Smooth symmetric decay when books oppose this side (yields 2..14 pts depending on opposition depth)
+        opp_mag = abs(min(0.0, dir_raw_sum)) + 4.0 * oppose_count
+        split_pts = max(2.0, 14.0 * math.exp(-opp_mag / 55.0))
+
+    # 3. Top-3 Highest-R Correlated AI Models Score (-12 .. +20 pts oriented to side_key)
     top3_models = get_top3_r_models_for_sport(sport)
     ai_val = market.get("top3_ai_score") or market.get("betsy_ai_score") or market.get("vsin_ai_score")
     ai_pts = 0.0
@@ -6597,14 +6681,8 @@ def compute_market_composite_score(row, market):
     if ai_val is not None:
         try:
             f_ai = float(ai_val)
-            eval_pick = market.get("betsy_eval_pick")
-            betsy_side = market.get("betsy_side") or market.get("vsin_consensus_side")
-            sharp_pick = market.get("sharp_pick")
-            if eval_pick and sharp_pick:
-                same_pick_evaluated = (eval_pick == sharp_pick)
-            else:
-                same_pick_evaluated = (not betsy_side or not sharp_pick or betsy_side == sharp_pick)
-
+            eval_pick = market.get("betsy_eval_pick") or market.get("betsy_side") or market.get("vsin_consensus_side") or market.get("sharp_pick")
+            same_pick_evaluated = (eval_pick == side_key) if eval_pick else (dir_raw_sum >= 0)
             if same_pick_evaluated:
                 if f_ai >= 5.5:
                     ai_pts = min(20.0, (f_ai - 5.0) * 4.4)
@@ -6620,87 +6698,72 @@ def compute_market_composite_score(row, market):
         except (ValueError, TypeError):
             pass
 
-    # 4A. RLM / Line Movement Confluence (0 .. 10 pts)
+    # 4A. RLM / Line Movement Confluence (-2.5 .. +10 pts oriented to target_dir)
     lm_pts = 0.0
-    lm_note = "Flat"
     lm_pct = market.get("lm_pct")
-    if lm_pct is not None and net_dir != 0:
+    if lm_pct is not None:
         try:
             f_lm = float(lm_pct)
-            # Note: lm_pct > 0 is Home (for spread/ML) or Over (for total), matching net_dir > 0
-            lm_aligned = (f_lm * net_dir) > 0
+            lm_aligned = (f_lm * target_dir) > 0
             if lm_aligned and abs(f_lm) >= 1.5:
                 lm_pts = min(7.0, abs(f_lm) * 0.45)
-                if market.get("is_lm_highlight"):
+                if market.get("is_lm_highlight") or market.get("is_public_rlm"):
                     lm_pts += 2.0
                 if market.get("is_lm_big"):
                     lm_pts += 1.5
                 lm_pts = min(10.0, lm_pts)
-                lm_note = f"{f_lm:+.1f}% aligned ({'+RLM' if market.get('is_lm_highlight') else 'LM'})"
             elif not lm_aligned and abs(f_lm) >= 3.0:
                 lm_pts = -2.5
-                lm_note = f"{f_lm:+.1f}% opposing"
         except (ValueError, TypeError):
             pass
 
-    # 4B. SIC Health Grade Gap Confluence (0 .. 6 pts, for spread/ML)
+    # 4B. SIC Health Grade Gap Confluence (-2.0 .. +6.0 pts for spread/ML oriented to target_dir)
     health_pts = 0.0
-    health_note = "N/A"
     h_diff = row.get("health_diff")
-    if h_diff is not None and m_key in ("spread", "moneyline") and net_dir != 0:
+    if h_diff is not None and m_key in ("spread", "moneyline"):
         try:
-            # raw_diff = away_health - home_health; net_dir > 0 is Home, net_dir < 0 is Away
-            sharp_health_edge = (-float(h_diff)) if net_dir > 0 else float(h_diff)
-            if sharp_health_edge >= 3.0:
-                health_pts = min(6.0, sharp_health_edge * 0.45)
-                health_note = f"+{sharp_health_edge:.1f} health edge"
-            elif sharp_health_edge <= -5.0:
+            # raw_diff = away_health - home_health; target_dir > 0 is Home, target_dir < 0 is Away
+            side_health_edge = (-float(h_diff)) if target_dir > 0 else float(h_diff)
+            if side_health_edge >= 3.0:
+                health_pts = min(6.0, side_health_edge * 0.45)
+            elif side_health_edge <= -5.0:
                 health_pts = -2.0
-                health_note = f"{sharp_health_edge:.1f} health disadvantage"
         except (ValueError, TypeError):
             pass
 
-    # 4C. Covers Top 10% Consensus Confluence (0 .. 6 pts)
+    # 4C. Covers Top 10% Consensus Confluence (0 .. 6 pts oriented to target_dir)
     covers_pts = 0.0
-    covers_note = "N/A"
     if m_key == "total":
         cov_top10 = row.get("top10_covers_t")
         cov_norm = row.get("tickets_covers_t")
-        cov_picks = row.get("top10_picks_covers_t") or row.get("picks_covers_t")
     elif m_key == "moneyline" and row.get("top10_covers_ml") is not None:
         cov_top10 = row.get("top10_covers_ml")
         cov_norm = row.get("tickets_covers_ml")
-        cov_picks = row.get("top10_picks_covers_ml") or row.get("picks_covers_ml")
     else:
         cov_top10 = row.get("top10_covers") if row.get("top10_covers") is not None else row.get("top10_covers_ml")
         cov_norm = row.get("tickets_covers") if row.get("tickets_covers") is not None else row.get("tickets_covers_ml")
-        cov_picks = row.get("top10_picks_covers") or row.get("picks_covers")
 
-    if cov_top10 is not None and net_dir != 0:
+    if cov_top10 is not None:
         try:
-            # Note: tickets_covers / top10_covers are Away % (for side/ML) and Over % (for total)
-            # In board.py: net_dir > 0 is Home (for side/ML) or Over (for total)
             if m_key == "total":
-                sharp_top10_pct = float(cov_top10) if net_dir > 0 else (100.0 - float(cov_top10))
-                sharp_norm_pct = (float(cov_norm) if net_dir > 0 else (100.0 - float(cov_norm))) if cov_norm is not None else sharp_top10_pct
+                side_top10_pct = float(cov_top10) if target_dir > 0 else (100.0 - float(cov_top10))
+                side_norm_pct = (float(cov_norm) if target_dir > 0 else (100.0 - float(cov_norm))) if cov_norm is not None else side_top10_pct
             else:
-                sharp_top10_pct = (100.0 - float(cov_top10)) if net_dir > 0 else float(cov_top10)
-                sharp_norm_pct = ((100.0 - float(cov_norm)) if net_dir > 0 else float(cov_norm)) if cov_norm is not None else sharp_top10_pct
+                side_top10_pct = (100.0 - float(cov_top10)) if target_dir > 0 else float(cov_top10)
+                side_norm_pct = ((100.0 - float(cov_norm)) if target_dir > 0 else float(cov_norm)) if cov_norm is not None else side_top10_pct
 
-            top10_div = sharp_top10_pct - sharp_norm_pct
-            if sharp_top10_pct >= 55.0:
-                covers_pts += min(4.0, (sharp_top10_pct - 50.0) * 0.16)
+            top10_div = side_top10_pct - side_norm_pct
+            if side_top10_pct >= 55.0:
+                covers_pts += min(4.0, (side_top10_pct - 50.0) * 0.16)
             if top10_div >= 6.0:
                 covers_pts += min(2.5, top10_div * 0.15)
             covers_pts = min(6.0, covers_pts)
-            p_str = f", {int(cov_picks)} picks" if cov_picks else ""
-            covers_note = f"Top 10%: {sharp_top10_pct:.0f}% (Normal {sharp_norm_pct:.0f}%{p_str})"
         except (ValueError, TypeError):
             pass
 
-    pre_ai_composite = max(0.0, min(80.0, split_pts + lm_pts + health_pts + covers_pts))
+    pre_ai_composite = max(1.0, min(80.0, split_pts + lm_pts + health_pts + covers_pts))
     pre_ai_int = int(round(pre_ai_composite))
-    total_composite = max(0.0, min(99.0, pre_ai_composite + ai_pts))
+    total_composite = max(1.0, min(99.0, pre_ai_composite + ai_pts))
     comp_int = int(round(total_composite))
     comp_10 = round(total_composite / 10.0, 1)
 
@@ -6717,22 +6780,71 @@ def compute_market_composite_score(row, market):
         tier = "NEUTRAL"
         tier_class = "comp-neutral"
 
+    side_label = (
+        row.get("away_team", "Away") if side_key == "away"
+        else (row.get("home_team", "Home") if side_key == "home" else side_key.upper())
+    )
     tooltip = (
-        f"Betsy Composite Score (B): {comp_int}/99 ({comp_10}/10 · {tier}) | Pre-AI Base: {pre_ai_int}/80\n"
-        f"• 1+2. Low-Variance Multi-Book Splits: {raw_sum:+.0f}% raw ({n_eff:.1f} eff. src, σ={sd_a:.1f}%, {agree_count}/{k} agree) → +{split_pts:.1f} pts\n"
-        f"• 3. RLM/LM ({lm_pts:+.1f}) + Health ({health_pts:+.1f}) + Covers ({covers_pts:+.1f}) → Pre-AI Starting Score = {pre_ai_int}\n"
+        f"Betsy Composite Score [B] for {side_label}: {comp_int}/99 ({comp_10}/10 · {tier}) | Pre-AI Base: {pre_ai_int}/80\n"
+        f"• 1+2. Directional Splits: {dir_raw_sum:+.0f}% raw ({n_eff:.1f} eff. src, σ={sd_a:.1f}%, {agree_count}/{k} agree) → +{split_pts:.1f} pts\n"
+        f"• 3. RLM/LM ({lm_pts:+.1f}) + Health ({health_pts:+.1f}) + Covers ({covers_pts:+.1f}) → Pre-AI Base = {pre_ai_int}\n"
         f"• 4. AI Modifier ({ai_note}): {ai_pts:+.1f} pts → Final B = {comp_int}"
     )
 
-    market["pre_ai_composite_score"] = pre_ai_int
+    return {
+        "score": comp_int,
+        "pre_ai_score": pre_ai_int,
+        "rating": comp_10,
+        "tier": tier,
+        "tier_class": tier_class,
+        "n_eff": round(n_eff, 1),
+        "sd": round(sd_a, 1),
+        "agree_count": agree_count,
+        "tooltip": tooltip,
+    }
+
+
+def compute_market_composite_score(row, market):
+    """
+    Computes directional 4-Factor Betsy Composite Scores [B] for BOTH sides of a market
+    (`away` & `home` for Spread/ML; `over` & `under` for Total) and attaches them to
+    `market['side_composites']` and `market['pick_options']`, while setting `market['composite_score']`
+    to the stronger side's score for sorting.
+    """
+    m_key = market.get("key") or "spread"
+    if m_key == "total":
+        over_comp = _compute_directional_composite_for_side(row, market, 1.0, "over")
+        under_comp = _compute_directional_composite_for_side(row, market, -1.0, "under")
+        side_composites = {"over": over_comp, "under": under_comp}
+        best_side_key = "over" if (over_comp["score"] or 0) >= (under_comp["score"] or 0) else "under"
+    else:
+        away_comp = _compute_directional_composite_for_side(row, market, -1.0, "away")
+        home_comp = _compute_directional_composite_for_side(row, market, 1.0, "home")
+        side_composites = {"away": away_comp, "home": home_comp}
+        best_side_key = "home" if (home_comp["score"] or 0) >= (away_comp["score"] or 0) else "away"
+
+    best_comp = side_composites[best_side_key]
+    comp_int = best_comp["score"] or 0
+
+    market["side_composites"] = side_composites
+    market["best_composite_side"] = best_side_key
+    market["pre_ai_composite_score"] = best_comp["pre_ai_score"]
     market["composite_score"] = comp_int
-    market["composite_rating"] = comp_10
-    market["composite_tier"] = tier
-    market["composite_tier_class"] = tier_class
-    market["composite_n_eff"] = round(n_eff, 1)
-    market["composite_sd"] = round(sd_a, 1)
-    market["composite_agree_count"] = agree_count
-    market["composite_tooltip"] = tooltip
+    market["composite_rating"] = best_comp["rating"]
+    market["composite_tier"] = best_comp["tier"]
+    market["composite_tier_class"] = best_comp["tier_class"]
+    market["composite_n_eff"] = best_comp["n_eff"]
+    market["composite_sd"] = best_comp["sd"]
+    market["composite_agree_count"] = best_comp["agree_count"]
+    market["composite_tooltip"] = best_comp["tooltip"]
+
+    for opt in market.get("pick_options") or []:
+        sc_info = side_composites.get(opt.get("value"))
+        if sc_info:
+            opt["composite_score"] = sc_info["score"]
+            opt["composite_tier_class"] = sc_info["tier_class"]
+            opt["composite_tooltip"] = sc_info["tooltip"]
+
     return comp_int
 
 
@@ -6958,7 +7070,11 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
             vsin_sc = market.get("vsin_ai_score")
             market["betsy_ai_score"] = betsy_sc
             market["vsin_ai_score"] = vsin_sc
-            market["ai_score"] = betsy_sc if betsy_sc is not None else vsin_sc
+            ai_sc_val = betsy_sc if betsy_sc is not None else vsin_sc
+            market["ai_score"] = ai_sc_val
+
+            if "side_composites" not in market:
+                compute_market_composite_score(row, market)
 
             key = (row["id"], market["key"])
             prediction = user_predictions.get(key)
@@ -6966,8 +7082,38 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
             market["prediction"] = prediction.pick if prediction else ""
             market["consensus_label"] = consensus_label(counts)
             market["pick_options"] = pick_options_for_market(
-                market["key"], row, market["sharp_pick"]
+                market["key"], row, market["sharp_pick"], market_obj=market
             )
+
+            default_side = "over" if market["key"] == "total" else "home"
+            ai_target_pick = (
+                market.get("betsy_eval_pick")
+                or market.get("betsy_side")
+                or market.get("vsin_consensus_side")
+                or market.get("sharp_pick")
+                or market.get("best_composite_side")
+                or default_side
+            )
+            market["ai_target_pick"] = ai_target_pick
+            if ai_sc_val is not None:
+                try:
+                    f_ai_sc = float(ai_sc_val)
+                    market["ai_box_has_score"] = True
+                    market["ai_box_label"] = f"AI {f_ai_sc:.1f}"
+                    if f_ai_sc >= 7.77:
+                        market["ai_box_tier_class"] = "ai-box-elite"
+                    elif f_ai_sc >= 7.0:
+                        market["ai_box_tier_class"] = "ai-box-strong"
+                    else:
+                        market["ai_box_tier_class"] = "ai-box-scored"
+                except (ValueError, TypeError):
+                    market["ai_box_has_score"] = False
+                    market["ai_box_label"] = "AI +"
+                    market["ai_box_tier_class"] = "ai-box-empty"
+            else:
+                market["ai_box_has_score"] = False
+                market["ai_box_label"] = "AI +"
+                market["ai_box_tier_class"] = "ai-box-empty"
 
             vsin_side = market.get("vsin_consensus_side")
             betsy_side = market.get("betsy_side")
@@ -7307,6 +7453,8 @@ def sanitize_board_row_for_public(row):
             new_lbl = PUBLIC_SOURCE_MAP.get(orig_lbl, orig_lbl)
             src["label"] = new_lbl
             src["bar_label"] = public_short_bar_map.get(new_lbl, new_lbl)
+            if src.get("cas_short_pct"):
+                src["cas_full_str"] = f"{src['bar_label']} {src['cas_short_pct']}"
             if src.get("hover_title"):
                 src["hover_title"] = sanitize_public_book_text(src["hover_title"])
             orig_key = src.get("key", "")
@@ -7323,6 +7471,8 @@ def sanitize_board_row_for_public(row):
             if opt.get("icon_type") == "vsin":
                 opt["icon_type"] = None
             opt["is_vsin_consensus"] = False
+            if opt.get("composite_tooltip"):
+                opt["composite_tooltip"] = sanitize_public_book_text(opt["composite_tooltip"])
 
         market["vsin_ai_score"] = None
         if "VSiN" in market.get("consensus_label", ""):

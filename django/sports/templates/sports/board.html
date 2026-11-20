@@ -732,6 +732,263 @@
     color: #fef3c7;
     box-shadow: 0 0 12px rgba(245, 158, 11, 0.28);
 }
+
+/* Hide distracting blue question marks on the board; use mouseover + click-to-glossary instead */
+.betsy-q-help {
+    display: none !important;
+}
+.glossary-hover-link {
+    color: inherit;
+    text-decoration: none;
+    cursor: help;
+    border-bottom: 1px dotted rgba(148, 163, 184, 0.45);
+    transition: color 0.15s ease, border-color 0.15s ease;
+}
+.glossary-hover-link:hover {
+    color: #93c5fd;
+    border-bottom-color: #60a5fa;
+}
+
+/* Autocomplete Dropdown under Top-Left Search Box */
+.board-autocomplete-dropdown {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    min-width: 310px;
+    max-height: 360px;
+    overflow-y: auto;
+    background: rgba(11, 17, 30, 0.98);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 10px;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.72);
+    z-index: 2500;
+    display: none;
+    padding: 4px;
+}
+.board-autocomplete-dropdown.is-open {
+    display: block;
+}
+.ac-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    color: #f1f5f9;
+    text-decoration: none;
+    font-size: 0.78rem;
+    cursor: pointer;
+    transition: background 0.12s ease;
+}
+.ac-item:hover, .ac-item.is-Highlighted {
+    background: rgba(56, 189, 248, 0.18);
+}
+.ac-item-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+}
+.ac-item-sport {
+    font-size: 0.65rem;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(16, 185, 129, 0.2);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.45);
+    flex-shrink: 0;
+}
+.ac-item-matchup {
+    font-weight: 700;
+    color: #f8fafc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.ac-item-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    font-size: 0.7rem;
+    color: #94a3b8;
+}
+
+/* Top-Right Dual Gap Stack (Total Gap + Avg Gap / Source) */
+.gap-dual-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    line-height: 1.15;
+}
+.gap-total-line {
+    font-size: 0.86rem;
+    font-weight: 850;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+}
+.gap-total-line .gap-lbl {
+    font-size: 0.64rem;
+    font-weight: 700;
+    color: #94a3b8;
+    text-transform: uppercase;
+    margin-right: 3px;
+}
+.gap-avg-line {
+    font-size: 0.72rem;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.9;
+}
+.gap-avg-line .gap-lbl {
+    font-size: 0.61rem;
+    font-weight: 650;
+    color: #94a3b8;
+    text-transform: uppercase;
+    margin-right: 3px;
+}
+
+/* Cascading Pressure from 50% Centerline White Text */
+.cas-white-text {
+    color: #ffffff !important;
+    font-size: 0.70rem !important;
+    font-weight: 800 !important;
+    letter-spacing: -0.01em !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65) !important;
+}
+.cas-white-outside {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #ffffff !important;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.68rem !important;
+    font-weight: 800 !important;
+    letter-spacing: -0.02em !important;
+    white-space: nowrap !important;
+    z-index: 3;
+    pointer-events: none;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8) !important;
+}
+
+/* Directional [B] Composite Score Badge Inside Bottom Side Buttons + Corner AI Score Box */
+.prediction-actions.prediction-actions-3col {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto !important;
+    gap: 5px !important;
+    align-items: stretch !important;
+    margin-top: 7px !important;
+}
+.prediction-actions-3col .prediction-button {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 4px !important;
+    padding: 3px 6px !important;
+    min-width: 0 !important;
+}
+.pred-btn-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 750;
+}
+.btn-b-score {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    font-size: 0.66rem;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+    flex-shrink: 0;
+}
+.btn-b-score .b-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 11px;
+    height: 11px;
+    border-radius: 2.5px;
+    background: rgba(15, 23, 42, 0.65);
+    color: #34d399;
+    font-size: 0.56rem;
+    font-weight: 900;
+}
+.btn-b-score.comp-elite {
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.34), rgba(234, 179, 8, 0.26));
+    color: #a7f3d0;
+    border: 1px solid #10b981;
+}
+.btn-b-score.comp-strong {
+    background: rgba(16, 185, 129, 0.22);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.55);
+}
+.btn-b-score.comp-solid {
+    background: rgba(56, 189, 248, 0.18);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+}
+.btn-b-score.comp-neutral {
+    background: rgba(148, 163, 184, 0.14);
+    color: #94a3b8;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+}
+.ai-score-corner-box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 0 8px;
+    min-height: 1.85rem;
+    border-radius: 6px;
+    font-size: 0.70rem;
+    font-weight: 850;
+    font-variant-numeric: tabular-nums;
+    text-decoration: none !important;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    flex-shrink: 0;
+}
+.ai-score-corner-box.ai-box-elite {
+    background: linear-gradient(135deg, rgba(234, 179, 8, 0.28), rgba(16, 185, 129, 0.25));
+    color: #fef08a;
+    border: 1.5px solid #facc15;
+    box-shadow: 0 0 10px rgba(234, 179, 8, 0.32);
+}
+.ai-score-corner-box.ai-box-strong {
+    background: rgba(16, 185, 129, 0.22);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.55);
+}
+.ai-score-corner-box.ai-box-scored {
+    background: rgba(59, 130, 246, 0.20);
+    color: #93c5fd;
+    border: 1px solid rgba(59, 130, 246, 0.45);
+}
+.ai-score-corner-box.ai-box-empty {
+    background: rgba(30, 41, 59, 0.78);
+    color: #cbd5e1;
+    border: 1px dashed rgba(148, 163, 184, 0.45);
+}
+.ai-score-corner-box:hover {
+    transform: translateY(-1px);
+    border-color: #60a5fa;
+    color: #ffffff;
+    box-shadow: 0 0 10px rgba(59, 130, 246, 0.35);
+}
 </style>
 {% endblock %}
 
@@ -774,62 +1031,93 @@
             <input type="hidden" name="date" id="board-date-input" value="{{ selected_date }}">
         {% endif %}
 
-        <!-- CLEAN COMPACT TOP BAR: Title + Mode Switcher + Legend Link on Left | Search + Minimal Sport/Date Selectors on Right -->
-        <div class="hero-top-bar" style="align-items: center; gap: 12px;">
-            <div class="hero-brand-wrap">
-                <div class="hero-title-group" style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-                    <h1 style="margin: 0; font-size: 1.35rem;">{% if is_beta %}Beta Historical Board{% elif is_historical %}Historical Board{% elif is_live_board %}Live In-Play Board{% else %}Pre-Game Board{% endif %}</h1>
-                    {% if not is_public_paid %}
-                    <div class="board-mode-switcher" role="navigation" aria-label="Switch Board Mode" style="margin-top: 0;">
-                        <a href="{% url 'board' %}{% if selected_sport != 'ALL' %}?sport={{ selected_sport }}{% endif %}" class="board-mode-tab {% if not is_historical and not is_live_board %}is-active{% endif %}">📋 Pre-Game</a>
-                        <a href="{% url 'board_live' %}{% if selected_sport != 'ALL' %}?sport={{ selected_sport }}{% endif %}" class="board-mode-tab is-live-tab {% if is_live_board %}is-active{% endif %}">🔴 Live In-Play</a>
-                        <a href="{% url 'board_historical' %}{% if selected_sport != 'ALL' %}?sport={{ selected_sport }}{% endif %}" class="board-mode-tab {% if is_historical %}is-active{% endif %}">🏆 Historical</a>
-                    </div>
-                    {% endif %}
-                    <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"
-                       style="display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 6px; font-size: 0.76rem; font-weight: 700; text-decoration: none; background: rgba(47, 191, 113, 0.14); border: 1px solid rgba(47, 191, 113, 0.42); color: #86efac;">
-                        📖 Glossary
-                    </a>
-                    <span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Quick Board Key: Orange bar (+Gap, right of 50%) = sharp Cash % favors HOME or OVER. Green bar (-Gap, left of 50%) = sharp Cash % favors ROAD or UNDER. [B] scores 0-99 net sharp confluence; RLM flags >=60% retail fades." title="Quick Board Key: Orange bar (+Gap) = HOME/OVER; Green bar (-Gap) = ROAD/UNDER; [B] = 0-99 Composite Score; RLM = >=60% retail fade.">?</span>
-                </div>
-            </div>
-
-            <!-- Compact Search + Minimal Date Dropdown -->
-            <div class="hero-search-prominent" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end;">
-                {% if not is_live_board %}
-                <select aria-label="Select Date" class="compact-select" onchange="{% if is_historical %}onDaysChange(this){% else %}onDateChange(this){% endif %}" style="height: 36px; padding: 0 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.28); color: #f8fafc; font-weight: 700; font-size: 0.8rem;">
-                    {% if is_historical %}
-                        {% for val, label in days_choices %}
-                            <option value="{{ val }}" {% if val == selected_days %}selected{% endif %}>{{ label }}</option>
-                        {% endfor %}
-                    {% else %}
-                        {% for iso_val, label_val in date_choices %}
-                            <option value="{{ iso_val }}" {% if iso_val == selected_date %}selected{% endif %}>{{ label_val }}</option>
-                        {% endfor %}
-                    {% endif %}
-                </select>
-                {% endif %}
-                <div class="board-search-wrap" id="board-team-search" style="min-width: 220px;">
+        <!-- TOP CONTROL BAR UNDER MENU: Search (Top-Left, with Autocomplete) + Quick Sort Keys (Side, ML, Total, Team Total, Most Stars Aligned, Starting Soon) + Date Picker to the Right of Starting Soon -->
+        <div class="board-control-deck" style="margin-top: 2px;">
+            <div class="deck-row deck-controls-row" style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+                <!-- 1. Search Box at Very Top Left with Fast Autocomplete -->
+                <div class="board-search-wrap" id="board-team-search" style="min-width: 235px; max-width: 275px; flex: 0 1 255px;">
                     <span class="board-search-icon" aria-hidden="true">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                             <circle cx="11" cy="11" r="8"></circle>
                             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                         </svg>
                     </span>
-                    <input type="search" id="board-search-input" name="q" class="board-search-input" placeholder="Search team or matchup..." value="{{ search_query|default:'' }}" autocomplete="off" spellcheck="false" aria-label="Search games on the board">
+                    <input type="search" id="board-search-input" name="q" class="board-search-input" placeholder="Search team, matchup, or rot..." value="{{ search_query|default:'' }}" autocomplete="off" spellcheck="false" aria-label="Search games on the board">
                     <div class="board-search-actions">
                         <span class="board-search-badge" id="board-search-count" style="display: none;"></span>
                         <kbd class="board-search-kbd" id="board-search-kbd" title="Press / to search">/</kbd>
                         <button type="button" id="board-search-clear" class="board-search-clear" onclick="clearBoardSearch()" title="Clear search (Esc)" aria-label="Clear search" style="display: {% if search_query %}flex{% else %}none{% endif %};">&times;</button>
                     </div>
+                    <div id="board-autocomplete-dropdown" class="board-autocomplete-dropdown" role="listbox" aria-label="Matching games"></div>
+                </div>
+
+                <!-- 2. Quick Sort Keys: Sharpest [Side | ML | Total | Team Total] + Most Stars Aligned + Starting Soon -->
+                <div class="sort-pill-group" role="tablist" aria-label="Quick Sorts" style="display: inline-flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
+                    <div class="sharpest-segment-wrap" role="group" aria-label="Sharpest Market Sort">
+                        <span class="sharpest-segment-label">Sharpest:</span>
+                        <div class="sharpest-seg-btns">
+                            <button type="button"
+                                    class="sharpest-seg-btn {% if selected_sort == 'spread' or selected_sort == 'sharp_sides' or selected_sort == 'sides' %}is-active{% endif %}"
+                                    onclick="selectBoardSort('spread')"
+                                    title="Sort by sharpest Side (Spread) market gap">
+                                Side
+                            </button>
+                            <button type="button"
+                                    class="sharpest-seg-btn {% if selected_sort == 'moneyline' or selected_sort == 'sharp_ml' %}is-active{% endif %}"
+                                    onclick="selectBoardSort('moneyline')"
+                                    title="Sort by sharpest Moneyline (ML) market gap">
+                                ML
+                            </button>
+                            <button type="button"
+                                    class="sharpest-seg-btn {% if selected_sort == 'total' or selected_sort == 'sharp_total' %}is-active{% endif %}"
+                                    onclick="selectBoardSort('total')"
+                                    title="Sort by sharpest Game Total (Over/Under) market gap">
+                                Total
+                            </button>
+                            <button type="button"
+                                    class="sharpest-seg-btn {% if selected_sort == 'team_total' or selected_sort == 'total_combined' %}is-active{% endif %}"
+                                    onclick="selectBoardSort('team_total')"
+                                    title="Sort by sharpest Team Total (Combined Side + Total) gap">
+                                Team Total
+                            </button>
+                        </div>
+                    </div>
+
+                    <button type="button"
+                            class="sort-pill-btn sort-stars-btn {% if selected_sort == 'stars_aligned' or selected_sort == 'composite' or selected_sort == 'composite_score' %}is-active{% endif %}"
+                            onclick="selectBoardSort('stars_aligned')"
+                            title="Ranks by highest single-market [B] Composite Score, then Combined Side + ML, then Combined Side + Total">
+                        <span class="sort-icon">⭐</span>
+                        <span class="sort-label">Most Stars Aligned</span>
+                    </button>
+
+                    <button type="button"
+                            class="sort-pill-btn {% if selected_sort == 'starting_soon' or selected_sort == 'time' %}is-active{% endif %}"
+                            onclick="selectBoardSort('starting_soon')"
+                            title="Upcoming games ordered by soonest confirmed kickoff time">
+                        <span class="sort-icon">⏰</span>
+                        <span class="sort-label">Starting Soon</span>
+                    </button>
+
+                    <!-- 3. Date Picker immediately to the right of Starting Soon -->
+                    {% if not is_live_board %}
+                    <select aria-label="Select Date" class="compact-select" onchange="{% if is_historical %}onDaysChange(this){% else %}onDateChange(this){% endif %}" style="height: 36px; padding: 0 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(148, 163, 184, 0.32); color: #f8fafc; font-weight: 700; font-size: 0.8rem; cursor: pointer;">
+                        {% if is_historical %}
+                            {% for val, label in days_choices %}
+                                <option value="{{ val }}" {% if val == selected_days %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        {% else %}
+                            {% for iso_val, label_val in date_choices %}
+                                <option value="{{ iso_val }}" {% if iso_val == selected_date %}selected{% endif %}>{{ label_val }}</option>
+                            {% endfor %}
+                        {% endif %}
+                    </select>
+                    {% endif %}
                 </div>
             </div>
-        </div>
 
-        <!-- SPORT BUTTONS & QUICK SORTS CONTROL DECK -->
-        <div class="board-control-deck" style="margin-top: 10px;">
-            <!-- ROW 1: Sport Selector Buttons -->
-            <div class="deck-row deck-sport-row">
+            <!-- ROW 2: Sport Selector Buttons -->
+            <div class="deck-row deck-sport-row" style="margin-top: 8px;">
                 <div class="sport-deck-container">
                     <div class="sport-deck" role="tablist" aria-label="Select Sport">
                         {% for card in sport_cards %}
@@ -844,57 +1132,11 @@
                 </div>
             </div>
 
-            <!-- ROW 2: Quick Sorts (+ Beta Refinements if Beta) -->
-            <div class="deck-row deck-controls-row" style="gap: 0.65rem; flex-wrap: wrap;">
-                <div class="sort-pill-group" role="tablist" aria-label="Quick Sorts" style="gap: 0.5rem;">
-                    <!-- 1. Sharpest: [Sides | MLs | Team Total] -->
-                    <div class="sharpest-segment-wrap" role="group" aria-label="Sharpest Market Sort">
-                        <span class="sharpest-segment-label">Sharpest:</span>
-                        <div class="sharpest-seg-btns">
-                            <button type="button"
-                                    class="sharpest-seg-btn {% if selected_sort == 'spread' or selected_sort == 'sharp_sides' or selected_sort == 'sides' %}is-active{% endif %}"
-                                    onclick="selectBoardSort('spread')"
-                                    title="Sort by sharpest Sides (Spread) market gap">
-                                Sides
-                            </button>
-                            <button type="button"
-                                    class="sharpest-seg-btn {% if selected_sort == 'moneyline' or selected_sort == 'sharp_ml' %}is-active{% endif %}"
-                                    onclick="selectBoardSort('moneyline')"
-                                    title="Sort by sharpest Moneylines (ML) market gap">
-                                MLs
-                            </button>
-                            <button type="button"
-                                    class="sharpest-seg-btn {% if selected_sort == 'total' or selected_sort == 'sharp_total' %}is-active{% endif %}"
-                                    onclick="selectBoardSort('total')"
-                                    title="Sort by sharpest Team Total / Game Total market gap">
-                                Team Total
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- 2. ⭐ Most Stars Aligned -->
-                    <button type="button"
-                            class="sort-pill-btn sort-stars-btn {% if selected_sort == 'stars_aligned' or selected_sort == 'composite' or selected_sort == 'composite_score' %}is-active{% endif %}"
-                            onclick="selectBoardSort('stars_aligned')"
-                            title="Ranks by highest single-market [B] Composite Score, then Combined Side + ML, then Combined Side + Total">
-                        <span class="sort-icon">⭐</span>
-                        <span class="sort-label">Most Stars Aligned</span>
-                    </button>
-
-                    <!-- 3. ⏰ Starting Soon -->
-                    <button type="button"
-                            class="sort-pill-btn {% if selected_sort == 'starting_soon' or selected_sort == 'time' %}is-active{% endif %}"
-                            onclick="selectBoardSort('starting_soon')"
-                            title="Upcoming games ordered by soonest confirmed kickoff time">
-                        <span class="sort-icon">⏰</span>
-                        <span class="sort-label">Starting Soon</span>
-                    </button>
-                </div>
-
-                {% if is_beta %}
+            {% if is_beta %}
+            <div class="deck-row deck-controls-row" style="margin-top: 6px;">
                 <div class="refinements-group">
-                    <label class="compact-filter-label" title="Minimum number of bookmaker sources">
-                        <span class="filter-tag">Sources:<span class="betsy-q-help betsy-q-left" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Minimum independent sportsbook feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as DK, Circa, Pikkit, MGM, SBD, or PP)." title="Minimum independent sportsbook feeds reporting splits for a game.">?</span></span>
+                    <label class="compact-filter-label" title="Minimum independent sportsbook feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as DK, Circa, Pikkit, MGM, SBD, or PP).">
+                        <span class="filter-tag">Sources:<span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Minimum independent sportsbook feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as DK, Circa, Pikkit, MGM, SBD, or PP).">?</span></span>
                         <select id="min-sources-select" name="min_sources" class="compact-select" onchange="submitBoardFilterForm(this)">
                             {% for count in min_source_choices %}
                                 <option value="{{ count }}" {% if count == selected_min_sources %}selected{% endif %}>{{ count }}+</option>
@@ -902,16 +1144,16 @@
                         </select>
                     </label>
                     {% if is_historical %}
-                        <label class="compact-filter-label" title="Top Signals Gap Threshold">
-                            <span class="filter-tag">Gap:<span class="betsy-q-help" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Minimum Cash % minus Tickets % divergence threshold required to count as a Top Signal." title="Minimum Cash % minus Tickets % divergence threshold.">?</span></span>
+                        <label class="compact-filter-label" title="Minimum Cash % minus Tickets % divergence threshold required to count as a Top Signal.">
+                            <span class="filter-tag">Gap:<span class="betsy-q-help" tabindex="0" data-tip="Minimum Cash % minus Tickets % divergence threshold required to count as a Top Signal.">?</span></span>
                             <select name="thresh" class="compact-select" onchange="submitBoardFilterForm(this)">
                                 {% for key, label in top_signal_choices %}
                                     <option value="{{ key }}" {% if key == selected_thresh_key %}selected{% endif %}>{{ label }}</option>
                                 {% endfor %}
                             </select>
                         </label>
-                        <label class="compact-filter-label" title="Combined Thresholds">
-                            <span class="filter-tag">Combined:<span class="betsy-q-help" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Cumulative Gap summed across all reporting sportsbooks on the Spread/ML or Total." title="Cumulative Gap summed across all reporting sportsbooks.">?</span></span>
+                        <label class="compact-filter-label" title="Cumulative Gap summed across all reporting sportsbooks on the Spread/ML or Total.">
+                            <span class="filter-tag">Combined:<span class="betsy-q-help" tabindex="0" data-tip="Cumulative Gap summed across all reporting sportsbooks on the Spread/ML or Total.">?</span></span>
                             <select name="top_threshold" class="compact-select" onchange="submitBoardFilterForm(this)">
                                 {% for key, label in top_threshold_choices %}
                                     <option value="{{ key }}" {% if key == selected_top_threshold %}selected{% endif %}>{{ label }}</option>
@@ -919,8 +1161,8 @@
                             </select>
                         </label>
                     {% else %}
-                        <label class="compact-filter-label" title="Top Signals Threshold">
-                            <span class="filter-tag">Top Gap:<span class="betsy-q-help" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Cumulative Gap threshold across all reporting sportsbooks." title="Cumulative Gap threshold across all reporting sportsbooks.">?</span></span>
+                        <label class="compact-filter-label" title="Cumulative Gap threshold across all reporting sportsbooks.">
+                            <span class="filter-tag">Top Gap:<span class="betsy-q-help" tabindex="0" data-tip="Cumulative Gap threshold across all reporting sportsbooks.">?</span></span>
                             <select name="top_threshold" class="compact-select" onchange="submitBoardFilterForm(this)">
                                 {% for key, label in top_threshold_choices %}
                                     <option value="{{ key }}" {% if key == selected_top_threshold %}selected{% endif %}>{{ label }}</option>
@@ -928,24 +1170,24 @@
                             </select>
                         </label>
                     {% endif %}
-                    <label class="compact-filter-label" title="Average Gap per Source">
-                        <span class="filter-tag">Avg/Src:<span class="betsy-q-help" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Average Cash % minus Tickets % gap per reporting bookmaker (Combined Gap divided by number of sources)." title="Average Cash % minus Tickets % gap per reporting bookmaker.">?</span></span>
+                    <label class="compact-filter-label" title="Average Cash % minus Tickets % gap per reporting bookmaker (Combined Gap divided by number of sources).">
+                        <span class="filter-tag">Avg/Src:<span class="betsy-q-help" tabindex="0" data-tip="Average Cash % minus Tickets % gap per reporting bookmaker (Combined Gap divided by number of sources).">?</span></span>
                         <select name="per_source_thresh" class="compact-select" onchange="submitBoardFilterForm(this)">
                             {% for key, label in per_source_threshold_choices %}
                                 <option value="{{ key }}" {% if key == selected_per_source_thresh %}selected{% endif %}>{{ label }}</option>
                             {% endfor %}
                         </select>
                     </label>
-                    <label class="compact-filter-label ai-accent-label" title="AI Model">
-                        <span class="filter-tag">🤖 Model:<span class="betsy-q-help" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Select which AI provider or MoE composite score to evaluate on historical markets." title="Select which AI provider or MoE composite score to evaluate.">?</span></span>
+                    <label class="compact-filter-label ai-accent-label" title="Select which AI provider or MoE composite score to evaluate on historical markets.">
+                        <span class="filter-tag">🤖 Model:<span class="betsy-q-help" tabindex="0" data-tip="Select which AI provider or MoE composite score to evaluate on historical markets.">?</span></span>
                         <select name="ai_model" class="compact-select ai-accent-select" onchange="submitBoardFilterForm(this)">
                             {% for val, label in ai_model_choices %}
                                 <option value="{{ val }}" {% if val == selected_ai_model %}selected{% endif %}>{{ label }}</option>
                             {% endfor %}
                         </select>
                     </label>
-                    <label class="compact-filter-label ai-accent-label" title="AI Threshold">
-                        <span class="filter-tag">🎯 Thresh:<span class="betsy-q-help betsy-q-right" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Minimum 0-10 AI evaluation score cutoff (7.77+ = flagship high-conviction tier)." title="Minimum 0-10 AI evaluation score cutoff.">?</span></span>
+                    <label class="compact-filter-label ai-accent-label" title="Minimum 0-10 AI evaluation score cutoff (7.77+ = flagship high-conviction tier).">
+                        <span class="filter-tag">🎯 Thresh:<span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Minimum 0-10 AI evaluation score cutoff (7.77+ = flagship high-conviction tier).">?</span></span>
                         <select name="ai_thresh" class="compact-select ai-accent-select" onchange="submitBoardFilterForm(this)">
                             {% for val, label in ai_thresh_choices %}
                                 <option value="{{ val }}" {% if val == selected_ai_thresh_str %}selected{% endif %}>{{ label }}</option>
@@ -953,12 +1195,12 @@
                         </select>
                     </label>
                 </div>
-                {% else %}
-                    <input type="hidden" name="top_threshold" value="{{ selected_top_threshold }}">
-                    <input type="hidden" name="thresh" value="{{ selected_thresh_key }}">
-                    <input type="hidden" name="per_source_thresh" value="{{ selected_per_source_thresh }}">
-                {% endif %}
             </div>
+            {% else %}
+                <input type="hidden" name="top_threshold" value="{{ selected_top_threshold }}">
+                <input type="hidden" name="thresh" value="{{ selected_thresh_key }}">
+                <input type="hidden" name="per_source_thresh" value="{{ selected_per_source_thresh }}">
+            {% endif %}
         </div>
     </form>
 </section>
@@ -1237,10 +1479,10 @@ function triggerRefreshScores(btn) {
         <table class="board-table">
             <thead>
                 <tr>
-                    <th>Game <span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Matchup, kickoff time, Pikkit volume glow ($30K amber, $100K green, $1M pulsing), Team Health (0-100) & Health Gap (SIC Edge), VSiN expert consensus, and Live Covers 'Trending to' pace." title="Matchup, Pikkit volume ($30K/$100K/$1M), Team Health & Health Gap (SIC Edge), VSiN consensus, and Live 'Trending to'.">?</span></th>
-                    <th>Spread Gap <span class="betsy-q-help" tabindex="0" data-tip="Point Spread Tickets % -> Cash % bars (0-50-100% scale). Orange (+Gap, right of 50%) = sharp Cash % favors HOME; Green (-Gap, left of 50%) = sharp Cash % favors ROAD. ★ Gold Bar = >=15-20% sharp gap; [B] = 0-99 Composite Score; RLM = line moving against >=60% retail tickets." title="Point Spread Tickets % vs Cash %: Orange (+Gap) = HOME, Green (-Gap) = ROAD. [B] = 0-99 Composite Score; RLM = >=60% retail fade.">?</span></th>
-                    <th>Moneyline Gap <span class="betsy-q-help" tabindex="0" data-tip="Outright Win (ML) Tickets % -> Cash % divergence. Orange (+Gap) = sharp money on HOME ML; Green (-Gap) = sharp money on ROAD ML. NHL ML sweet spot: Pre-AI [B] >= 36 (62.4% Win). Corner box shows oriented ML line movement % and RLM." title="Moneyline Tickets % vs Cash %: Orange (+Gap) = HOME ML, Green (-Gap) = ROAD ML. [B] >= 36 is NHL ML sweet spot.">?</span></th>
-                    <th>Total Gap <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Over/Under Total Tickets % -> Cash % divergence. Orange (+Gap, right of 50%) = sharp Cash % favors OVER; Green (-Gap, left of 50%) = sharp Cash % favors UNDER. Striped bars warn of stranded public cash traps (>=62% cash without RLM)." title="Over/Under Tickets % vs Cash %: Orange (+Gap) = OVER, Green (-Gap) = UNDER. Striped bars = public trap (Pass).">?</span></th>
+                    <th><a class="glossary-hover-link" href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend" title="Matchup, kickoff time, Pikkit volume glow ($30K amber, $100K green, $1M pulsing), Team Health (0-100) &amp; Health Gap (SIC Edge), VSiN expert consensus, and Live Covers 'Trending to' pace. (Click to view Glossary)">Game</a></th>
+                    <th><a class="glossary-hover-link" href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend" title="Point Spread Cascading Pressure from 50% Centerline: Green (-Gap, left of 50%) = sharp Cash % favors ROAD; Orange (+Gap, right of 50%) = sharp Cash % favors HOME. Directional [B] Composite Score (0-99) is shown on each side button. (Click to view Glossary)">Spread Gap</a></th>
+                    <th><a class="glossary-hover-link" href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend" title="Outright Win (ML) Cascading Pressure from 50% Centerline: Green (-Gap, left of 50%) = sharp money on ROAD ML; Orange (+Gap, right of 50%) = sharp money on HOME ML. NHL ML sweet spot: Pre-AI [B] &gt;= 36 (62.4% Win). (Click to view Glossary)">Moneyline Gap</a></th>
+                    <th><a class="glossary-hover-link" href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend" title="Over/Under Total Cascading Pressure from 50% Centerline: Green (-Gap, left of 50%) = sharp Cash % favors UNDER; Orange (+Gap, right of 50%) = sharp Cash % favors OVER. Directional [B] Composite Score (0-99) is shown on each side button. (Click to view Glossary)">Total Gap</a></th>
                 </tr>
             </thead>
             <tbody>
@@ -1481,10 +1723,14 @@ function triggerRefreshScores(btn) {
                                             {% endif %}
                                         </div>
                                         <div class="market-top-scores">
-                                            {% if market.composite_score %}<span style="display: inline-flex; align-items: center; gap: 2px;"><span class="composite-score-badge {{ market.composite_tier_class }}" title="{{ market.composite_tooltip }}"><span class="betsy-icon betsy-comp-icon" aria-hidden="true">B</span><span>{{ market.composite_score }}</span></span><span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="[B] Composite Score (0-99): Blends multi-book sharp splits (0-58), RLM/LM% (-2.5 to +10), Health Edge (-2 to +6), Top 10% cappers (0-6), and Top-3 R AI modifier (-12 to +20). Follow +Gap (Orange -> HOME/OVER) or -Gap (Green -> ROAD/UNDER)." title="{{ market.composite_tooltip }}">?</span></span>{% endif %}
-                                            <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}{% if market.composite_score %} gap-secondary{% endif %}" title="Combined Consensus Gap: {{ market.combined_gap_label }}">
-                                                {{ market.combined_gap_label }}
-                                            </div>
+                                            <a class="gap-dual-stack glossary-hover-link" href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend" title="Total Combined Gap across {{ market.source_count }} sources: {{ market.combined_gap_label }} | Average Gap per Source: {{ market.avg_gap_label }} (+ = Home/Over, - = Road/Under). Click for Glossary.">
+                                                <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}">
+                                                    <span class="gap-total-lbl">Tot</span> {{ market.combined_gap_label }}
+                                                </div>
+                                                <div class="gap-avg-pill">
+                                                    Avg {{ market.avg_gap_label }}/src
+                                                </div>
+                                            </a>
                                         </div>
                                     </div>
                                     {% if is_live_board and market.live_cover_label %}
@@ -1507,7 +1753,7 @@ function triggerRefreshScores(btn) {
                                         {% endif %}
                                         <span style="display: inline-flex; align-items: center; gap: 4px; margin-left: auto;">
                                             {% if market.lm_box_label %}
-                                                <span class="lm-corner-box" style="{{ market.lm_box_style }}" title="{{ market.lm_box_tooltip }}">{{ market.lm_box_label }}</span><span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Oriented Line Movement % & RLM: '+' moved toward HOME/OVER, '-' toward AWAY/UNDER. RLM triggers when the line moves AWAY from a >=60% Retail Average Ticket % (excluding Circa)." title="{{ market.lm_box_tooltip }}">?</span>
+                                                <a class="lm-corner-box glossary-hover-link" href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend" style="{{ market.lm_box_style }}" title="{{ market.lm_box_tooltip }} (Click for Glossary)">{{ market.lm_box_label }}</a>
                                             {% else %}
                                                 <span>{{ market.source_count }} sources</span>
                                             {% endif %}
@@ -1515,7 +1761,7 @@ function triggerRefreshScores(btn) {
                                     </div>
                                     <div class="source-list inline-source-graph">
                                         {% if market.sources %}
-                                            <div class="scale-0-100-list" role="group" aria-label="True 0-50-100% splits scale">
+                                            <div class="scale-0-100-list" role="group" aria-label="Cascading pressure from 50% centerline">
                                                 {% for source in market.sources %}
                                                     <div class="scale-0-100-row" title="{{ source.hover_title }}">
                                                         <div class="scale-grid-30"></div>
@@ -1523,35 +1769,30 @@ function triggerRefreshScores(btn) {
                                                         <div class="scale-grid-70"></div>
                                                         {% if not source.has_scale_pair %}
                                                             <div class="scale-even-center">
-                                                                <span class="scale-outside-name">{{ source.bar_label }}</span>
+                                                                <span class="cas-white-text">{{ source.bar_label }}</span>
                                                                 {% if source.tix_only_label %}
-                                                                    <span class="scale-tip-pct" style="color: #94a3b8;">{{ source.tix_only_label }}</span>
+                                                                    <span class="cas-white-text" style="opacity: 0.85;">{{ source.tix_only_label }}</span>
                                                                 {% endif %}
                                                             </div>
                                                         {% elif source.is_even_center %}
                                                             <div class="scale-even-center">
-                                                                <span class="scale-outside-name">{{ source.bar_label }}</span>
-                                                                <span class="scale-tip-pct" style="color: #cbd5e1; font-weight: 500;">50%</span>
+                                                                <span class="cas-white-text">{{ source.bar_label }}</span>
+                                                                <span class="cas-white-text" style="opacity: 0.9;">{{ source.cas_pct_str }}</span>
                                                             </div>
                                                         {% else %}
-                                                            <div class="scale-bar {{ source.bar_classes }}" style="{{ source.bar_inline_style }}">
-                                                                {% if not source.is_small_span %}
-                                                                    <span class="{{ source.inside_text_class }}">{{ source.bar_label }}</span>
+                                                            <div class="scale-bar {{ source.bar_classes }}" style="{{ source.cas_bar_style }}">
+                                                                {% if source.cas_mode == 'full_inside' %}
+                                                                    <span class="cas-white-text">{{ source.cas_full_str }}</span>
+                                                                {% elif source.cas_mode == 'name_inside' %}
+                                                                    <span class="cas-white-text">{{ source.bar_label }}</span>
                                                                 {% endif %}
                                                             </div>
-                                                            <div class="scale-tip-wrap" style="{{ source.label_pos_style }}">
-                                                                {% if source.label_on_left %}
-                                                                    <span class="scale-tip-pct" style="color: {{ source.tip_color }};">{{ source.scale_tip }}</span>
-                                                                    {% if source.is_small_span %}
-                                                                        <span class="scale-outside-name">{{ source.bar_label }}</span>
-                                                                    {% endif %}
-                                                                {% else %}
-                                                                    {% if source.is_small_span %}
-                                                                        <span class="scale-outside-name">{{ source.bar_label }}</span>
-                                                                    {% endif %}
-                                                                    <span class="scale-tip-pct" style="color: {{ source.tip_color }};">{{ source.scale_tip }}</span>
-                                                                {% endif %}
-                                                            </div>
+                                                            {% if source.cas_mode == 'name_inside' %}
+                                                                <span class="cas-white-outside" style="{{ source.cas_outside_style }}">{{ source.cas_short_pct }}</span>
+                                                            {% elif source.cas_mode == 'split_sides' %}
+                                                                <span class="cas-white-outside" style="{{ source.cas_outside_style }}">{{ source.bar_label }}</span>
+                                                                <span class="cas-white-outside" style="{{ source.cas_opp_style }}">{{ source.cas_short_pct }}</span>
+                                                            {% endif %}
                                                         {% endif %}
                                                     </div>
                                                 {% endfor %}
@@ -1560,18 +1801,17 @@ function triggerRefreshScores(btn) {
                                             <div class="muted">No matched splits</div>
                                         {% endif %}
                                     </div>
-                                    <div class="prediction-actions" data-consensus-group data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
+                                    <div class="prediction-actions prediction-actions-3col" data-consensus-group data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
                                         {% for option in market.pick_options %}
-                                            <button class="prediction-button {% if option.is_sharp %}is-sharp{% endif %} {% if is_live_board and option.is_live_covering %}is-live-covering{% endif %} {% if option.is_dt_pick %}is-dt-pick{% elif option.is_combined_pick %}is-combined-pick{% elif option.is_betsy_pick %}is-betsy-pick{% elif option.is_vsin_consensus %}is-vsin-consensus{% endif %} {% if option.is_winning_option %}is-winning-option{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}" type="button" data-pick="{{ option.value }}">
-                                                {% if option.icon_type == 'decision_tree' %}<span class="dt-icon-tag">🌳</span> {% elif option.icon_type == 'combined' %}<span class="vsin-flash">💣</span> {% elif option.icon_type == 'betsy' %}<span class="betsy-icon">B</span>{% elif option.icon_type == 'vsin' %}<span class="vsin-flash">⚡</span> {% endif %}{{ option.label }}
+                                            <button class="prediction-button {% if option.is_sharp %}is-sharp{% endif %} {% if is_live_board and option.is_live_covering %}is-live-covering{% endif %} {% if option.is_dt_pick %}is-dt-pick{% elif option.is_combined_pick %}is-combined-pick{% elif option.is_betsy_pick %}is-betsy-pick{% elif option.is_vsin_consensus %}is-vsin-consensus{% endif %} {% if option.is_winning_option %}is-winning-option{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}" type="button" data-pick="{{ option.value }}" title="{{ option.composite_tooltip }}">
+                                                <span class="btn-side-label">{% if option.icon_type == 'decision_tree' %}<span class="dt-icon-tag">🌳</span>{% elif option.icon_type == 'combined' %}<span class="vsin-flash">💣</span>{% elif option.icon_type == 'vsin' %}<span class="vsin-flash">⚡</span>{% endif %}{{ option.label }}</span>
+                                                <span class="btn-b-score {{ option.composite_tier_class }}" title="{{ option.composite_tooltip }}"><span class="b-mark">B</span>{{ option.composite_score }}</span>
                                             </button>
                                         {% endfor %}
-                                        <div class="consensus-summary" data-consensus-summary>
-                                            <div>{{ market.consensus_label }}</div>
-                                            {% if market.betsy_ai_score %}
-                                                <div class="ai-score-line betsy-ai-line">betsy-ai-score: <strong>{{ market.betsy_ai_score }}</strong></div>
-                                            {% endif %}
-                                        </div>
+                                        <a class="ai-score-corner-box {{ market.ai_box_tier_class }}" href="{% url 'game_analysis_detail' row.id market.key market.ai_target_pick %}{% if not market.ai_box_has_score %}?mode=open{% endif %}" title="{% if market.ai_box_has_score %}AI Consensus Score: {{ market.ai_score }}/10 — Click to open Game Analysis{% else %}No AI score yet — Click to open Open-Ended Analysis, 0-50-100% Snapshot &amp; Top-10 Historical Similar Games{% endif %}">
+                                            <span>🤖</span>
+                                            <span>{{ market.ai_box_label }}</span>
+                                        </a>
                                     </div>
                                 </div>
                             </td>
@@ -1837,10 +2077,14 @@ function triggerRefreshScores(btn) {
                                         {% endif %}
                                     </div>
                                     <div class="market-top-scores">
-                                        {% if market.composite_score %}<span style="display: inline-flex; align-items: center; gap: 2px;"><span class="composite-score-badge {{ market.composite_tier_class }}" title="{{ market.composite_tooltip }}"><span class="betsy-icon betsy-comp-icon" aria-hidden="true">B</span><span>{{ market.composite_score }}</span></span><span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="[B] Composite Score (0-99): Multi-book sharp splits + RLM/LM% + Health + Top 10% cappers + Top-3 R AI modifier." title="{{ market.composite_tooltip }}">?</span></span>{% endif %}
-                                        <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}{% if market.composite_score %} gap-secondary{% endif %}" title="Combined Consensus Gap: {{ market.combined_gap_label }}">
-                                            {{ market.combined_gap_label }}
-                                        </div>
+                                        <a class="gap-dual-stack glossary-hover-link" href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend" title="Total Combined Gap across {{ market.source_count }} sources: {{ market.combined_gap_label }} | Average Gap per Source: {{ market.avg_gap_label }} (+ = Home/Over, - = Road/Under). Click for Glossary.">
+                                            <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}">
+                                                <span class="gap-total-lbl">Tot</span> {{ market.combined_gap_label }}
+                                            </div>
+                                            <div class="gap-avg-pill">
+                                                Avg {{ market.avg_gap_label }}/src
+                                            </div>
+                                        </a>
                                     </div>
                                 </div>
                                 {% if is_live_board and market.live_cover_label %}
@@ -1862,7 +2106,7 @@ function triggerRefreshScores(btn) {
                                     {% endif %}
                                     <span style="display: inline-flex; align-items: center; gap: 4px; margin-left: auto;">
                                         {% if market.lm_box_label %}
-                                            <span class="lm-corner-box" style="{{ market.lm_box_style }}" title="{{ market.lm_box_tooltip }}">{{ market.lm_box_label }}</span><span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Oriented Line Movement % & RLM: '+' moved toward HOME/OVER, '-' toward AWAY/UNDER. RLM fades >=60% retail crowd." title="{{ market.lm_box_tooltip }}">?</span>
+                                            <a class="lm-corner-box glossary-hover-link" href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend" style="{{ market.lm_box_style }}" title="{{ market.lm_box_tooltip }} (Click for Glossary)">{{ market.lm_box_label }}</a>
                                         {% else %}
                                             <span>{{ market.source_count }} sources</span>
                                         {% endif %}
@@ -1870,7 +2114,7 @@ function triggerRefreshScores(btn) {
                                 </div>
                                 <div class="source-list inline-source-graph">
                                     {% if market.sources %}
-                                        <div class="scale-0-100-list" role="group" aria-label="True 0-50-100% splits scale">
+                                        <div class="scale-0-100-list" role="group" aria-label="Cascading pressure from 50% centerline">
                                             {% for source in market.sources %}
                                                 <div class="scale-0-100-row" title="{{ source.hover_title }}">
                                                     <div class="scale-grid-30"></div>
@@ -1878,35 +2122,30 @@ function triggerRefreshScores(btn) {
                                                     <div class="scale-grid-70"></div>
                                                     {% if not source.has_scale_pair %}
                                                         <div class="scale-even-center">
-                                                            <span class="scale-outside-name">{{ source.bar_label }}</span>
+                                                            <span class="cas-white-text">{{ source.bar_label }}</span>
                                                             {% if source.tix_only_label %}
-                                                                <span class="scale-tip-pct" style="color: #94a3b8;">{{ source.tix_only_label }}</span>
+                                                                <span class="cas-white-text" style="opacity: 0.85;">{{ source.tix_only_label }}</span>
                                                             {% endif %}
                                                         </div>
                                                     {% elif source.is_even_center %}
                                                         <div class="scale-even-center">
-                                                            <span class="scale-outside-name">{{ source.bar_label }}</span>
-                                                            <span class="scale-tip-pct" style="color: #cbd5e1; font-weight: 500;">50%</span>
+                                                            <span class="cas-white-text">{{ source.bar_label }}</span>
+                                                            <span class="cas-white-text" style="opacity: 0.9;">{{ source.cas_pct_str }}</span>
                                                         </div>
                                                     {% else %}
-                                                        <div class="scale-bar {{ source.bar_classes }}" style="{{ source.bar_inline_style }}">
-                                                            {% if not source.is_small_span %}
-                                                                <span class="{{ source.inside_text_class }}">{{ source.bar_label }}</span>
+                                                        <div class="scale-bar {{ source.bar_classes }}" style="{{ source.cas_bar_style }}">
+                                                            {% if source.cas_mode == 'full_inside' %}
+                                                                <span class="cas-white-text">{{ source.cas_full_str }}</span>
+                                                            {% elif source.cas_mode == 'name_inside' %}
+                                                                <span class="cas-white-text">{{ source.bar_label }}</span>
                                                             {% endif %}
                                                         </div>
-                                                        <div class="scale-tip-wrap" style="{{ source.label_pos_style }}">
-                                                            {% if source.label_on_left %}
-                                                                <span class="scale-tip-pct" style="color: {{ source.tip_color }};">{{ source.scale_tip }}</span>
-                                                                {% if source.is_small_span %}
-                                                                    <span class="scale-outside-name">{{ source.bar_label }}</span>
-                                                                {% endif %}
-                                                            {% else %}
-                                                                {% if source.is_small_span %}
-                                                                    <span class="scale-outside-name">{{ source.bar_label }}</span>
-                                                                {% endif %}
-                                                                <span class="scale-tip-pct" style="color: {{ source.tip_color }};">{{ source.scale_tip }}</span>
-                                                            {% endif %}
-                                                        </div>
+                                                        {% if source.cas_mode == 'name_inside' %}
+                                                            <span class="cas-white-outside" style="{{ source.cas_outside_style }}">{{ source.cas_short_pct }}</span>
+                                                        {% elif source.cas_mode == 'split_sides' %}
+                                                            <span class="cas-white-outside" style="{{ source.cas_outside_style }}">{{ source.bar_label }}</span>
+                                                            <span class="cas-white-outside" style="{{ source.cas_opp_style }}">{{ source.cas_short_pct }}</span>
+                                                        {% endif %}
                                                     {% endif %}
                                                 </div>
                                             {% endfor %}
@@ -1915,18 +2154,17 @@ function triggerRefreshScores(btn) {
                                         <div class="muted">No matched splits</div>
                                     {% endif %}
                                 </div>
-                                <div class="prediction-actions" data-consensus-group data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
+                                <div class="prediction-actions prediction-actions-3col" data-consensus-group data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
                                     {% for option in market.pick_options %}
-                                        <button class="prediction-button touch-target {% if option.is_sharp %}is-sharp{% endif %} {% if is_live_board and option.is_live_covering %}is-live-covering{% endif %} {% if option.is_dt_pick %}is-dt-pick{% elif option.is_combined_pick %}is-combined-pick{% elif option.is_betsy_pick %}is-betsy-pick{% elif option.is_vsin_consensus %}is-vsin-consensus{% endif %} {% if option.is_winning_option %}is-winning-option{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}" type="button" data-pick="{{ option.value }}">
-                                            {% if option.icon_type == 'decision_tree' %}<span class="dt-icon-tag">🌳</span> {% elif option.icon_type == 'combined' %}<span class="vsin-flash">💣</span> {% elif option.icon_type == 'betsy' %}<span class="betsy-icon">B</span>{% elif option.icon_type == 'vsin' %}<span class="vsin-flash">⚡</span> {% endif %}{{ option.label }}
+                                        <button class="prediction-button touch-target {% if option.is_sharp %}is-sharp{% endif %} {% if is_live_board and option.is_live_covering %}is-live-covering{% endif %} {% if option.is_dt_pick %}is-dt-pick{% elif option.is_combined_pick %}is-combined-pick{% elif option.is_betsy_pick %}is-betsy-pick{% elif option.is_vsin_consensus %}is-vsin-consensus{% endif %} {% if option.is_winning_option %}is-winning-option{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}" type="button" data-pick="{{ option.value }}" title="{{ option.composite_tooltip }}">
+                                            <span class="btn-side-label">{% if option.icon_type == 'decision_tree' %}<span class="dt-icon-tag">🌳</span>{% elif option.icon_type == 'combined' %}<span class="vsin-flash">💣</span>{% elif option.icon_type == 'vsin' %}<span class="vsin-flash">⚡</span>{% endif %}{{ option.label }}</span>
+                                            <span class="btn-b-score {{ option.composite_tier_class }}" title="{{ option.composite_tooltip }}"><span class="b-mark">B</span>{{ option.composite_score }}</span>
                                         </button>
                                     {% endfor %}
-                                    <div class="consensus-summary" data-consensus-summary>
-                                        <div>{{ market.consensus_label }}</div>
-                                        {% if market.betsy_ai_score %}
-                                            <div class="ai-score-line betsy-ai-line">betsy-ai-score: <strong>{{ market.betsy_ai_score }}</strong></div>
-                                        {% endif %}
-                                    </div>
+                                    <a class="ai-score-corner-box {{ market.ai_box_tier_class }}" href="{% url 'game_analysis_detail' row.id market.key market.ai_target_pick %}{% if not market.ai_box_has_score %}?mode=open{% endif %}" title="{% if market.ai_box_has_score %}AI Consensus Score: {{ market.ai_score }}/10 — Click to open Game Analysis{% else %}No AI score yet — Click to open Open-Ended Analysis, 0-50-100% Snapshot &amp; Top-10 Historical Similar Games{% endif %}">
+                                        <span>🤖</span>
+                                        <span>{{ market.ai_box_label }}</span>
+                                    </a>
                                 </div>
                             </div>
                         </div>
@@ -2011,10 +2249,11 @@ function triggerRefreshScores(btn) {
     {% endfor %}
 ]
 </script>
+<script id="board-glossary-config" data-glossary-url="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"></script>
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'sports/board.js' %}?v=20260801-vsin-hover-1"></script>
+<script src="{% static 'sports/board.js' %}?v=20261120-redesign-1"></script>
 {% if is_live_board %}
 <script>
 function getLiveCsrf() {
