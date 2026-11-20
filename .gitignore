@@ -59,4 +59,4 @@ data_lake/
 cache_sharpapi/
 models/*.pkl
 django/staticfiles/
-slack_cache_C0AKB9QPHJ8.json.gz
+slack_cache_*.json.gz
