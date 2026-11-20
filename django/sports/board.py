@@ -631,12 +631,213 @@ def parse_board_date(value):
         return date.today()
 
 
-def fetch_board_rows(board_date=None, sport="ALL", is_historical=False, start_date=None, end_date=None, ai_model="moe", board_dates=None):
+_TEAM_ALIAS_MEMO = {"ts": 0.0, "map": {}}
+_LAST_PARTITION_CHECK_DAY = {"day": None}
+
+
+def get_team_alias_map():
+    import time as _time
+    now_ts = _time.time()
+    if (now_ts - _TEAM_ALIAS_MEMO["ts"]) < 600.0 and _TEAM_ALIAS_MEMO["map"]:
+        return _TEAM_ALIAS_MEMO["map"]
+    mapping = {}
+    try:
+        with connection.cursor() as cur:
+            cur.execute("SELECT sport, team_key, full_display, search_aliases FROM sports.team_search_aliases;")
+            for sp, tkey, disp, al in cur.fetchall():
+                mapping[(sp, tkey)] = (disp or "", al or "")
+        _TEAM_ALIAS_MEMO["ts"] = now_ts
+        _TEAM_ALIAS_MEMO["map"] = mapping
+    except Exception:
+        pass
+    return mapping
+
+
+def attach_team_search_aliases(board_rows):
+    if not board_rows:
+        return
+    amap = get_team_alias_map()
+    for r in board_rows:
+        sp = (r.get("sport_prefix") or r.get("sport") or "").strip().upper()
+        away_raw = (r.get("away_team") or "").strip()
+        home_raw = (r.get("home_team") or "").strip()
+        a_disp, a_al = amap.get((sp, away_raw.lower()), (away_raw, ""))
+        h_disp, h_al = amap.get((sp, home_raw.lower()), (home_raw, ""))
+        r["away_display"] = a_disp or away_raw
+        r["home_display"] = h_disp or home_raw
+        r["team_search_blob"] = f"{sp} {away_raw} {a_disp} {a_al} {home_raw} {h_disp} {h_al} {r.get('rot') or ''}".lower()
+
+
+def search_active_week_games(query_str="", sport="ALL", limit=25, include_finished=False):
+    """
+    Searches the weekly range-partitioned `sports.active_search_board` table across Home and Road
+    team names, cities, mascots, school aliases, and fuzzy pg_trgm trigram matches within the
+    active ~1-week window (yesterday through +8 days).
+    """
+    today_iso = date.today().isoformat()
+    if _LAST_PARTITION_CHECK_DAY["day"] != today_iso:
+        _LAST_PARTITION_CHECK_DAY["day"] = today_iso
+        try:
+            with connection.cursor() as cur:
+                cur.execute("SELECT sports.ensure_active_search_partitions();")
+        except Exception:
+            pass
+
+    q_clean = re.sub(r"[^a-z0-9\s]+", " ", (query_str or "").lower()).strip()
+    tokens = [t for t in q_clean.split() if t and t not in ("at", "vs", "v")]
+    norm_sport = (sport or "ALL").strip().upper()
+    limit = max(1, min(100, int(limit or 25)))
+
+    where_parts = [
+        "game_date >= (CURRENT_DATE - INTERVAL '1 day')",
+        "game_date <  (CURRENT_DATE + INTERVAL '8 days')",
+    ]
+    params = []
+
+    if not include_finished:
+        where_parts.append("is_final IS NOT TRUE")
+
+    if norm_sport and norm_sport != "ALL":
+        where_parts.append("LEFT(sport, 3) = %s")
+        params.append(norm_sport[:3])
+
+    if not tokens:
+        sql = f"""
+            SELECT
+                game_id, sport, game_date, away_team, home_team,
+                away_display, home_display, rot, is_final,
+                'both' AS matched_side,
+                1.0 AS score_val
+            FROM sports.active_search_board
+            WHERE {' AND '.join(where_parts)}
+            ORDER BY
+                CASE WHEN game_date::date = CURRENT_DATE THEN 0 ELSE 1 END,
+                sport_rank ASC,
+                game_date ASC
+            LIMIT %s;
+        """
+        params.append(limit)
+    else:
+        # Build token AND clause using GIN-indexed LIKE + pg_trgm word_similarity fallback for typos (>=3 chars)
+        token_clauses = []
+        for tok in tokens:
+            like_pat = f"%{tok}%"
+            if len(tok) >= 4:
+                token_clauses.append(
+                    "(combined_search LIKE %s OR public.word_similarity(%s, away_search) >= 0.42 OR public.word_similarity(%s, home_search) >= 0.42)"
+                )
+                params.extend([like_pat, tok, tok])
+            else:
+                token_clauses.append("(combined_search LIKE %s)")
+                params.append(like_pat)
+
+        where_parts.append("(" + " AND ".join(token_clauses) + ")")
+
+        first_tok = tokens[0]
+        first_like = f"%{first_tok}%"
+        first_prefix = f"{first_tok}%"
+        sql = f"""
+            SELECT
+                game_id, sport, game_date, away_team, home_team,
+                away_display, home_display, rot, is_final,
+                CASE
+                    WHEN (away_search LIKE %s OR public.word_similarity(%s, away_search) >= 0.42)
+                     AND (home_search LIKE %s OR public.word_similarity(%s, home_search) >= 0.42)
+                        THEN 'both'
+                    WHEN (away_search LIKE %s OR public.word_similarity(%s, away_search) >= 0.42)
+                        THEN 'road'
+                    ELSE 'home'
+                END AS matched_side,
+                (
+                    CASE
+                        WHEN LOWER(away_team) = %s OR LOWER(home_team) = %s
+                          OR LOWER(away_display) = %s OR LOWER(home_display) = %s THEN 100.0
+                        WHEN LOWER(away_team) LIKE %s OR LOWER(home_team) LIKE %s
+                          OR LOWER(away_display) LIKE %s OR LOWER(home_display) LIKE %s THEN 85.0
+                        WHEN away_search LIKE %s OR home_search LIKE %s THEN 70.0
+                        ELSE 40.0
+                    END
+                    + GREATEST(
+                        public.word_similarity(%s, away_search),
+                        public.word_similarity(%s, home_search)
+                    ) * 20.0
+                ) AS score_val
+            FROM sports.active_search_board
+            WHERE {' AND '.join(where_parts)}
+            ORDER BY
+                is_final ASC,
+                score_val DESC,
+                sport_rank ASC,
+                CASE WHEN game_date::date = CURRENT_DATE THEN 0 ELSE 1 END,
+                game_date ASC
+            LIMIT %s;
+        """
+        score_params = [
+            first_like, first_tok, first_like, first_tok,
+            first_like, first_tok,
+            q_clean, q_clean, q_clean, q_clean,
+            first_prefix, first_prefix, first_prefix, first_prefix,
+            first_like, first_like,
+            q_clean, q_clean,
+        ]
+        params = score_params + params + [limit]
+
+    results = []
+    today_d = date.today()
+    tomorrow_d = today_d + timedelta(days=1)
+    with connection.cursor() as cur:
+        cur.execute(sql, params)
+        for gid, sp, gdt, away, home, away_disp, home_disp, rot, is_fin, m_side, sc in cur.fetchall():
+            d_obj = gdt.date() if isinstance(gdt, datetime) else gdt
+            date_iso = d_obj.isoformat() if d_obj else ""
+            date_lbl = gdt.strftime("%a %b %d") if gdt else ""
+            if d_obj == today_d:
+                bucket = "Today"
+            elif d_obj == tomorrow_d:
+                bucket = "Tomorrow"
+            elif sp == "NFL" and gdt and gdt.weekday() == 6:
+                bucket = f"NFL Sun {gdt.strftime('%b %d')}"
+            elif sp == "CFB" and gdt and gdt.weekday() == 5:
+                bucket = f"CFB Sat {gdt.strftime('%b %d')}"
+            else:
+                bucket = date_lbl
+            time_lbl = ""
+            if isinstance(gdt, datetime) and not (gdt.hour == 0 and gdt.minute == 0):
+                time_lbl = gdt.strftime("%I:%M %p").lstrip("0")
+            results.append({
+                "id": int(gid),
+                "sport": sp or "",
+                "date_iso": date_iso,
+                "date_label": date_lbl,
+                "time_label": time_lbl,
+                "bucket_label": bucket,
+                "away_team": away or "",
+                "home_team": home or "",
+                "away_display": away_disp or away or "",
+                "home_display": home_disp or home or "",
+                "rot": int(rot) if rot is not None else None,
+                "is_final": bool(is_fin),
+                "matched_side": m_side or "both",
+            })
+    return results
+
+
+def fetch_board_rows(board_date=None, sport="ALL", is_historical=False, start_date=None, end_date=None, ai_model="moe", board_dates=None, game_ids=None):
     sport = (sport or "ALL").upper()
     if board_dates is None and isinstance(board_date, (list, tuple, set)):
         board_dates = list(board_date)
 
-    if is_historical and start_date and end_date:
+    if game_ids is not None:
+        clean_ids = [int(x) for x in game_ids if x is not None]
+        if not clean_ids:
+            return []
+        params = [clean_ids]
+        sport_filter = ""
+        if sport != "ALL":
+            sport_filter = "AND left(d.sport, 3) = %s"
+            params.append(sport[:3])
+        sql = BOARD_MULTI_DATE_SQL.replace("WHERE d.date::date = ANY(%s::date[])", "WHERE d.id = ANY(%s::int[])").format(sport_filter=sport_filter)
+    elif is_historical and start_date and end_date:
         params = [start_date, end_date]
         sport_filter = ""
         if sport != "ALL":
@@ -672,8 +873,9 @@ def fetch_board_rows(board_date=None, sport="ALL", is_historical=False, start_da
         has_future_dates = (start_date and start_date >= date.today()) or (board_dates and any((d.date() if isinstance(d, datetime) else d) >= date.today() if isinstance(d, (date, datetime)) else str(d) >= date.today().isoformat() for d in board_dates))
         if not has_future_dates:
             board_rows = [r for r in board_rows if r.get("is_final")]
-    else:
+    elif game_ids is None:
         board_rows = [r for r in board_rows if not r.get("is_final")]
+    attach_team_search_aliases(board_rows)
     attach_vsin_picks(board_rows, model_type=ai_model)
     apply_vsin_consensus(board_rows)
     attach_health_grades(board_rows)

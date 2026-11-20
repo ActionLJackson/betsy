@@ -311,6 +311,20 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             except Exception as e:
                 print(f"⚠️ Warning: Failed to execute archive_splits.py: {e}\n")
 
+        # Rotate weekly active_search_board partitions & refresh team_translations aliases
+        search_part_script = os.path.join(repo_dir, "migrations", "setup_active_search_partition.py")
+        if os.path.isfile(search_part_script):
+            print("🔎 Refreshing weekly active_search_board partitions & team aliases...")
+            try:
+                subprocess.run(
+                    [sys.executable, "-u", search_part_script],
+                    cwd=repo_dir,
+                    env=env,
+                    check=False,
+                )
+            except Exception as e:
+                print(f"⚠️ Warning: Failed to execute setup_active_search_partition.py: {e}\n")
+
         # Morning Live Score & Grading Finalization for Yesterday's Games (MUST run on Primary read-write DB)
         scoring_script = os.path.join(repo_dir, "update_live_scores.py")
         if os.path.isfile(scoring_script):

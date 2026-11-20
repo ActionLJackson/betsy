@@ -754,18 +754,18 @@
     position: absolute;
     top: calc(100% + 6px);
     left: 0;
-    right: 0;
-    min-width: 310px;
-    max-height: 360px;
+    min-width: 440px;
+    max-width: min(560px, calc(100vw - 24px));
+    max-height: 410px;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    background: rgba(11, 17, 30, 0.98);
-    border: 1px solid rgba(56, 189, 248, 0.45);
+    background: rgba(11, 17, 30, 0.99);
+    border: 1px solid rgba(56, 189, 248, 0.55);
     border-radius: 10px;
-    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.72);
+    box-shadow: 0 16px 38px rgba(0, 0, 0, 0.78);
     z-index: 2500;
     display: none;
-    padding: 4px;
+    padding: 5px;
 }
 .board-autocomplete-dropdown.is-open {
     display: block;
@@ -776,11 +776,11 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 7px 10px;
+    padding: 8px 10px;
     border-radius: 7px;
     color: #f1f5f9;
     text-decoration: none;
-    font-size: 0.78rem;
+    font-size: 0.79rem;
     cursor: pointer;
     transition: background 0.12s ease;
 }
@@ -817,6 +817,30 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
+.board-ac-team-hit {
+    color: #38bdf8;
+    font-weight: 850;
+}
+.board-ac-side-tag {
+    font-size: 0.60rem;
+    font-weight: 850;
+    text-transform: uppercase;
+    padding: 1px 4px;
+    border-radius: 3px;
+    margin-left: 5px;
+    flex-shrink: 0;
+    letter-spacing: 0.03em;
+}
+.board-ac-side-road {
+    background: rgba(16, 185, 129, 0.2);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.45);
+}
+.board-ac-side-home {
+    background: rgba(245, 158, 11, 0.2);
+    color: #fcd34d;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+}
 .ac-item-right,
 .board-ac-meta {
     display: flex;
@@ -829,9 +853,51 @@
 }
 .board-ac-empty {
     padding: 10px 12px;
-    font-size: 0.76rem;
+    font-size: 0.77rem;
     color: #94a3b8;
     text-align: center;
+}
+.board-ac-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 4px;
+    padding: 7px 10px;
+    border-top: 1px solid rgba(51, 65, 85, 0.75);
+    font-size: 0.73rem;
+    color: #94a3b8;
+}
+.board-ac-footer a,
+.board-ac-footer button {
+    color: #60a5fa;
+    font-weight: 800;
+    text-decoration: none;
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    font-size: 0.73rem;
+}
+.board-ac-footer a:hover,
+.board-ac-footer button:hover {
+    text-decoration: underline;
+    color: #93c5fd;
+}
+.board-cross-week-hint {
+    margin: 0 0 10px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: rgba(30, 58, 138, 0.32);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #e2e8f0;
+    font-size: 0.83rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
 }
 
 /* Top-Right Dual Gap Stack (Total Gap + Avg Gap / Source) */
@@ -1189,21 +1255,21 @@
         <!-- TOP CONTROL BAR UNDER MENU: Search (Top-Left, with Autocomplete) + Quick Sort Keys (Side, ML, Total, Team Total, Most Stars Aligned, Starting Soon) + Date Picker to the Right of Starting Soon -->
         <div class="board-control-deck" style="margin-top: 2px;">
             <div class="deck-row deck-controls-row" style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
-                <!-- 1. Search Box at Very Top Left with Fast Autocomplete -->
-                <div class="board-search-wrap" id="board-team-search" style="min-width: 235px; max-width: 275px; flex: 0 1 255px;">
+                <!-- 1. Search Box at Very Top Left with Fast Home/Road Team Autocomplete -->
+                <div class="board-search-wrap" id="board-team-search" style="min-width: 265px; max-width: 340px; flex: 0 1 305px;">
                     <span class="board-search-icon" aria-hidden="true">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                             <circle cx="11" cy="11" r="8"></circle>
                             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                         </svg>
                     </span>
-                    <input type="search" id="board-search-input" name="q" class="board-search-input" placeholder="Search team, matchup, or rot..." value="{{ search_query|default:'' }}" autocomplete="off" spellcheck="false" aria-label="Search games on the board">
+                    <input type="search" id="board-search-input" name="q" class="board-search-input" placeholder="Search Road or Home team (city, mascot)..." value="{{ search_query|default:'' }}" autocomplete="off" spellcheck="false" aria-label="Search Road or Home teams across this week">
                     <div class="board-search-actions">
                         <span class="board-search-badge" id="board-search-count" style="display: none;"></span>
                         <kbd class="board-search-kbd" id="board-search-kbd" title="Press / to search">/</kbd>
                         <button type="button" id="board-search-clear" class="board-search-clear" onclick="clearBoardSearch()" title="Clear search (Esc)" aria-label="Clear search" style="display: {% if search_query %}flex{% else %}none{% endif %};">&times;</button>
                     </div>
-                    <div id="board-autocomplete-dropdown" class="board-autocomplete-dropdown" role="listbox" aria-label="Matching games"></div>
+                    <div id="board-autocomplete-dropdown" class="board-autocomplete-dropdown" role="listbox" aria-label="Matching Road and Home team games"></div>
                 </div>
 
                 <!-- 2. Quick Sort Keys: Sharpest [Side | ML | Total | Team Total] + Most Stars Aligned + Starting Soon -->
@@ -1629,6 +1695,19 @@ function triggerRefreshScores(btn) {
     </div>
     {% endif %}
 
+    {% if search_query and not is_historical %}
+    <div class="board-cross-week-hint">
+        <div>
+            🔎 Showing active-week Road &amp; Home matches for <strong>"{{ search_query }}"</strong> ({{ rows|length }} game{{ rows|length|pluralize }}).
+        </div>
+        <div style="display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <a href="{% url 'board_historical' %}?days=30&sport=ALL&q={{ search_query|urlencode }}" style="color: #93c5fd; font-weight: 800; text-decoration: none;">📜 Search "{{ search_query }}" on Historical Board &rarr;</a>
+            <button type="button" onclick="clearBoardSearch()" style="background: rgba(148, 163, 184, 0.18); border: 1px solid rgba(148, 163, 184, 0.35); color: #f8fafc; border-radius: 6px; padding: 3px 9px; font-size: 0.75rem; font-weight: 700; cursor: pointer;">&times; Clear Search</button>
+        </div>
+    </div>
+    {% endif %}
+    <div id="board-cross-week-hint" class="board-cross-week-hint" style="display: none;"></div>
+
     <!-- Desktop Table View (>= 768px) -->
     <div class="table-scroll desktop-only-table">
         <table class="board-table">
@@ -1642,7 +1721,7 @@ function triggerRefreshScores(btn) {
             </thead>
             <tbody>
                 {% for row in rows %}
-                    <tr id="game-{{ row.id }}-desktop" class="game-row-target {% if is_historical %}historical-game-row{% endif %}" data-game-id="{{ row.id }}">
+                    <tr id="game-{{ row.id }}-desktop" class="game-row-target {% if is_historical %}historical-game-row{% endif %}" data-game-id="{{ row.id }}" data-team-search="{{ row.team_search_blob|default:'' }}">
                         <td class="game-cell">
                             <div class="game-meta">
                                 <span class="pill pill-green">{{ row.sport_prefix }}</span>
@@ -1989,7 +2068,14 @@ function triggerRefreshScores(btn) {
                     {% endif %}
                 {% empty %}
                     <tr>
-                        <td class="empty-state" colspan="4">No board rows for {{ selected_date }}.</td>
+                        <td class="empty-state" colspan="4">
+                            {% if search_query %}
+                                No active-week games matching <strong>"{{ search_query }}"</strong>.
+                                <a href="{% url 'board_historical' %}?days=30&sport=ALL&q={{ search_query|urlencode }}" style="color: #60a5fa; font-weight: 800; margin-left: 8px;">📜 Search "{{ search_query }}" on Historical Board &rarr;</a>
+                            {% else %}
+                                No board rows for {{ selected_date }}.
+                            {% endif %}
+                        </td>
                     </tr>
                 {% endfor %}
             </tbody>
@@ -1999,7 +2085,7 @@ function triggerRefreshScores(btn) {
     <!-- Mobile Game Cards View (< 768px) -->
     <div class="mobile-board-cards mobile-only-cards">
         {% for row in rows %}
-            <div id="game-{{ row.id }}" class="mobile-game-card {% if is_historical %}historical-game-card{% endif %}" data-game-id="{{ row.id }}" data-game-anchor="game-{{ row.id }}">
+            <div id="game-{{ row.id }}" class="mobile-game-card {% if is_historical %}historical-game-card{% endif %}" data-game-id="{{ row.id }}" data-game-anchor="game-{{ row.id }}" data-team-search="{{ row.team_search_blob|default:'' }}">
                 <div class="mobile-card-header">
                     <div class="game-meta">
                         <span class="pill pill-green">{{ row.sport_prefix }}</span>
@@ -2337,7 +2423,16 @@ function triggerRefreshScores(btn) {
                 </div>
             {% endif %}
         {% empty %}
-            <div class="empty-state">No historical board rows found.</div>
+            <div class="empty-state">
+                {% if search_query %}
+                    No active-week games matching <strong>"{{ search_query }}"</strong>.
+                    <div style="margin-top: 8px;">
+                        <a href="{% url 'board_historical' %}?days=30&sport=ALL&q={{ search_query|urlencode }}" style="color: #60a5fa; font-weight: 800;">📜 Search "{{ search_query }}" on Historical Board &rarr;</a>
+                    </div>
+                {% else %}
+                    No board rows found.
+                {% endif %}
+            </div>
         {% endfor %}
     </div>
 
@@ -2408,7 +2503,7 @@ function triggerRefreshScores(btn) {
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'sports/board.js' %}?v=20261120-mobile-1"></script>
+<script src="{% static 'sports/board.js' %}?v=20261120-teamsearch-2"></script>
 {% if is_live_board %}
 <script>
 function getLiveCsrf() {

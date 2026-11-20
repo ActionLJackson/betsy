@@ -911,7 +911,25 @@ def _render_board(request, is_historical=False, is_beta=False, is_live_board=Fal
     try:
         with transaction.atomic():
             effective_model = selected_ai_model if is_beta else "moe"
-            if is_historical and start_date and end_date:
+            used_active_week_search = False
+            active_hit_order = {}
+            if search_query and not is_historical and not is_live_board:
+                from .board import search_active_week_games
+                active_hits = search_active_week_games(
+                    query_str=search_query,
+                    sport=selected_sport,
+                    limit=80,
+                    include_finished=False,
+                )
+                used_active_week_search = True
+                active_hit_order = {item["id"]: idx for idx, item in enumerate(active_hits)}
+                rows = fetch_board_rows(
+                    game_ids=[item["id"] for item in active_hits],
+                    sport=selected_sport,
+                    is_historical=False,
+                    ai_model=effective_model,
+                )
+            elif is_historical and start_date and end_date:
                 rows = fetch_board_rows(sport=selected_sport, is_historical=True, start_date=start_date, end_date=end_date, ai_model=effective_model)
             elif is_live_board and not raw_date:
                 rows = fetch_board_rows(sport=selected_sport, is_historical=False, board_dates=[today_dt - timedelta(days=1), today_dt], ai_model=effective_model)
@@ -923,12 +941,15 @@ def _render_board(request, is_historical=False, is_beta=False, is_live_board=Fal
             # Separate the 3 boards cleanly: Pre-Game vs Live In-Play vs Historical
             if is_live_board:
                 rows = [r for r in rows if r.get("is_live") and not r.get("is_final")]
-            elif not is_historical:
+            elif not is_historical and not used_active_week_search:
                 rows = [r for r in rows if not r.get("is_live") and not r.get("is_final")]
+            elif not is_historical and used_active_week_search:
+                rows = [r for r in rows if not r.get("is_final")]
             elif is_historical and selected_days == "today_yesterday":
                 rows = [r for r in rows if r.get("is_final") or (r.get("game_date") and str(r.get("game_date"))[:10] < today_dt.isoformat())]
 
-            rows = filter_rows_by_min_sources(rows, selected_min_sources)
+            effective_min_sources = 1 if (used_active_week_search and raw_min_sources is None) else selected_min_sources
+            rows = filter_rows_by_min_sources(rows, effective_min_sources)
             user_predictions, count_lookup, consensus_warning = load_consensus(rows, request.user)
 
             # Scoring and highlights depend on active filter
@@ -957,7 +978,7 @@ def _render_board(request, is_historical=False, is_beta=False, is_live_board=Fal
                 min_tt=selected_combined_tt,
                 per_source_thresh=selected_per_source_thresh,
                 ai_thresh=selected_ai_thresh,
-                min_sources=selected_min_sources,
+                min_sources=effective_min_sources,
                 model_type=effective_model,
             )
 
@@ -969,7 +990,7 @@ def _render_board(request, is_historical=False, is_beta=False, is_live_board=Fal
                 min_tt_gap=selected_combined_tt,
                 per_source_thresh=selected_per_source_thresh,
                 ai_thresh=selected_ai_thresh,
-                min_sources=selected_min_sources,
+                min_sources=effective_min_sources,
                 model_type=effective_model,
                 top_signal_thresh=selected_thresh_key,
             )
@@ -991,24 +1012,21 @@ def _render_board(request, is_historical=False, is_beta=False, is_live_board=Fal
             elif is_vsin_filter:
                 rows = [r for r in rows if is_unanimous_vsin_game(r)]
 
-            search_query = (request.GET.get("q") or "").strip()
-            if search_query:
-                q_lower = search_query.lower()
+            if search_query and not used_active_week_search:
+                q_tokens = [t for t in re.sub(r"[^a-z0-9\s]+", " ", search_query.lower()).split() if t and t not in ("at", "vs", "v")]
                 def matches_search(r):
-                    if q_lower in (r.get("away_team") or "").lower():
-                        return True
-                    if q_lower in (r.get("home_team") or "").lower():
-                        return True
-                    if q_lower in (r.get("sport") or "").lower():
-                        return True
-                    if q_lower in (r.get("away_name") or "").lower():
-                        return True
-                    if q_lower in (r.get("home_name") or "").lower():
-                        return True
-                    if q_lower in (r.get("away_pitcher") or "").lower() or q_lower in (r.get("home_pitcher") or "").lower():
+                    blob = (
+                        f"{r.get('team_search_blob') or ''} "
+                        f"{r.get('away_team') or ''} {r.get('home_team') or ''} "
+                        f"{r.get('away_name') or ''} {r.get('home_name') or ''} "
+                        f"{r.get('away_pitcher') or ''} {r.get('home_pitcher') or ''} "
+                        f"{r.get('sport') or ''}"
+                    ).lower()
+                    if q_tokens and all(tok in blob for tok in q_tokens):
                         return True
                     for vp in r.get("vsin_picks") or []:
-                        if q_lower in str(vp).lower():
+                        vp_low = str(vp).lower()
+                        if q_tokens and all(tok in vp_low for tok in q_tokens):
                             return True
                     return False
 
@@ -1018,7 +1036,9 @@ def _render_board(request, is_historical=False, is_beta=False, is_live_board=Fal
                 summary_data["game_count"] = len(rows)
                 summary_data["market_count"] = sum(len(r.get("markets", [])) for r in rows)
 
-            if not is_ai_filter:
+            if used_active_week_search and "sort" not in request.GET:
+                rows.sort(key=lambda r: active_hit_order.get(r.get("id"), 9999))
+            elif not is_ai_filter:
                 rows = sort_board_rows(rows, selected_sort)
     except DatabaseError as exc:
         db_error = f"Database unavailable: {exc}"
@@ -7219,84 +7239,56 @@ _BOARD_AUTOCOMPLETE_CACHE = {
     "ts": 0.0,
     "items": [],
 }
-_BOARD_AUTOCOMPLETE_TTL_SECONDS = 60.0
+_BOARD_AUTOCOMPLETE_TTL_SECONDS = 30.0
 
 
 def board_autocomplete_api(request):
     """
-    Lightweight 60-second in-memory TTL cached autocomplete feed for the board search bar.
-    Covers today's slate, upcoming 3 days, and the latest/upcoming NFL Sunday with zero DB bogdown.
+    Queries the weekly range-partitioned `sports.active_search_board` table via pg_trgm
+    across Home & Road team names, cities, mascots, school aliases, and abbreviations
+    for the active ~1-week window (~1ms). Everything older routes cleanly to the Historical Board.
     """
     import time as _time
+    from urllib.parse import quote_plus
+    from .board import search_active_week_games
+
+    q = (request.GET.get("q") or "").strip()
+    sport = (request.GET.get("sport") or "ALL").strip().upper()
     now_ts = _time.time()
-    if (now_ts - _BOARD_AUTOCOMPLETE_CACHE["ts"]) < _BOARD_AUTOCOMPLETE_TTL_SECONDS and _BOARD_AUTOCOMPLETE_CACHE["items"]:
-        return JsonResponse({
-            "ok": True,
-            "cached": True,
-            "items": _BOARD_AUTOCOMPLETE_CACHE["items"],
-        })
+
+    if not q and sport == "ALL":
+        if (now_ts - _BOARD_AUTOCOMPLETE_CACHE["ts"]) < _BOARD_AUTOCOMPLETE_TTL_SECONDS and _BOARD_AUTOCOMPLETE_CACHE["items"]:
+            return JsonResponse({
+                "ok": True,
+                "cached": True,
+                "query": "",
+                "historical_url": reverse("board_historical"),
+                "items": _BOARD_AUTOCOMPLETE_CACHE["items"],
+            })
 
     items = []
     try:
-        with connection.cursor() as cur:
-            cur.execute("""
-                WITH latest_nfl_sun AS (
-                    SELECT COALESCE(
-                        (SELECT MIN(date::date) FROM sports.data WHERE UPPER(TRIM(sport)) = 'NFL' AND EXTRACT(DOW FROM date) = 0 AND date::date >= CURRENT_DATE),
-                        (SELECT MAX(date::date) FROM sports.data WHERE UPPER(TRIM(sport)) = 'NFL' AND EXTRACT(DOW FROM date) = 0 AND date::date >= CURRENT_DATE - INTERVAL '8 days')
-                    ) AS sun_date
-                )
-                SELECT
-                    d.id,
-                    UPPER(TRIM(COALESCE(d.sport, ''))) AS sport,
-                    d.date,
-                    d.away_team,
-                    d.home_team,
-                    d.rot,
-                    CASE
-                        WHEN d.date::date = CURRENT_DATE THEN 'Today'
-                        WHEN d.date::date = CURRENT_DATE + 1 THEN 'Tomorrow'
-                        WHEN UPPER(TRIM(d.sport)) = 'NFL' AND d.date::date = (SELECT sun_date FROM latest_nfl_sun) THEN 'NFL Sunday'
-                        ELSE TO_CHAR(d.date, 'Dy Mon DD')
-                    END AS bucket_label
-                FROM sports.data d
-                WHERE (
-                    (d.date >= CURRENT_DATE - INTERVAL '6 hours' AND d.date < CURRENT_DATE + INTERVAL '4 days')
-                    OR (UPPER(TRIM(d.sport)) = 'NFL' AND d.date::date = (SELECT sun_date FROM latest_nfl_sun))
-                )
-                  AND d.away_team IS NOT NULL
-                  AND d.home_team IS NOT NULL
-                ORDER BY
-                    CASE WHEN d.date::date = CURRENT_DATE THEN 0 ELSE 1 END,
-                    d.date ASC,
-                    d.id ASC
-                LIMIT 350
-            """)
-            for row_id, sport, dt, away, home, rot, bucket in cur.fetchall():
-                date_iso = dt.strftime("%Y-%m-%d") if dt else ""
-                date_lbl = dt.strftime("%b %d") if dt else ""
-                time_lbl = ""
-                if dt and not (dt.hour == 0 and dt.minute == 0):
-                    time_lbl = dt.strftime("%I:%M %p").lstrip("0")
-                items.append({
-                    "id": int(row_id),
-                    "sport": sport or "",
-                    "date_iso": date_iso,
-                    "date_label": date_lbl,
-                    "time_label": time_lbl,
-                    "away_team": away or "",
-                    "home_team": home or "",
-                    "rot": int(rot) if rot is not None else None,
-                    "bucket_label": bucket or "",
-                })
-        _BOARD_AUTOCOMPLETE_CACHE["ts"] = now_ts
-        _BOARD_AUTOCOMPLETE_CACHE["items"] = items
+        items = search_active_week_games(
+            query_str=q,
+            sport=sport if q == "" else "ALL",
+            limit=20,
+            include_finished=False,
+        )
+        if not q and sport == "ALL":
+            _BOARD_AUTOCOMPLETE_CACHE["ts"] = now_ts
+            _BOARD_AUTOCOMPLETE_CACHE["items"] = items
     except Exception as exc:
-        logger.warning("board_autocomplete_api fallback on error: %s", exc)
+        logger.warning("board_autocomplete_api error: %s", exc)
+
+    hist_url = reverse("board_historical")
+    if q:
+        hist_url = f"{hist_url}?days=30&sport=ALL&q={quote_plus(q)}"
 
     return JsonResponse({
         "ok": True,
         "cached": False,
+        "query": q,
+        "historical_url": hist_url,
         "items": items,
     })
 

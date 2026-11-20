@@ -475,82 +475,27 @@ function changeInMemoryPage(delta) {
     }
 }
 
-// Real-Time Client-Side Board Search, Instant Autocomplete & Live Filtering
+// Real-Time Home & Road Team Search (pg_trgm Weekly Partition + Instant Client Filtering)
 function initBoardSearch() {
     const searchInput = document.getElementById("board-search-input");
     const clearBtn = document.getElementById("board-search-clear");
     const countBadge = document.getElementById("board-search-count");
     const dropdown = document.getElementById("board-autocomplete-dropdown");
+    const crossWeekHint = document.getElementById("board-cross-week-hint");
     if (!searchInput) return;
 
     let debounceTimeout = null;
+    let acAbortCtrl = null;
     let activeIdx = -1;
     let currentMatches = [];
-    let remoteGamesLoaded = false;
-    const gameIndexMap = new Map();
+    let lastLocalMatchCount = 0;
 
-    function buildLocalDomIndex() {
-        const rows = document.querySelectorAll(".game-row-target");
-        const sourceEls = rows.length > 0 ? rows : document.querySelectorAll(".mobile-game-card");
-        sourceEls.forEach((el) => {
-            const gid = String(el.dataset.gameId || "").trim();
-            if (!gid) return;
-            const titleEl = el.querySelector(".game-title");
-            const sportEl = el.querySelector(".pill-green");
-            const pills = Array.from(el.querySelectorAll(".game-meta .pill")).map((p) => (p.textContent || "").trim());
-            const title = titleEl ? (titleEl.textContent || "").trim() : `Game #${gid}`;
-            const sport = sportEl ? (sportEl.textContent || "").trim() : "";
-            const metaStr = pills.filter((p) => p && p !== sport && !p.startsWith("⚡")).join(" • ");
-            const searchBlob = `${sport} ${title} ${metaStr} ${(el.textContent || "")}`.toLowerCase();
-            gameIndexMap.set(gid, {
-                id: gid,
-                title: title,
-                sport: sport,
-                meta: metaStr,
-                date_iso: "",
-                isLocal: true,
-                searchBlob: searchBlob,
-            });
-        });
-    }
-
-    async function ensureRemoteAutocompleteIndex() {
-        if (remoteGamesLoaded) return;
-        remoteGamesLoaded = true;
-        try {
-            const resp = await fetch("/api/board/autocomplete/", {
-                headers: { "Accept": "application/json" }
-            });
-            if (!resp.ok) return;
-            const data = await resp.json();
-            if (!data || !Array.isArray(data.items)) return;
-            data.items.forEach((item) => {
-                const gid = String(item.id || "");
-                if (!gid) return;
-                if (gameIndexMap.has(gid)) {
-                    const existing = gameIndexMap.get(gid);
-                    existing.date_iso = item.date_iso || existing.date_iso;
-                    return;
-                }
-                const title = `${item.away_team} at ${item.home_team}`;
-                const meta = [item.date_label, item.time_label, item.rot ? `Rot ${item.rot}` : ""].filter(Boolean).join(" • ");
-                gameIndexMap.set(gid, {
-                    id: gid,
-                    title: title,
-                    sport: item.sport || "",
-                    meta: meta,
-                    date_iso: item.date_iso || "",
-                    bucket_label: item.bucket_label || "",
-                    isLocal: false,
-                    searchBlob: `${item.sport || ""} ${title} ${meta} ${item.bucket_label || ""}`.toLowerCase(),
-                });
-            });
-            if (document.activeElement === searchInput && searchInput.value.trim()) {
-                renderAutocomplete(searchInput.value.trim().toLowerCase());
-            }
-        } catch (err) {
-            // Silent fallback to local DOM index
-        }
+    function normalizeTokens(rawStr) {
+        return (rawStr || "")
+            .toLowerCase()
+            .replace(/[^a-z0-9\s]+/g, " ")
+            .split(/\s+/)
+            .filter((t) => t && t !== "at" && t !== "vs" && t !== "v");
     }
 
     function hideAutocomplete() {
@@ -561,94 +506,227 @@ function initBoardSearch() {
         currentMatches = [];
     }
 
+    function submitFullWeekSearch(queryStr) {
+        const q = (queryStr || searchInput.value || "").trim();
+        if (!q) return;
+        hideAutocomplete();
+        const isHist = window.location.pathname.includes("/historical");
+        if (isHist) {
+            const form = document.getElementById("board-filter-form");
+            if (form) {
+                if (typeof showBoardLoading === "function") showBoardLoading();
+                form.submit();
+            }
+            return;
+        }
+        const url = new URL(window.location.origin + window.location.pathname);
+        url.searchParams.set("q", q);
+        url.searchParams.set("sport", "ALL");
+        if (typeof showBoardLoading === "function") showBoardLoading();
+        window.location.assign(url.toString());
+    }
+
     function selectAutocompleteItem(item) {
         if (!item) return;
         hideAutocomplete();
-        if (item.isLocal) {
-            searchInput.value = item.title;
-            performSearch(false);
+        const localRow = document.querySelector(`[data-game-id="${item.id}"]`);
+        if (localRow) {
+            // Game is already on the current board: show it and scroll right to it!
+            searchInput.value = `${item.away_team} ${item.home_team}`;
+            filterLocalDomRows(searchInput.value);
             scrollToGameAnchor(`game-${item.id}`);
-        } else if (item.date_iso) {
-            const url = new URL(window.location.href);
-            url.searchParams.set("date", item.date_iso);
+        } else {
+            // Game is on another day of the active week or another sport filter: load via active-week search
+            const url = new URL(window.location.origin + "/");
+            url.searchParams.set("q", `${item.away_team} ${item.home_team}`);
             url.searchParams.set("sport", "ALL");
             url.hash = `game-${item.id}`;
+            if (typeof showBoardLoading === "function") showBoardLoading();
             window.location.assign(url.toString());
         }
     }
 
-    function renderAutocomplete(query) {
+    function renderAutocompleteDropdown(query, items, historicalUrl) {
         if (!dropdown) return;
         if (!query) {
             hideAutocomplete();
             return;
         }
-        const tokens = query.split(/\s+/).filter(Boolean);
-        const matches = [];
-        gameIndexMap.forEach((item) => {
-            const allMatch = tokens.every((tok) => item.searchBlob.includes(tok));
-            if (allMatch) {
-                matches.push(item);
-            }
-        });
-        // Sort local active-page matches first, then remote today/Sunday matches
-        matches.sort((a, b) => {
-            if (a.isLocal !== b.isLocal) return a.isLocal ? -1 : 1;
-            const aStarts = a.title.toLowerCase().includes(query) ? 0 : 1;
-            const bStarts = b.title.toLowerCase().includes(query) ? 0 : 1;
-            return aStarts - bStarts;
-        });
-
-        currentMatches = matches.slice(0, 10);
+        currentMatches = Array.isArray(items) ? items.slice(0, 14) : [];
         activeIdx = -1;
+        dropdown.innerHTML = "";
 
         if (currentMatches.length === 0) {
-            dropdown.innerHTML = `<div class="board-ac-empty">No matching games on active slate or latest Sunday</div>`;
-            dropdown.style.display = "block";
-            return;
+            const emptyDiv = document.createElement("div");
+            emptyDiv.className = "board-ac-empty";
+            emptyDiv.textContent = `No Road or Home team matches for "${query}" in this week's active partition.`;
+            dropdown.appendChild(emptyDiv);
+        } else {
+            currentMatches.forEach((item, idx) => {
+                const rowEl = document.createElement("div");
+                rowEl.className = "board-ac-item";
+                rowEl.setAttribute("role", "option");
+                rowEl.dataset.idx = String(idx);
+
+                const leftEl = document.createElement("div");
+                leftEl.style.display = "flex";
+                leftEl.style.alignItems = "center";
+                leftEl.style.minWidth = "0";
+                leftEl.style.overflow = "hidden";
+
+                if (item.sport) {
+                    const sp = document.createElement("span");
+                    sp.className = "board-ac-sport";
+                    sp.textContent = item.sport;
+                    leftEl.appendChild(sp);
+                }
+
+                const titleSpan = document.createElement("span");
+                titleSpan.className = "board-ac-matchup";
+                const awayLabel = item.away_display || item.away_team;
+                const homeLabel = item.home_display || item.home_team;
+
+                const awayNode = document.createElement("span");
+                awayNode.textContent = awayLabel;
+                if (item.matched_side === "road" || item.matched_side === "both") {
+                    awayNode.className = "board-ac-team-hit";
+                }
+
+                const sepNode = document.createElement("span");
+                sepNode.style.color = "#64748b";
+                sepNode.style.fontWeight = "600";
+                sepNode.textContent = " @ ";
+
+                const homeNode = document.createElement("span");
+                homeNode.textContent = homeLabel;
+                if (item.matched_side === "home" || item.matched_side === "both") {
+                    homeNode.className = "board-ac-team-hit";
+                }
+
+                titleSpan.appendChild(awayNode);
+                titleSpan.appendChild(sepNode);
+                titleSpan.appendChild(homeNode);
+                leftEl.appendChild(titleSpan);
+
+                if (item.matched_side === "road") {
+                    const sideTag = document.createElement("span");
+                    sideTag.className = "board-ac-side-tag board-ac-side-road";
+                    sideTag.textContent = "Road";
+                    leftEl.appendChild(sideTag);
+                } else if (item.matched_side === "home") {
+                    const sideTag = document.createElement("span");
+                    sideTag.className = "board-ac-side-tag board-ac-side-home";
+                    sideTag.textContent = "Home";
+                    leftEl.appendChild(sideTag);
+                }
+
+                const rightEl = document.createElement("span");
+                rightEl.className = "board-ac-meta";
+                const metaParts = [
+                    item.bucket_label || item.date_label,
+                    item.time_label,
+                    item.rot ? `Rot ${item.rot}` : "",
+                ].filter(Boolean);
+                rightEl.textContent = metaParts.join(" • ");
+
+                rowEl.appendChild(leftEl);
+                rowEl.appendChild(rightEl);
+
+                rowEl.addEventListener("mousedown", (e) => {
+                    e.preventDefault();
+                });
+                rowEl.addEventListener("click", (e) => {
+                    e.preventDefault();
+                    selectAutocompleteItem(item);
+                });
+                dropdown.appendChild(rowEl);
+            });
         }
 
-        dropdown.innerHTML = "";
-        currentMatches.forEach((item, idx) => {
-            const rowEl = document.createElement("div");
-            rowEl.className = "board-ac-item";
-            rowEl.setAttribute("role", "option");
-            rowEl.dataset.idx = String(idx);
+        // Footer bar: View all week matches (Enter) + Historical Board link
+        const footerEl = document.createElement("div");
+        footerEl.className = "board-ac-footer";
 
-            const leftEl = document.createElement("div");
-            leftEl.style.display = "flex";
-            leftEl.style.alignItems = "center";
-            leftEl.style.minWidth = "0";
-
-            if (item.sport) {
-                const sp = document.createElement("span");
-                sp.className = "board-ac-sport";
-                sp.textContent = item.sport;
-                leftEl.appendChild(sp);
-            }
-
-            const titleSpan = document.createElement("span");
-            titleSpan.className = "board-ac-matchup";
-            titleSpan.textContent = item.title;
-            leftEl.appendChild(titleSpan);
-
-            const rightEl = document.createElement("span");
-            rightEl.className = "board-ac-meta";
-            rightEl.textContent = item.isLocal ? item.meta : `${item.bucket_label ? item.bucket_label + " • " : ""}${item.meta}`;
-
-            rowEl.appendChild(leftEl);
-            rowEl.appendChild(rightEl);
-
-            rowEl.addEventListener("mousedown", (e) => {
+        if (currentMatches.length > 0 && !window.location.pathname.includes("/historical")) {
+            const weekBtn = document.createElement("button");
+            weekBtn.type = "button";
+            weekBtn.textContent = `🔎 Show all ${currentMatches.length} "${query}" game${currentMatches.length === 1 ? "" : "s"} this week (Enter)`;
+            weekBtn.addEventListener("mousedown", (e) => e.preventDefault());
+            weekBtn.addEventListener("click", (e) => {
                 e.preventDefault();
+                submitFullWeekSearch(query);
             });
-            rowEl.addEventListener("click", (e) => {
-                e.preventDefault();
-                selectAutocompleteItem(item);
-            });
-            dropdown.appendChild(rowEl);
-        });
+            footerEl.appendChild(weekBtn);
+        } else {
+            const spanInfo = document.createElement("span");
+            spanInfo.textContent = "Active ~1-week search partition";
+            footerEl.appendChild(spanInfo);
+        }
+
+        const histLink = document.createElement("a");
+        histLink.href = historicalUrl || `/historical/?days=30&sport=ALL&q=${encodeURIComponent(query)}`;
+        histLink.textContent = `📜 Search Historical Board →`;
+        footerEl.appendChild(histLink);
+
+        dropdown.appendChild(footerEl);
         dropdown.style.display = "block";
+
+        // Update inline cross-week hint banner if 0 rows matched on current single day but matches exist this week
+        if (crossWeekHint) {
+            if (lastLocalMatchCount === 0 && currentMatches.length > 0 && !window.location.pathname.includes("/historical")) {
+                crossWeekHint.innerHTML = "";
+                const msgDiv = document.createElement("div");
+                msgDiv.innerHTML = `🔎 Found <strong>${currentMatches.length}</strong> active game${currentMatches.length === 1 ? "" : "s"} for <strong></strong> this week (on other days/sports).`;
+                msgDiv.querySelectorAll("strong")[1].textContent = `"${query}"`;
+
+                const actDiv = document.createElement("div");
+                actDiv.style.cssText = "display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap;";
+
+                const showWeekBtn = document.createElement("button");
+                showWeekBtn.type = "button";
+                showWeekBtn.style.cssText = "background: #2563eb; color: #fff; border: 1px solid #60a5fa; border-radius: 6px; padding: 5px 12px; font-weight: 800; font-size: 0.78rem; cursor: pointer;";
+                showWeekBtn.textContent = `Show All ${currentMatches.length} Week Match${currentMatches.length === 1 ? "" : "es"} →`;
+                showWeekBtn.addEventListener("click", () => submitFullWeekSearch(query));
+
+                const hLink = document.createElement("a");
+                hLink.href = historicalUrl || `/historical/?days=30&sport=ALL&q=${encodeURIComponent(query)}`;
+                hLink.style.cssText = "color: #93c5fd; font-weight: 800; font-size: 0.78rem; text-decoration: none;";
+                hLink.textContent = "📜 Search Historical Board →";
+
+                actDiv.appendChild(showWeekBtn);
+                actDiv.appendChild(hLink);
+                crossWeekHint.appendChild(msgDiv);
+                crossWeekHint.appendChild(actDiv);
+                crossWeekHint.style.display = "flex";
+            } else {
+                crossWeekHint.style.display = "none";
+            }
+        }
+    }
+
+    async function fetchRemoteTeamAutocomplete(query) {
+        if (!query) {
+            hideAutocomplete();
+            if (crossWeekHint) crossWeekHint.style.display = "none";
+            return;
+        }
+        if (acAbortCtrl) {
+            acAbortCtrl.abort();
+        }
+        acAbortCtrl = new AbortController();
+        try {
+            const resp = await fetch(`/api/board/autocomplete/?q=${encodeURIComponent(query)}`, {
+                headers: { "Accept": "application/json" },
+                signal: acAbortCtrl.signal,
+            });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            if (!data || !data.ok) return;
+            if (searchInput.value.trim().toLowerCase() !== query.toLowerCase()) return;
+            renderAutocompleteDropdown(query, data.items || [], data.historical_url);
+        } catch (err) {
+            if (err && err.name === "AbortError") return;
+        }
     }
 
     function updateActiveHighlight() {
@@ -662,8 +740,8 @@ function initBoardSearch() {
         });
     }
 
-    function performSearch(showDropdown = true) {
-        const query = searchInput.value.trim().toLowerCase();
+    function filterLocalDomRows(rawQuery) {
+        const query = (rawQuery || "").trim();
         if (clearBtn) {
             clearBtn.style.display = query ? "flex" : "none";
         }
@@ -676,52 +754,60 @@ function initBoardSearch() {
             desktopRows.forEach((row) => { row.style.display = ""; });
             mobileCards.forEach((card) => { card.style.display = ""; });
             if (countBadge) countBadge.style.display = "none";
-            hideAutocomplete();
+            if (crossWeekHint) crossWeekHint.style.display = "none";
+            lastLocalMatchCount = totalItems;
             if (typeof updateInMemoryPagination === "function") {
                 updateInMemoryPagination();
             }
             return;
         }
 
+        const tokens = normalizeTokens(query);
         let matchCount = 0;
-        const tokens = query.split(/\s+/).filter(Boolean);
 
         desktopRows.forEach((row) => {
-            const text = (row.textContent || "").toLowerCase();
-            const isMatch = tokens.every((tok) => text.includes(tok));
+            const aliasBlob = (row.dataset.teamSearch || "").toLowerCase();
+            const text = `${aliasBlob} ${(row.textContent || "").toLowerCase()}`;
+            const isMatch = tokens.length === 0 || tokens.every((tok) => text.includes(tok));
             row.style.display = isMatch ? "" : "none";
             if (isMatch) matchCount++;
         });
 
+        let mobileMatchCount = 0;
         mobileCards.forEach((card) => {
-            const text = (card.textContent || "").toLowerCase();
-            const isMatch = tokens.every((tok) => text.includes(tok));
+            const aliasBlob = (card.dataset.teamSearch || "").toLowerCase();
+            const text = `${aliasBlob} ${(card.textContent || "").toLowerCase()}`;
+            const isMatch = tokens.length === 0 || tokens.every((tok) => text.includes(tok));
             card.style.display = isMatch ? "" : "none";
+            if (isMatch) mobileMatchCount++;
         });
+
+        lastLocalMatchCount = Math.max(matchCount, mobileMatchCount);
 
         if (countBadge) {
             countBadge.style.display = "inline-block";
-            countBadge.textContent = `${matchCount} of ${totalItems}`;
-        }
-
-        if (showDropdown && document.activeElement === searchInput) {
-            renderAutocomplete(query);
+            countBadge.textContent = `${lastLocalMatchCount} of ${totalItems}`;
         }
     }
 
-    buildLocalDomIndex();
-
     searchInput.addEventListener("focus", () => {
-        ensureRemoteAutocompleteIndex();
-        if (searchInput.value.trim()) {
-            renderAutocomplete(searchInput.value.trim().toLowerCase());
+        const q = searchInput.value.trim();
+        if (q) {
+            fetchRemoteTeamAutocomplete(q);
         }
     });
 
     searchInput.addEventListener("input", () => {
-        ensureRemoteAutocompleteIndex();
+        const q = searchInput.value.trim();
+        filterLocalDomRows(q);
         clearTimeout(debounceTimeout);
-        debounceTimeout = setTimeout(() => performSearch(true), 60);
+        if (!q) {
+            hideAutocomplete();
+            return;
+        }
+        debounceTimeout = setTimeout(() => {
+            fetchRemoteTeamAutocomplete(q);
+        }, 75);
     });
 
     searchInput.addEventListener("keydown", (e) => {
@@ -733,15 +819,19 @@ function initBoardSearch() {
             e.preventDefault();
             activeIdx = (activeIdx - 1 + currentMatches.length) % currentMatches.length;
             updateActiveHighlight();
-        } else if (e.key === "Enter" && activeIdx >= 0 && currentMatches[activeIdx]) {
+        } else if (e.key === "Enter") {
             e.preventDefault();
-            selectAutocompleteItem(currentMatches[activeIdx]);
+            if (activeIdx >= 0 && currentMatches[activeIdx]) {
+                selectAutocompleteItem(currentMatches[activeIdx]);
+            } else if (searchInput.value.trim()) {
+                submitFullWeekSearch(searchInput.value.trim());
+            }
         } else if (e.key === "Escape") {
             if (dropdown && dropdown.style.display === "block") {
                 hideAutocomplete();
             } else {
                 searchInput.value = "";
-                performSearch(false);
+                filterLocalDomRows("");
                 searchInput.blur();
             }
         }
@@ -761,8 +851,8 @@ function initBoardSearch() {
         }
     });
 
-    if (searchInput.value) {
-        performSearch(false);
+    if (searchInput.value && clearBtn) {
+        clearBtn.style.display = "flex";
     }
 }
 
