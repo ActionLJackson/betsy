@@ -4923,7 +4923,7 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                             sp_leaf_badge = "🌳 🎯 PP Fade + Steam"
                             sp_badge_text = "🌳 🎯 PP Fade + Steam (64% Win, +22% ROI)"
                         # S4: PlayerProps Fade + DK Sharp (63.4% Win, +21.1% ROI — Symmetrized: Away 63.3%, Home 63.6%)
-                        elif sport_code in ("NBA", "CFB", "CBB", "WNBA", "NFL") and dk_gap is not None and pp_tix <= 35.0 and dk_gap >= 10.0 and side_lm >= -0.1:
+                        elif sport_code in ("NBA", "CFB", "WNBA", "NFL") and dk_gap is not None and pp_tix <= 35.0 and dk_gap >= 10.0 and side_lm >= -0.1:
                             sp_leaf_id = "PP_Spread_DKConfirm"
                             sp_leaf_type = "fade"
                             sp_leaf_title = "PlayerProps Fade + DK Sharp"
@@ -5161,18 +5161,18 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                         cbb_leaf_title = "CBB DK + Pikkit Dual Sharp Spread"
                         cbb_leaf_badge = "🌳 🏀 CBB DK+PK Sharp"
                         cbb_badge_text = "🌳 🏀 CBB DK+PK Sharp (71% Win, +36% ROI)"
-                    # 3. CBB Moneyline Sharp Spillover to Spread + Covers Fade/Top10 (72-38 ATS / 65.5% Nov 2026, 68.1% w/ Cov<=48%)
+                    # 3. CBB Moneyline Sharp Spillover to Spread + Covers Public Fade (208-151 all-time, 62.6% Nov-Dec, 49-23 / 68.1% Nov 2026 — W1 68.0%, W2 68.2%)
                     elif (
                         dk_gap is not None
                         and dk_gap >= 10.0
                         and side_ml_gap >= 15.0
                         and (ci_gap is None or ci_gap <= 18.0)
                         and abs(side_line) <= 18.0
-                        and (cov_side is None or cov_side <= 49.0 or (top10_side is not None and top10_side >= 52.0))
+                        and (cov_side is None or cov_side <= 48.0)
                     ):
                         cbb_leaf_id = "CBB_MLSpillover_Spread"
                         cbb_leaf_type = "steam"
-                        cbb_leaf_title = "CBB Moneyline Sharp Spillover + Covers Filter"
+                        cbb_leaf_title = "CBB Moneyline Sharp Spillover + Covers Public Fade"
                         cbb_leaf_badge = "🌳 🏀 CBB ML→Spread"
                         cbb_badge_text = "🌳 🏀 CBB ML→Spread (68% Win, +30% ROI)"
                     # 4. CBB Covers Public Fade + SBD Sharp Handle (53-29 ATS / 64.6% Win, +23.4% ROI — W1 64.0%, W2 65.6%)
@@ -5182,21 +5182,7 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                         cbb_leaf_title = "CBB Covers Public Fade + SBD Sharp"
                         cbb_leaf_badge = "🌳 🏀 CBB Covers Fade+SBD"
                         cbb_badge_text = "🌳 🏀 CBB Covers Fade+SBD (65% Win, +23% ROI)"
-                    # 5. CBB Covers Top 10% Users vs Covers Public + DK Sharp (185-143 all-time, 62.0% Nov 2026, 64.9% W2)
-                    elif top10_side is not None and cov_side is not None and top10_side >= 56.0 and cov_side <= 48.0 and dk_gap is not None and dk_gap >= 8.0 and abs(side_line) <= 18.0:
-                        cbb_leaf_id = "CBB_Top10_vs_CoversPublic_DK"
-                        cbb_leaf_type = "steam"
-                        cbb_leaf_title = "CBB Covers Top 10% vs Public + DK Sharp"
-                        cbb_leaf_badge = "🌳 🏀 CBB Top10>Public+DK"
-                        cbb_badge_text = "🌳 🏀 CBB Top10>Public+DK (65% Win)"
-                    # 6. CBB Multi-Book Retail + Consensus Sharp (66.7% Win, +27.3% ROI)
-                    elif dk_gap is not None and pp_gap is not None and sb_gap is not None and dk_gap >= 12.0 and pp_gap >= 12.0 and sb_gap >= 5.0 and abs(side_line) <= 16.0:
-                        cbb_leaf_id = "CBB_MultiBook_Retail_Sharp"
-                        cbb_leaf_type = "steam"
-                        cbb_leaf_title = "CBB DK + PP + SBD Multi-Book Sharp"
-                        cbb_leaf_badge = "🌳 🏀 CBB Multi-Book Sharp"
-                        cbb_badge_text = "🌳 🏀 CBB Multi-Book Sharp (67% Win, +27% ROI)"
-                    # 7. CBB Competitive Underdog PK vs PP + Covers Top 10% Fade (48-21 ATS / 69.6% Win, +32.8% ROI)
+                    # 5. CBB Competitive Underdog PK vs PP + Covers Top 10% Fade (48-21 ATS / 69.6% Win, +32.8% ROI — W1 69.2%, W2 69.6%)
                     elif (
                         0.0 < side_line <= 12.0
                         and pk_cash is not None
