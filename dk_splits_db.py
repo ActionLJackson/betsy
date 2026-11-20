@@ -77,6 +77,7 @@ COVERS_SCHEMA_STATEMENTS = (
     "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS covers_cover_by text",
     "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS away_logo_url text",
     "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS home_logo_url text",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS is_neutral_site boolean DEFAULT false",
     "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS covers_id text",
     "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS covers_contest_id text",
     "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS covers_matchup_url text",
@@ -98,6 +99,7 @@ COVERS_SCHEMA_STATEMENTS = (
     "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS covers_cover_by text",
     "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS away_logo_url text",
     "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS home_logo_url text",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS is_neutral_site boolean DEFAULT false",
     """CREATE TABLE IF NOT EXISTS sports.team_logos (
         id SERIAL PRIMARY KEY,
         sport TEXT NOT NULL,
@@ -354,10 +356,10 @@ def ensure_covers_columns(cursor):
     cursor.execute("""
         SELECT count(*) FROM information_schema.columns 
         WHERE table_schema = 'sports' AND table_name = 'data'
-          AND column_name IN ('covers_id', 'tickets_covers', 'top10_covers', 'trending_to', 'live_clock', 'away_logo_url', 'home_logo_url')
+          AND column_name IN ('covers_id', 'tickets_covers', 'top10_covers', 'trending_to', 'live_clock', 'away_logo_url', 'home_logo_url', 'is_neutral_site')
     """)
     row = cursor.fetchone()
-    if not row or row[0] < 7:
+    if not row or row[0] < 8:
         for statement in COVERS_SCHEMA_STATEMENTS:
             cursor.execute(statement)
 
@@ -458,14 +460,55 @@ def upsert_dk_game(cursor, **values):
             _expand_db_team_aliases(cursor, sport, values.get('home_team')) or [values.get('home_team')],
         )
 
-    # Bidirectional Covers <-> DK deduplication guard before inserting a new row
+    def _orient_dk_values_to_inverted_row(vals: dict, db_away: str, db_home: str) -> dict:
+        oriented = dict(vals)
+        oriented['away_team'] = db_away
+        oriented['home_team'] = db_home
+        oriented['away_aliases'] = [db_away]
+        oriented['home_aliases'] = [db_home]
+        for k_pct in ('tickets_spread', 'cash_spread', 'tickets_moneyline', 'cash_moneyline'):
+            if oriented.get(k_pct) is not None:
+                oriented[k_pct] = 100 - int(oriented[k_pct])
+        if oriented.get('line_spread') is not None:
+            oriented['line_spread'] = -float(oriented['line_spread'])
+        if oriented.get('line_moneyline') is not None:
+            ml_v = float(oriented['line_moneyline'])
+            oriented['line_moneyline'] = -ml_v if abs(ml_v) <= 105 else None
+        return oriented
+
+    # Bidirectional Covers <-> DK deduplication & orientation guard (both pre-link and post-link!)
     dk_id_val = values.get('dk_id')
     gdate_raw = values.get('game_date')
     if sport and sport not in ('TEN', 'TENNIS') and values.get('away_team') and values.get('home_team') and gdate_raw:
         already_linked = False
         if dk_id_val:
-            cursor.execute("SELECT 1 FROM sports.data WHERE dk_id = %s LIMIT 1", (dk_id_val,))
-            already_linked = bool(cursor.fetchone())
+            cursor.execute(
+                "SELECT id, away_team, home_team FROM sports.data WHERE dk_id = %s ORDER BY id ASC LIMIT 1",
+                (dk_id_val,),
+            )
+            linked_row = cursor.fetchone()
+            if linked_row:
+                already_linked = True
+                db_a = (linked_row[1] or '').strip()
+                db_h = (linked_row[2] or '').strip()
+                away_als_up = {str(x).upper() for x in (values.get('away_aliases') or []) if x}
+                home_als_up = {str(x).upper() for x in (values.get('home_aliases') or []) if x}
+                is_linked_inv = False
+                if db_a.upper() in home_als_up and db_h.upper() in away_als_up and not (db_a.upper() in away_als_up and db_h.upper() in home_als_up):
+                    is_linked_inv = True
+                else:
+                    try:
+                        from matchup_dedup_ai import canonicalize_school_or_team
+                        in_a_k = canonicalize_school_or_team(str(values['away_team']), sport)
+                        in_h_k = canonicalize_school_or_team(str(values['home_team']), sport)
+                        db_a_k = canonicalize_school_or_team(db_a, sport)
+                        db_h_k = canonicalize_school_or_team(db_h, sport)
+                        if (in_a_k & db_h_k) and (in_h_k & db_a_k) and not ((in_a_k & db_a_k) and (in_h_k & db_h_k)):
+                            is_linked_inv = True
+                    except Exception:
+                        pass
+                if is_linked_inv:
+                    values = _orient_dk_values_to_inverted_row(values, db_a, db_h)
         if not already_linked:
             try:
                 from matchup_dedup_ai import find_existing_matchup_interchangeable
@@ -492,16 +535,7 @@ def upsert_dk_game(cursor, **values):
                             values['home_aliases'] = list(values['home_aliases']) + [ex_row['home_team']]
                     else:
                         # Orient incoming DK splits to existing neutral-site row's away/home order
-                        values = dict(values)
-                        values['away_team'] = ex_row['away_team']
-                        values['home_team'] = ex_row['home_team']
-                        values['away_aliases'] = [ex_row['away_team']]
-                        values['home_aliases'] = [ex_row['home_team']]
-                        for k_pct in ('tickets_spread', 'cash_spread', 'tickets_moneyline', 'cash_moneyline'):
-                            if values.get(k_pct) is not None:
-                                values[k_pct] = 100 - int(values[k_pct])
-                        if values.get('line_spread') is not None:
-                            values['line_spread'] = -float(values['line_spread'])
+                        values = _orient_dk_values_to_inverted_row(values, ex_row['away_team'], ex_row['home_team'])
             except Exception as dedup_exc:
                 print(f"[dk_splits_db] Dedup check note: {dedup_exc}")
 

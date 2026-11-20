@@ -2908,6 +2908,7 @@ def update_live_scores(
     updated_count = 0
 
     # Primary score, live clock & 'Trending to' updater for main sports via Covers.com
+    covers_live_gids = set()
     covers_active = sorted(active_sports & COVERS_PRIMARY_SPORTS)
     if not pikkit and covers_active and conn.__class__.__module__.startswith("psycopg2"):
         try:
@@ -2921,6 +2922,7 @@ def update_live_scores(
                 live_only=True,
                 dry_run=dry_run,
             )
+            covers_live_gids = set(cov_stats.get("live_game_ids") or [])
             if not dry_run:
                 before_len = len(games)
                 cur.execute(query, tuple(params))
@@ -2940,15 +2942,37 @@ def update_live_scores(
     session = get_sofascore_session() if needs_sofascore_session else None
     pikkit_source = PikkitScoreSource(conn) if pikkit else None
 
-    # Pre-fetch fallback schedules only for games not already satisfied by Covers.com
+    _MIN_FINAL_CHECK_MINUTES = {
+        "NFL": 155, "CFB": 155, "NCAAF": 155, "NCAAFB": 155,
+        "NBA": 115, "WNBA": 105, "NHL": 125, "MLB": 125, "BASEBALL": 125,
+        "CBB": 95, "NCAAB": 95, "WCBB": 95,
+    }
+
+    def _reached_min_final_window(sp_code: str, g_dt) -> bool:
+        if g_dt is None or not hasattr(g_dt, "time") or g_dt.time() == datetime.time(0, 0):
+            return False
+        min_m = _MIN_FINAL_CHECK_MINUTES.get((sp_code or "").upper().strip(), 95)
+        elapsed_m = (now_est.replace(tzinfo=None) - g_dt).total_seconds() / 60.0
+        return elapsed_m >= min_m
+
+    # Pre-fetch fallback schedules for games not actively updated by Covers.com on this pass,
+    # OR games past realistic completion duration (in case Covers froze before posting Final).
     def _row_needs_fallback(g_row) -> bool:
+        r_gid = g_row[0]
+        r_sp = (g_row[1] or "").upper().strip()
         st_conf = g_row[9] if len(g_row) > 9 else False
         st_val = (g_row[10] or "").lower() if len(g_row) > 10 else ""
         g_dt = g_row[4]
         needs_st = (g_dt is not None and hasattr(g_dt, "time") and g_dt.time() == datetime.time(0, 0)) or not st_conf
         if force or dry_run or needs_st:
             return True
-        if st_val in ("inprogress", "halftime") and g_row[6] is not None and g_row[7] is not None:
+        if (
+            r_gid in covers_live_gids
+            and st_val in ("inprogress", "halftime")
+            and g_row[6] is not None
+            and g_row[7] is not None
+            and not _reached_min_final_window(r_sp, g_dt)
+        ):
             return False
         return True
 
@@ -3035,6 +3059,14 @@ def update_live_scores(
                 WHEN %s IN ('notstarted', 'scheduled', 'preview', 'not_started', 'postponed', 'cancelled', 'canceled', 'suspended') THEN FALSE
                 ELSE COALESCE(%s, is_overtime)
             END,
+            is_neutral_site = CASE
+                WHEN %s IS TRUE THEN TRUE
+                ELSE COALESCE(is_neutral_site, FALSE)
+            END,
+            live_clock = CASE
+                WHEN %s IS TRUE THEN NULL
+                ELSE live_clock
+            END,
             status_updated_at = CASE
                 WHEN %s IS NOT NULL AND %s <> ''
                      AND (status IS DISTINCT FROM %s OR status_updated_at IS NULL)
@@ -3113,14 +3145,16 @@ def update_live_scores(
         # 2. Main Covers.com Sports (NHL, NBA, CBB, NFL, CFB, MLB, WNBA):
         #    Covers.com already ran first; never hit SofaScore for these sports.
         elif not result and g_sport_up in COVERS_PRIMARY_SPORTS:
-            if (
+            covers_actively_live = (
                 not force
                 and not dry_run
                 and not needs_start_time
+                and gid in covers_live_gids
                 and curr_status in ('inprogress', 'halftime')
                 and curr_h_score is not None
                 and curr_a_score is not None
-            ):
+            )
+            if covers_actively_live and not _reached_min_final_window(g_sport_up, current_date):
                 matched_count += 1
                 updated_count += 1
                 print(
@@ -3149,7 +3183,8 @@ def update_live_scores(
                     print(f"   -> Live odds & Gemini 4 sync warning for game {gid}: {live_sync_err}")
                 continue
 
-            # Lightweight schedule/score fallback ONLY if Covers missed start time or score
+            # Lightweight schedule/score fallback when Covers missed the game (e.g. FCS/pregamebox)
+            # or when elapsed time passed realistic completion duration (in case Covers froze pre-Final).
             if g_sport_up in ('MLB', 'BASEBALL') and mlb_cache:
                 h_norm = normalize_abbr(home)
                 a_norm = normalize_abbr(away)
@@ -3168,6 +3203,46 @@ def update_live_scores(
                         a_tr = translations.get((g_sport_up, away.lower().strip()), away)
                         if h_tr != home or a_tr != away:
                             result = match_espn_game(h_tr, a_tr, events, sport=g_sport_up)
+
+            # If Covers is actively tracking a still-in-progress game (ESPN also says not final),
+            # preserve Covers' live telemetry while still persisting neutral_site if discovered.
+            if covers_actively_live and result and not result.get('is_final'):
+                if result.get('neutral_site') and not dry_run:
+                    try:
+                        cur.execute(
+                            "UPDATE sports.data SET is_neutral_site = TRUE, modified_at = NOW() WHERE id = %s AND is_neutral_site IS NOT TRUE;",
+                            (gid,),
+                        )
+                        conn.commit()
+                    except Exception:
+                        pass
+                matched_count += 1
+                updated_count += 1
+                print(
+                    f"   -> [Covers.com Primary] Live score active ({curr_a_score}-{curr_h_score}, status={curr_status}); syncing live odds.",
+                    flush=True,
+                )
+                try:
+                    sync_started_game_live_odds_and_analysis(
+                        conn=conn,
+                        gid=gid,
+                        sport=g_sport_up,
+                        home=home,
+                        away=away,
+                        game_date=current_date,
+                        result={
+                            "source": "Covers.com",
+                            "status_type": curr_status,
+                            "is_final": False,
+                            "home_score": curr_h_score,
+                            "away_score": curr_a_score,
+                        },
+                        translations=translations,
+                        dry_run=dry_run,
+                    )
+                except Exception as live_sync_err:
+                    print(f"   -> Live odds & Gemini 4 sync warning for game {gid}: {live_sync_err}")
+                continue
 
         # 3. Other non-Covers sports (UFC, MMA, EUR, CHOCK, CFL, etc.)
         elif not result:
@@ -3340,6 +3415,8 @@ def update_live_scores(
                             a_reg, a_reg,
                             status_type,
                             result.get('is_overtime'),
+                            bool(result.get('neutral_site') or result.get('is_neutral_site')),
+                            bool(is_final is True),
                             status_type, status_type, status_type,
                             status_type, status_type, status_type,
                             gid,

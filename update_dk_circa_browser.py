@@ -200,17 +200,19 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
     seen_gameids = set()
 
     circa_query = """
-        UPDATE sports.data
-        SET tickets_circa = COALESCE(%(tickets_circa)s, tickets_circa),
-            tickets_circa_t = COALESCE(%(tickets_circa_t)s, tickets_circa_t),
-            tickets_circa_ml = COALESCE(%(tickets_circa_ml)s, tickets_circa_ml),
-            cash_circa = COALESCE(%(cash_circa)s, cash_circa),
-            cash_circa_t = COALESCE(%(cash_circa_t)s, cash_circa_t),
-            cash_circa_ml = COALESCE(%(cash_circa_ml)s, cash_circa_ml),
-            circa_id = COALESCE(NULLIF(%(circa_id)s, 'n/a'), circa_id),
-            modified_at = CURRENT_TIMESTAMP
-        WHERE id = (
-            SELECT id
+        WITH candidate AS (
+            SELECT id,
+                   CASE WHEN (
+                       (away_team = %(home_team)s AND home_team = %(away_team)s)
+                       OR (
+                           away_team ILIKE %(home_like)s AND home_team ILIKE %(away_like)s
+                           AND NOT (away_team ILIKE %(away_like)s AND home_team ILIKE %(home_like)s)
+                       )
+                       OR (
+                           REPLACE(LOWER(away_team), ' ', '') = REPLACE(LOWER(%(home_team)s), ' ', '')
+                           AND REPLACE(LOWER(home_team), ' ', '') = REPLACE(LOWER(%(away_team)s), ' ', '')
+                       )
+                   ) THEN TRUE ELSE FALSE END AS is_inverted
             FROM sports.data
             WHERE (
                 (%(circa_id)s IS NOT NULL AND %(circa_id)s != 'n/a' AND (circa_id = %(circa_id)s OR dk_id = %(circa_id)s) AND (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1))
@@ -237,21 +239,34 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                 id ASC
             LIMIT 1
         )
-        RETURNING id;
+        UPDATE sports.data AS target
+        SET tickets_circa = COALESCE(CASE WHEN candidate.is_inverted AND %(tickets_circa)s IS NOT NULL THEN 100 - %(tickets_circa)s ELSE %(tickets_circa)s END, target.tickets_circa),
+            tickets_circa_t = COALESCE(%(tickets_circa_t)s, target.tickets_circa_t),
+            tickets_circa_ml = COALESCE(CASE WHEN candidate.is_inverted AND %(tickets_circa_ml)s IS NOT NULL THEN 100 - %(tickets_circa_ml)s ELSE %(tickets_circa_ml)s END, target.tickets_circa_ml),
+            cash_circa = COALESCE(CASE WHEN candidate.is_inverted AND %(cash_circa)s IS NOT NULL THEN 100 - %(cash_circa)s ELSE %(cash_circa)s END, target.cash_circa),
+            cash_circa_t = COALESCE(%(cash_circa_t)s, target.cash_circa_t),
+            cash_circa_ml = COALESCE(CASE WHEN candidate.is_inverted AND %(cash_circa_ml)s IS NOT NULL THEN 100 - %(cash_circa_ml)s ELSE %(cash_circa_ml)s END, target.cash_circa_ml),
+            circa_id = COALESCE(NULLIF(%(circa_id)s, 'n/a'), target.circa_id),
+            modified_at = CURRENT_TIMESTAMP
+        FROM candidate
+        WHERE target.id = candidate.id
+        RETURNING target.id;
     """
 
     circa_tennis_query = """
-        UPDATE sports.tennis
-        SET tickets_circa = %(tickets_circa)s,
-            tickets_circa_t = %(tickets_circa_t)s,
-            tickets_circa_ml = %(tickets_circa_ml)s,
-            cash_circa = %(cash_circa)s,
-            cash_circa_t = %(cash_circa_t)s,
-            cash_circa_ml = %(cash_circa_ml)s,
-            circa_id = COALESCE(NULLIF(%(circa_id)s, 'n/a'), circa_id),
-            modified_at = CURRENT_TIMESTAMP
-        WHERE id = (
-            SELECT id
+        WITH candidate AS (
+            SELECT id,
+                   CASE WHEN (
+                       (away_team = %(home_team)s AND home_team = %(away_team)s)
+                       OR (
+                           away_team ILIKE %(home_like)s AND home_team ILIKE %(away_like)s
+                           AND NOT (away_team ILIKE %(away_like)s AND home_team ILIKE %(home_like)s)
+                       )
+                       OR (
+                           REPLACE(LOWER(away_team), ' ', '') = REPLACE(LOWER(%(home_team)s), ' ', '')
+                           AND REPLACE(LOWER(home_team), ' ', '') = REPLACE(LOWER(%(away_team)s), ' ', '')
+                       )
+                   ) THEN TRUE ELSE FALSE END AS is_inverted
             FROM sports.tennis
             WHERE (
                 (%(circa_id)s IS NOT NULL AND %(circa_id)s != 'n/a' AND (circa_id = %(circa_id)s OR dk_id = %(circa_id)s) AND (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1))
@@ -273,7 +288,18 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                 id ASC
             LIMIT 1
         )
-        RETURNING id;
+        UPDATE sports.tennis AS target
+        SET tickets_circa = CASE WHEN candidate.is_inverted AND %(tickets_circa)s IS NOT NULL THEN 100 - %(tickets_circa)s ELSE %(tickets_circa)s END,
+            tickets_circa_t = %(tickets_circa_t)s,
+            tickets_circa_ml = CASE WHEN candidate.is_inverted AND %(tickets_circa_ml)s IS NOT NULL THEN 100 - %(tickets_circa_ml)s ELSE %(tickets_circa_ml)s END,
+            cash_circa = CASE WHEN candidate.is_inverted AND %(cash_circa)s IS NOT NULL THEN 100 - %(cash_circa)s ELSE %(cash_circa)s END,
+            cash_circa_t = %(cash_circa_t)s,
+            cash_circa_ml = CASE WHEN candidate.is_inverted AND %(cash_circa_ml)s IS NOT NULL THEN 100 - %(cash_circa_ml)s ELSE %(cash_circa_ml)s END,
+            circa_id = COALESCE(NULLIF(%(circa_id)s, 'n/a'), target.circa_id),
+            modified_at = CURRENT_TIMESTAMP
+        FROM candidate
+        WHERE target.id = candidate.id
+        RETURNING target.id;
     """
 
     for container in all_sports_containers:

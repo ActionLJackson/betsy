@@ -706,7 +706,9 @@ def fetch_espn_schedule(sport, target_date):
                     dt_est = datetime.datetime.fromisoformat(date_utc.replace('Z', '+00:00')).astimezone(ZoneInfo('America/New_York'))
                 except Exception:
                     continue
-                comps = ev.get('competitions', [{}])[0].get('competitors', [])
+                comp_obj = (ev.get('competitions') or [{}])[0]
+                neutral_site = bool(comp_obj.get('neutralSite'))
+                comps = comp_obj.get('competitors', [])
                 if len(comps) < 2:
                     continue
                 home = next((c for c in comps if c.get('homeAway') == 'home'), comps[0])
@@ -717,8 +719,10 @@ def fetch_espn_schedule(sport, target_date):
                 h_abbr = home.get('team', {}).get('abbreviation') or ''
                 a_abbr = away.get('team', {}).get('abbreviation') or ''
 
-                status_name = (ev.get('status', {}).get('type', {}).get('name') or '').upper()
-                is_final = ev.get('status', {}).get('type', {}).get('completed', False)
+                status_type_obj = ev.get('status', {}).get('type', {}) or {}
+                status_name = (status_type_obj.get('name') or '').upper()
+                status_detail = (status_type_obj.get('shortDetail') or status_type_obj.get('detail') or '').upper()
+                is_final = status_type_obj.get('completed', False)
                 if is_final:
                     status_type = 'finished'
                 elif 'POSTPONED' in status_name or 'PPD' in status_name:
@@ -727,13 +731,16 @@ def fetch_espn_schedule(sport, target_date):
                     status_type = 'cancelled'
                 elif 'SUSPENDED' in status_name:
                     status_type = 'suspended'
-                elif 'IN_PROGRESS' in status_name or 'LIVE' in status_name or 'HALFTIME' in status_name:
+                elif 'HALFTIME' in status_name:
+                    status_type = 'halftime'
+                elif 'IN_PROGRESS' in status_name or 'LIVE' in status_name or 'END_PERIOD' in status_name:
                     status_type = 'inprogress'
                 else:
                     status_type = 'notstarted'
 
                 h_score = int(home.get('score')) if home.get('score') is not None and str(home.get('score')).isdigit() else None
                 a_score = int(away.get('score')) if away.get('score') is not None and str(away.get('score')).isdigit() else None
+                is_ot = True if re.search(r'\b(?:\d*OT|OVERTIME|SO|SHOOTOUT)\b', status_detail) else (False if is_final else None)
 
                 all_events.append({
                     'source': 'ESPN Scoreboard API',
@@ -743,6 +750,8 @@ def fetch_espn_schedule(sport, target_date):
                     'away_abbr': a_abbr,
                     'dt_est': dt_est,
                     'is_final': is_final,
+                    'is_overtime': is_ot,
+                    'neutral_site': neutral_site,
                     'status_type': status_type,
                     'home_score': h_score,
                     'away_score': a_score,
@@ -756,7 +765,8 @@ def fetch_espn_schedule(sport, target_date):
 def match_espn_game(home, away, espn_events, sport='CFB'):
     """
     Finds the best matching ESPN event for a given (home, away) matchup using fuzzy token matching.
-    Supports both direct and inverted player/team orientation for Tennis, UFC, and Soccer (neutral venues).
+    Supports both direct and inverted player/team orientation (including neutral-site CBB/CFB/pro games,
+    Tennis, UFC, and Soccer), orienting `home_score` and `away_score` to the caller's `(home, away)`.
     """
     if not espn_events:
         return None
@@ -773,7 +783,6 @@ def match_espn_game(home, away, espn_events, sport='CFB'):
     sport_upper = str(sport).upper().strip()
     is_individual = sport_upper in ('TEN', 'TENNIS', 'ATP', 'WTA', 'UFC', 'MMA')
     is_soccer = sport_upper in ('SOC', 'SOCCER', 'WSOC', 'MLS') or sport_upper.startswith('SOC')
-    allow_inverted = is_individual or is_soccer
 
     for ev in espn_events:
         ev_h_clean = clean_team_name_fuzzy(ev['home'])
@@ -796,22 +805,41 @@ def match_espn_game(home, away, espn_events, sport='CFB'):
             best_score = tot_sc
             best_match = ev
 
-        if allow_inverted:
-            if fuzz:
-                h_sc_inv = fuzz.token_set_ratio(clean_h, ev_a_clean)
-                a_sc_inv = fuzz.token_set_ratio(clean_a, ev_h_clean)
-            else:
-                h_sc_inv = int(difflib.SequenceMatcher(None, clean_h, ev_a_clean).ratio() * 100)
-                a_sc_inv = int(difflib.SequenceMatcher(None, clean_a, ev_h_clean).ratio() * 100)
-            tot_sc_inv = h_sc_inv + a_sc_inv
-            min_thresh = 65 if is_individual else 70
-            if h_sc_inv >= min_thresh and a_sc_inv >= min_thresh and tot_sc_inv > best_score:
-                best_score = tot_sc_inv
-                best_match = dict(ev)
-                best_match['home'] = ev['away']
-                best_match['away'] = ev['home']
-                best_match['home_score'], best_match['away_score'] = ev.get('away_score'), ev.get('home_score')
-                best_match['home_reg_score'], best_match['away_reg_score'] = ev.get('away_reg_score'), ev.get('home_reg_score')
+        # Also check inverted (home <-> away) orientation for neutral-site games, individual sports, soccer,
+        # or unambiguous cross-feed home/away inversions (direct orientation breaks ties via -1 penalty).
+        ev_neutral = bool(ev.get('neutral_site'))
+        if fuzz:
+            h_sc_inv = fuzz.token_set_ratio(clean_h, ev_a_clean)
+            a_sc_inv = fuzz.token_set_ratio(clean_a, ev_h_clean)
+        else:
+            h_sc_inv = int(difflib.SequenceMatcher(None, clean_h, ev_a_clean).ratio() * 100)
+            a_sc_inv = int(difflib.SequenceMatcher(None, clean_a, ev_h_clean).ratio() * 100)
+
+        if ev.get('away_abbr') and home.upper().strip() == ev['away_abbr']:
+            h_sc_inv = max(h_sc_inv, 100)
+        if ev.get('home_abbr') and away.upper().strip() == ev['home_abbr']:
+            a_sc_inv = max(a_sc_inv, 100)
+
+        if is_individual:
+            min_thresh = 65
+        elif is_soccer or ev_neutral:
+            min_thresh = 68
+        else:
+            min_thresh = 78
+
+        tot_sc_inv = h_sc_inv + a_sc_inv - 1
+        if h_sc_inv >= min_thresh and a_sc_inv >= min_thresh and tot_sc_inv > best_score:
+            best_score = tot_sc_inv
+            best_match = dict(ev)
+            best_match['home'] = ev['away']
+            best_match['away'] = ev['home']
+            best_match['home_abbr'] = ev.get('away_abbr', '')
+            best_match['away_abbr'] = ev.get('home_abbr', '')
+            best_match['home_score'], best_match['away_score'] = ev.get('away_score'), ev.get('home_score')
+            best_match['home_reg_score'], best_match['away_reg_score'] = ev.get('away_reg_score'), ev.get('home_reg_score')
+            best_match['inverted_match'] = True
+            if not is_individual and not is_soccer:
+                best_match['neutral_site'] = True
 
     return best_match
 
@@ -912,12 +940,26 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
                 home_std = (data.get("home_standard") or "").strip()
                 away_std = (data.get("away_standard") or "").strip()
 
+                # Guard against neutral-site home/away inversion in agy web search responses:
+                # if home_standard actually matches `away` and away_standard matches `home`, swap them
+                # before saving translations so we never poison sports.team_translations with A <-> B!
+                if home_std and away_std:
+                    ch = clean_team_name_fuzzy(home)
+                    ca = clean_team_name_fuzzy(away)
+                    chs = clean_team_name_fuzzy(home_std)
+                    cas = clean_team_name_fuzzy(away_std)
+                    direct_overlap = int(bool(set(ch.split()) & set(chs.split()))) + int(bool(set(ca.split()) & set(cas.split())))
+                    inv_overlap = int(bool(set(ch.split()) & set(cas.split()))) + int(bool(set(ca.split()) & set(chs.split())))
+                    if inv_overlap > direct_overlap:
+                        home_std, away_std = away_std, home_std
+
                 if conn:
-                    if home_std and home_std.lower() != home.strip().lower():
+                    # Only save a translation if it shares at least an acronym/word or isn't the opponent's name
+                    if home_std and home_std.lower() != home.strip().lower() and home_std.lower() != away.strip().lower():
                         save_team_translation(conn, sport, home, home_std, source="agy")
                         if translations is not None:
                             translations[(sport.upper(), home.lower().strip())] = home_std
-                    if away_std and away_std.lower() != away.strip().lower():
+                    if away_std and away_std.lower() != away.strip().lower() and away_std.lower() != home.strip().lower():
                         save_team_translation(conn, sport, away, away_std, source="agy")
                         if translations is not None:
                             translations[(sport.upper(), away.lower().strip())] = away_std
@@ -1066,7 +1108,8 @@ MERGE_SPORTS_DATA_COLUMNS_SQL = """
             WHEN m.date::date != d.date::date THEN m.status_updated_at
             ELSE COALESCE(m.status_updated_at, d.status_updated_at)
         END,
-        start_time_confirmed = COALESCE(m.start_time_confirmed, d.start_time_confirmed)
+        start_time_confirmed = COALESCE(m.start_time_confirmed, d.start_time_confirmed),
+        is_neutral_site = COALESCE(m.is_neutral_site, FALSE) OR COALESCE(d.is_neutral_site, FALSE)
     FROM sports.data d
     WHERE m.id = %s AND d.id = %s;
 """

@@ -29,6 +29,11 @@ SPORT_CHOICES = [
 ]
 
 SORT_CHOICES = [
+    ("stars_aligned", "Most Stars Aligned (Composite Score, Side+ML, Side+Total)"),
+    ("spread", "Sharpest: Sides (Spread)"),
+    ("moneyline", "Sharpest: MLs (Moneyline)"),
+    ("total", "Sharpest: Team Total"),
+    ("starting_soon", "Starting Soon"),
     ("individual_gap", "Top signals (Largest gap)"),
     ("per_source", "Best values (Unanimous + 7+ AI + Health + RLM)"),
     ("vsin_count", "Strong VSiN support"),
@@ -37,9 +42,6 @@ SORT_CHOICES = [
     ("time", "Game time"),
     ("ai_score", "Highest AI score"),
     ("sides", "Largest combined side gap"),
-    ("spread", "Largest spread gap"),
-    ("moneyline", "Largest moneyline gap"),
-    ("total", "Largest total gap"),
     ("cash_majority", "Combined cash majority vs 50%"),
     ("total_combined", "Team total combined gap"),
 ]
@@ -3104,21 +3106,79 @@ def sort_board_rows(rows, sort_key):
         sort_key = "individual_gap"
     elif sort_key in ("best_values", "best_value"):
         sort_key = "per_source"
+    elif sort_key == "sharp_sides":
+        sort_key = "spread"
+    elif sort_key == "sharp_ml":
+        sort_key = "moneyline"
+    elif sort_key == "sharp_total":
+        sort_key = "total"
 
     for row in rows:
         if "max_composite_score" not in row:
             attach_composite_scores([row])
         row["mobile_default_market"] = resolve_mobile_default_market(row, sort_key=sort_key)
 
-    if sort_key in ("composite", "composite_score"):
-        def composite_sort_value(row):
-            c_sc = row.get("max_composite_score")
-            if not c_sc:
-                return (True, 0, 0.0)
-            max_gap = max((abs(float(m.get("combined_gap") or 0.0)) for m in row.get("markets", [])), default=0.0)
-            return (False, -int(c_sc), -max_gap)
+    if sort_key in ("stars_aligned", "composite", "composite_score"):
+        def stars_aligned_sort_value(row):
+            markets = row.get("markets") or []
+            m_side = markets[0] if len(markets) > 0 else {}
+            m_ml = markets[1] if len(markets) > 1 else {}
+            m_tot = markets[2] if len(markets) > 2 else {}
 
-        return sorted(rows, key=composite_sort_value)
+            c_side = int(m_side.get("composite_score") or 0)
+            c_ml = int(m_ml.get("composite_score") or 0)
+            c_tot = int(m_tot.get("composite_score") or 0)
+            max_single = max(c_side, c_ml, c_tot, int(row.get("max_composite_score") or 0))
+            if max_single <= 0:
+                return (True, 0, 0, 0, 0.0)
+
+            g_side = float(m_side.get("combined_gap") or 0.0)
+            g_ml = float(m_ml.get("combined_gap") or 0.0)
+            g_tot = float(m_tot.get("combined_gap") or 0.0)
+
+            # Combined Side + ML: reward aligned Side + ML composite scores; penalize opposing leans
+            if g_side != 0.0 and g_ml != 0.0 and (g_side * g_ml < 0):
+                side_plus_ml = abs(c_side - c_ml)
+            else:
+                side_plus_ml = c_side + c_ml
+
+            # Combined Side + Total
+            side_plus_total = c_side + c_tot
+            max_gap = max(abs(g_side), abs(g_ml), abs(g_tot))
+            return (False, -max_single, -side_plus_ml, -side_plus_total, -max_gap)
+
+        return sorted(rows, key=stars_aligned_sort_value)
+
+    if sort_key == "starting_soon":
+        try:
+            from zoneinfo import ZoneInfo
+            now_est = datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None)
+        except Exception:
+            now_est = datetime.now()
+        cutoff_recent = now_est - timedelta(minutes=10)
+
+        def starting_soon_sort_value(row):
+            raw_dt = row.get("raw_date") or row.get("date")
+            if raw_dt is None:
+                dt_obj = datetime.max
+            elif isinstance(raw_dt, datetime):
+                dt_obj = raw_dt.replace(tzinfo=None) if raw_dt.tzinfo else raw_dt
+            elif isinstance(raw_dt, date):
+                dt_obj = datetime.combine(raw_dt, datetime.min.time())
+            else:
+                dt_obj = datetime.max
+
+            is_placeholder = (dt_obj == datetime.max or dt_obj.time() == datetime.min.time())
+            if is_placeholder:
+                bucket = 2
+            elif dt_obj >= cutoff_recent:
+                bucket = 0
+            else:
+                bucket = 1
+            c_sc = int(row.get("max_composite_score") or 0)
+            return (bucket, dt_obj, -c_sc, row.get("sport") or "", row.get("away_team") or "")
+
+        return sorted(rows, key=starting_soon_sort_value)
 
     if sort_key in ("fdb", "sharpmush"):
         def fdb_sort_value(row):
@@ -3287,8 +3347,10 @@ def sort_board_rows(rows, sort_key):
         return rows
 
     def sort_value(row):
-        gap = row["markets"][market_index]["combined_gap"]
-        return (gap is None, -abs(float(gap or 0)))
+        mkt = row["markets"][market_index]
+        gap = mkt["combined_gap"]
+        comp = int(mkt.get("composite_score") or 0)
+        return (gap is None, -abs(float(gap or 0)), -comp)
 
     return sorted(rows, key=sort_value)
 
@@ -5376,6 +5438,16 @@ def resolve_mobile_default_market(row, sort_key="individual_gap", active_filter=
 
     if sort_key in ("spread", "moneyline", "total"):
         return sort_key
+
+    if sort_key in ("stars_aligned", "composite", "composite_score"):
+        comp_ranked = [
+            (int(m.get("composite_score") or 0), abs(float(m.get("combined_gap") or 0.0)), m.get("key") or "spread")
+            for m in markets
+        ]
+        if comp_ranked and comp_ranked[0][0] >= 0:
+            comp_ranked.sort(reverse=True)
+            if comp_ranked[0][0] > 0:
+                return comp_ranked[0][2]
 
     for m in markets:
         if m.get("is_dt_chosen"):

@@ -681,6 +681,57 @@
 @media (min-width: 1180px) {
     .desktop-only-table { overflow: visible !important; }
 }
+.sharpest-segment-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 0.55rem;
+    padding: 3px 5px 3px 10px;
+}
+.sharpest-segment-label {
+    font-size: 0.73rem;
+    font-weight: 800;
+    color: #94a3b8;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-right: 2px;
+    white-space: nowrap;
+}
+.sharpest-seg-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+.sharpest-seg-btn {
+    border: 1px solid transparent;
+    background: rgba(30, 41, 59, 0.68);
+    color: #cbd5e1;
+    font-size: 0.76rem;
+    font-weight: 750;
+    padding: 4px 10px;
+    border-radius: 0.38rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+}
+.sharpest-seg-btn:hover {
+    background: rgba(51, 65, 85, 0.92);
+    color: #ffffff;
+}
+.sharpest-seg-btn.is-active {
+    background: rgba(16, 185, 129, 0.22);
+    border-color: #2fbf71;
+    color: #a7f3d0;
+    box-shadow: 0 0 10px rgba(47, 191, 113, 0.25);
+}
+.sort-pill-btn.sort-stars-btn.is-active {
+    border: 1.5px solid #f59e0b;
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(168, 85, 247, 0.18));
+    color: #fef3c7;
+    box-shadow: 0 0 12px rgba(245, 158, 11, 0.28);
+}
 </style>
 {% endblock %}
 
@@ -743,13 +794,8 @@
                 </div>
             </div>
 
-            <!-- Compact Search + Minimal Sport / Date Dropdowns -->
+            <!-- Compact Search + Minimal Date Dropdown -->
             <div class="hero-search-prominent" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end;">
-                <select aria-label="Select Sport" class="compact-select" onchange="selectBoardSport(this.value)" style="height: 36px; padding: 0 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.28); color: #f8fafc; font-weight: 700; font-size: 0.8rem;">
-                    {% for card in sport_cards %}
-                        <option value="{{ card.code }}" {% if card.is_active %}selected{% endif %}>{{ card.label }}</option>
-                    {% endfor %}
-                </select>
                 {% if not is_live_board %}
                 <select aria-label="Select Date" class="compact-select" onchange="{% if is_historical %}onDaysChange(this){% else %}onDateChange(this){% endif %}" style="height: 36px; padding: 0 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.28); color: #f8fafc; font-weight: 700; font-size: 0.8rem;">
                     {% if is_historical %}
@@ -780,10 +826,72 @@
             </div>
         </div>
 
-        {% if is_beta %}
-        <!-- Beta Admin Sandbox Controls Only -->
+        <!-- SPORT BUTTONS & QUICK SORTS CONTROL DECK -->
         <div class="board-control-deck" style="margin-top: 10px;">
-            <div class="deck-row deck-controls-row">
+            <!-- ROW 1: Sport Selector Buttons -->
+            <div class="deck-row deck-sport-row">
+                <div class="sport-deck-container">
+                    <div class="sport-deck" role="tablist" aria-label="Select Sport">
+                        {% for card in sport_cards %}
+                            <button type="button" class="sport-card-btn {% if card.is_active %}is-active{% endif %}" onclick="selectBoardSport('{{ card.code }}')" data-sport="{{ card.code }}" title="Filter {{ card.label }} games">
+                                <span class="sport-card-icon-wrap" style="color: {{ card.icon_color }};">
+                                    {% include "sports/icons/sport_icon.html" with icon=card.icon %}
+                                </span>
+                                <span class="sport-card-label">{{ card.label }}</span>
+                            </button>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+
+            <!-- ROW 2: Quick Sorts (+ Beta Refinements if Beta) -->
+            <div class="deck-row deck-controls-row" style="gap: 0.65rem; flex-wrap: wrap;">
+                <div class="sort-pill-group" role="tablist" aria-label="Quick Sorts" style="gap: 0.5rem;">
+                    <!-- 1. Sharpest: [Sides | MLs | Team Total] -->
+                    <div class="sharpest-segment-wrap" role="group" aria-label="Sharpest Market Sort">
+                        <span class="sharpest-segment-label">Sharpest:</span>
+                        <div class="sharpest-seg-btns">
+                            <button type="button"
+                                    class="sharpest-seg-btn {% if selected_sort == 'spread' or selected_sort == 'sharp_sides' or selected_sort == 'sides' %}is-active{% endif %}"
+                                    onclick="selectBoardSort('spread')"
+                                    title="Sort by sharpest Sides (Spread) market gap">
+                                Sides
+                            </button>
+                            <button type="button"
+                                    class="sharpest-seg-btn {% if selected_sort == 'moneyline' or selected_sort == 'sharp_ml' %}is-active{% endif %}"
+                                    onclick="selectBoardSort('moneyline')"
+                                    title="Sort by sharpest Moneylines (ML) market gap">
+                                MLs
+                            </button>
+                            <button type="button"
+                                    class="sharpest-seg-btn {% if selected_sort == 'total' or selected_sort == 'sharp_total' %}is-active{% endif %}"
+                                    onclick="selectBoardSort('total')"
+                                    title="Sort by sharpest Team Total / Game Total market gap">
+                                Team Total
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 2. ⭐ Most Stars Aligned -->
+                    <button type="button"
+                            class="sort-pill-btn sort-stars-btn {% if selected_sort == 'stars_aligned' or selected_sort == 'composite' or selected_sort == 'composite_score' %}is-active{% endif %}"
+                            onclick="selectBoardSort('stars_aligned')"
+                            title="Ranks by highest single-market [B] Composite Score, then Combined Side + ML, then Combined Side + Total">
+                        <span class="sort-icon">⭐</span>
+                        <span class="sort-label">Most Stars Aligned</span>
+                    </button>
+
+                    <!-- 3. ⏰ Starting Soon -->
+                    <button type="button"
+                            class="sort-pill-btn {% if selected_sort == 'starting_soon' or selected_sort == 'time' %}is-active{% endif %}"
+                            onclick="selectBoardSort('starting_soon')"
+                            title="Upcoming games ordered by soonest confirmed kickoff time">
+                        <span class="sort-icon">⏰</span>
+                        <span class="sort-label">Starting Soon</span>
+                    </button>
+                </div>
+
+                {% if is_beta %}
                 <div class="refinements-group">
                     <label class="compact-filter-label" title="Minimum number of bookmaker sources">
                         <span class="filter-tag">Sources:<span class="betsy-q-help betsy-q-left" tabindex="0" onclick="event.preventDefault(); event.stopPropagation();" data-tip="Minimum independent sportsbook feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as DK, Circa, Pikkit, MGM, SBD, or PP)." title="Minimum independent sportsbook feeds reporting splits for a game.">?</span></span>
@@ -845,13 +953,13 @@
                         </select>
                     </label>
                 </div>
+                {% else %}
+                    <input type="hidden" name="top_threshold" value="{{ selected_top_threshold }}">
+                    <input type="hidden" name="thresh" value="{{ selected_thresh_key }}">
+                    <input type="hidden" name="per_source_thresh" value="{{ selected_per_source_thresh }}">
+                {% endif %}
             </div>
         </div>
-        {% else %}
-            <input type="hidden" name="top_threshold" value="{{ selected_top_threshold }}">
-            <input type="hidden" name="thresh" value="{{ selected_thresh_key }}">
-            <input type="hidden" name="per_source_thresh" value="{{ selected_per_source_thresh }}">
-        {% endif %}
     </form>
 </section>
 

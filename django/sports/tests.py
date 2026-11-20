@@ -5856,12 +5856,60 @@ class BoardLayoutAndFilterTests(SimpleTestCase):
         self.assertIn('<input type="hidden" name="per_source_thresh"', html)
         self.assertIn('<input type="hidden" name="thresh"', html)
 
-        # AI-graded, Top Signals, and crowded legend/metric blocks are removed on regular board
+        # AI-graded, Top Signals, and crowded legend/metric blocks are removed on regular board,
+        # while Sport buttons and the 4 Quick Sorts (Sharpest: [Sides, MLs, Team Total], Most Stars Aligned, Starting Soon) are present
         self.assertNotIn('🤖 AI Graded Games', html)
         self.assertNotIn('⚡ AI-Actionable Games', html)
         self.assertNotIn('🔥 Top Signals', html)
         self.assertNotIn('betsy-composite-legend', html)
         self.assertIn('#board-legend', html)
+        self.assertIn('sport-card-btn', html)
+        self.assertIn('Sharpest:', html)
+        self.assertIn('Team Total', html)
+        self.assertIn('Most Stars Aligned', html)
+        self.assertIn('Starting Soon', html)
+
+    def test_stars_aligned_sort_ranks_by_single_composite_then_side_ml_then_side_total(self):
+        rows = [
+            {
+                "id": 1,  # max_single=60, side+ml=60+20=80, side+tot=60+10=70
+                "max_composite_score": 60,
+                "markets": [
+                    {"key": "spread", "composite_score": 60, "combined_gap": 40.0},
+                    {"key": "moneyline", "composite_score": 20, "combined_gap": 15.0},
+                    {"key": "total", "composite_score": 10, "combined_gap": 10.0},
+                ],
+            },
+            {
+                "id": 2,  # max_single=60, side+ml=60+45=105 (beats id=1 on combined side+ml)
+                "max_composite_score": 60,
+                "markets": [
+                    {"key": "spread", "composite_score": 60, "combined_gap": 40.0},
+                    {"key": "moneyline", "composite_score": 45, "combined_gap": 30.0},
+                    {"key": "total", "composite_score": 10, "combined_gap": 10.0},
+                ],
+            },
+            {
+                "id": 3,  # max_single=60, side+ml=60+45=105, side+tot=60+50=110 (beats id=2 on combined side+total)
+                "max_composite_score": 60,
+                "markets": [
+                    {"key": "spread", "composite_score": 60, "combined_gap": 40.0},
+                    {"key": "moneyline", "composite_score": 45, "combined_gap": 30.0},
+                    {"key": "total", "composite_score": 50, "combined_gap": 35.0},
+                ],
+            },
+            {
+                "id": 4,  # max_single=72 (wins outright on highest singular composite score)
+                "max_composite_score": 72,
+                "markets": [
+                    {"key": "spread", "composite_score": 10, "combined_gap": 5.0},
+                    {"key": "moneyline", "composite_score": 10, "combined_gap": 5.0},
+                    {"key": "total", "composite_score": 72, "combined_gap": 65.0},
+                ],
+            },
+        ]
+        sorted_rows = sort_board_rows(rows, "stars_aligned")
+        self.assertEqual([r["id"] for r in sorted_rows], [4, 3, 2, 1])
 
     def test_beta_board_preserves_threshold_dropdowns_and_all_cards(self):
         from django.template.loader import render_to_string

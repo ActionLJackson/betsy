@@ -604,7 +604,7 @@ def _render_board(request, is_historical=False, is_beta=False, is_live_board=Fal
             selected_sport = "NFL"
         else:
             selected_sport = request.GET.get("sport") or "ALL"
-    selected_sort = request.GET.get("sort") or "individual_gap"
+    selected_sort = request.GET.get("sort") or ("starting_soon" if is_live_board else "stars_aligned")
 
     try:
         start_pre = datetime.strptime(os.environ.get("NBA_PRESEASON_START", "2026-10-01"), "%Y-%m-%d").date()
@@ -1108,43 +1108,21 @@ def _render_board(request, is_historical=False, is_beta=False, is_live_board=Fal
             {"val": "nfl_week", "label": f"NFL Wk {week_num}", "sublabel": f"{thu_str}–{mon_str}", "is_active": selected_date_str in ("nfl_week", "nfl_thu_mon"), "icon": "football"},
         ]
 
-    # Icon Sort Pills
+    # Icon Sort Pills (Quick Sorts)
     sort_pills = [
         {
-            "key": "individual_gap",
-            "label": "Top Signals",
-            "icon": "signal",
-            "is_active": selected_sort in ("individual_gap", "top_signals", "top_signal", "gap_desc"),
-            "tooltip": "Largest individual combined ticket/cash gap",
+            "key": "stars_aligned",
+            "label": "Most Stars Aligned",
+            "icon": "stars",
+            "is_active": selected_sort in ("stars_aligned", "composite", "composite_score"),
+            "tooltip": "Ranks by highest single-market [B] Composite Score, then Combined Side + ML, then Combined Side + Total",
         },
         {
-            "key": "per_source",
-            "label": "Best Values",
-            "icon": "value",
-            "is_active": selected_sort in ("per_source", "best_values", "best_value"),
-            "tooltip": "Unanimous agreement, 7+ AI score, Health score advantage, and RLM/LM value intact",
-        },
-        {
-            "key": "vsin_count",
-            "label": "Strong VSiN",
-            "icon": "vsin",
-            "is_active": selected_sort == "vsin_count",
-            "tooltip": "Most VSiN expert consensus picks",
-        },
-        {
-            "key": "health",
-            "label": "Health Gap",
-            "icon": "health",
-            "is_active": selected_sort in ("health", "health_gap"),
-            "is_available": norm_selected_sport in ("NFL", "NBA", "ALL"),
-            "tooltip": "Largest injury and roster health discrepancy (NFL & NBA)",
-        },
-        {
-            "key": "time",
-            "label": "Game Time",
+            "key": "starting_soon",
+            "label": "Starting Soon",
             "icon": "time",
-            "is_active": selected_sort == "time",
-            "tooltip": "Chronological game kickoff time",
+            "is_active": selected_sort in ("starting_soon", "time"),
+            "tooltip": "Upcoming games ordered by soonest confirmed kickoff time",
         },
     ]
 

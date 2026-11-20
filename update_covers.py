@@ -902,7 +902,43 @@ def find_existing_game_in_db(
     Returns `(row_dict, is_inverted)`.
     """
     sp = sport.upper()
-    # 1. Exact covers_id match
+    away_aliases = resolver.expand_aliases(sp, away_team, raw_away)
+    home_aliases = resolver.expand_aliases(sp, home_team, raw_home)
+    away_norms = {norm_alnum_team(a) for a in away_aliases if a}
+    home_norms = {norm_alnum_team(h) for h in home_aliases if h}
+
+    def _check_row_orientation(db_away_val: str, db_home_val: str) -> Tuple[bool, bool]:
+        """Returns `(matched_any, is_inverted)` comparing DB `(away, home)` against Covers `(away, home)`."""
+        db_away_s = (db_away_val or "").strip()
+        db_home_s = (db_home_val or "").strip()
+        db_a_norm = norm_alnum_team(db_away_s)
+        db_h_norm = norm_alnum_team(db_home_s)
+
+        direct_a = db_away_s in away_aliases or db_a_norm in away_norms
+        direct_h = db_home_s in home_aliases or db_h_norm in home_norms
+        if direct_a and direct_h:
+            return True, False
+
+        inv_a = db_away_s in home_aliases or db_a_norm in home_norms
+        inv_h = db_home_s in away_aliases or db_h_norm in away_norms
+        if inv_a and inv_h:
+            return True, True
+
+        try:
+            from matchup_dedup_ai import canonicalize_school_or_team
+            in_a_k = canonicalize_school_or_team(away_team, sp) | canonicalize_school_or_team(raw_away, sp)
+            in_h_k = canonicalize_school_or_team(home_team, sp) | canonicalize_school_or_team(raw_home, sp)
+            db_a_k = canonicalize_school_or_team(db_away_s, sp)
+            db_h_k = canonicalize_school_or_team(db_home_s, sp)
+            if (in_a_k & db_a_k) and (in_h_k & db_h_k):
+                return True, False
+            if (in_a_k & db_h_k) and (in_h_k & db_a_k):
+                return True, True
+        except Exception:
+            pass
+        return False, False
+
+    # 1. Exact covers_id match (still verify away/home orientation for neutral-site games!)
     if covers_id:
         cur.execute(
             """
@@ -917,17 +953,14 @@ def find_existing_game_in_db(
         )
         r = cur.fetchone()
         if r:
+            _, is_inv_cid = _check_row_orientation(r[3], r[4])
             return {
                 "id": r[0], "sport": r[1], "date": r[2], "away_team": r[3], "home_team": r[4],
                 "status": r[5], "is_final": r[6], "start_time_confirmed": r[7],
                 "covers_id": r[8], "covers_matchup_url": r[9],
-            }, False
+            }, is_inv_cid
 
     # 2. Match by sport + date window (±1 day) + team aliases
-    away_aliases = resolver.expand_aliases(sp, away_team, raw_away)
-    home_aliases = resolver.expand_aliases(sp, home_team, raw_home)
-    away_norms = {norm_alnum_team(a) for a in away_aliases if a}
-    home_norms = {norm_alnum_team(h) for h in home_aliases if h}
 
     cur.execute(
         """
@@ -1176,7 +1209,7 @@ def scrape_covers_sport_matchups(
     sport = COVERS_LEAGUE_TO_SPORT[league]
     date_iso = target_date.isoformat()
     url = f"https://www.covers.com/sports/{league}/matchups?selectedDate={date_iso}"
-    stats = {"inserted": 0, "updated": 0, "live_updated": 0, "skipped_non_d1": 0}
+    stats: Dict[str, Any] = {"inserted": 0, "updated": 0, "live_updated": 0, "skipped_non_d1": 0, "live_game_ids": []}
 
     try:
         resp = requests.get(url, headers=HEADERS, timeout=20)
@@ -1211,8 +1244,10 @@ def scrape_covers_sport_matchups(
         header_txt = header_el.get_text(" ", strip=True)
         if "@" not in header_txt:
             continue
+        is_neutral_card = bool(re.search(r"\(\s*N\s*\)", header_txt, re.IGNORECASE))
         parts = [p.strip() for p in header_txt.split("@", 1)]
-        raw_away, raw_home = parts[0], parts[1]
+        raw_away = re.sub(r"\s*\(\s*N\s*\)\s*$", "", parts[0], flags=re.IGNORECASE).strip()
+        raw_home = re.sub(r"\s*\(\s*N\s*\)\s*$", "", parts[1], flags=re.IGNORECASE).strip()
 
         # Filter out non-D1 exhibition games in NCAAB (CBB) when seeding pre-game cards
         away_conf = re.sub(r"-conference$", "", (card.get("data-awayconference") or "").strip().lower())
@@ -1373,6 +1408,11 @@ def scrape_covers_sport_matchups(
                 continue
 
             # Update existing row
+            eff_home_ml = pregame_odds["home_ml_line"]
+            if is_inverted and eff_home_ml is not None:
+                eff_home_ml = -float(eff_home_ml) if abs(float(eff_home_ml)) <= 105 else None
+            eff_neutral = bool(is_neutral_card or is_inverted)
+
             cur.execute(
                 """
                 UPDATE sports.data
@@ -1380,6 +1420,7 @@ def scrape_covers_sport_matchups(
                     covers_matchup_url = COALESCE(%s, covers_matchup_url),
                     away_logo_url = COALESCE(%s, away_logo_url),
                     home_logo_url = COALESCE(%s, home_logo_url),
+                    is_neutral_site = CASE WHEN %s THEN TRUE ELSE COALESCE(is_neutral_site, FALSE) END,
                     date = CASE WHEN %s THEN %s ELSE date END,
                     start_time_confirmed = CASE WHEN %s THEN TRUE ELSE start_time_confirmed END,
                     tickets_covers = CASE
@@ -1419,8 +1460,8 @@ def scrape_covers_sport_matchups(
                     away_reg_score = COALESCE(%s, away_reg_score),
                     home_reg_score = COALESCE(%s, home_reg_score),
                     live_clock = CASE
+                        WHEN is_final IS TRUE OR %s = 'finished' THEN NULL
                         WHEN %s IN ('inprogress', 'halftime') THEN %s
-                        WHEN %s = 'finished' THEN NULL
                         ELSE live_clock
                     END,
                     trending_total = COALESCE(%s, trending_total),
@@ -1434,6 +1475,7 @@ def scrape_covers_sport_matchups(
                     covers_matchup_url,
                     eff_away_logo,
                     eff_home_logo,
+                    eff_neutral,
                     bool(needs_time_update),
                     game_dt,
                     bool(needs_time_update),
@@ -1447,7 +1489,7 @@ def scrape_covers_sport_matchups(
                     card_cons_pct,
                     (-pregame_odds["home_spread_line"] if is_inverted and pregame_odds["home_spread_line"] is not None else pregame_odds["home_spread_line"]),
                     pregame_odds["total_line"],
-                    pregame_odds["home_ml_line"],
+                    eff_home_ml,
                     eff_status,
                     eff_status,
                     eff_status,
@@ -1464,8 +1506,8 @@ def scrape_covers_sport_matchups(
                     a_reg,
                     h_reg,
                     eff_status,
-                    eff_clock,
                     eff_status,
+                    eff_clock,
                     live_info["trending_total"],
                     live_info["trending_to"],
                     live_info["covers_cover_by"],
@@ -1473,8 +1515,9 @@ def scrape_covers_sport_matchups(
                 ),
             )
             stats["updated"] += 1
-            if eff_status in ("inprogress", "halftime"):
+            if eff_status in ("inprogress", "halftime") and not existing.get("is_final"):
                 stats["live_updated"] += 1
+                stats["live_game_ids"].append(gid)
                 print(
                     f"  🔴 [Covers LIVE] {sport} #{gid}: {existing['away_team']} {a_sc} @ {existing['home_team']} {h_sc} "
                     f"| {eff_clock} | {live_info['trending_to'] or 'N/A'}"
@@ -1493,7 +1536,7 @@ def scrape_covers_sport_matchups(
             if dry_run:
                 print(
                     f"  [DRY-RUN Seed] {sport}: {away_team} @ {home_team} at {game_dt} "
-                    f"(confirmed={time_confirmed}, covers_id={covers_id}, logos=({away_logo_url}, {home_logo_url}))"
+                    f"(confirmed={time_confirmed}, neutral={is_neutral_card}, covers_id={covers_id}, logos=({away_logo_url}, {home_logo_url}))"
                 )
                 stats["inserted"] += 1
                 continue
@@ -1507,6 +1550,7 @@ def scrape_covers_sport_matchups(
                 """
                 INSERT INTO sports.data (
                     sport, date, start_time_confirmed, away_team, home_team,
+                    is_neutral_site,
                     status, is_final, away_score, home_score,
                     covers_id, covers_matchup_url,
                     away_logo_url, home_logo_url,
@@ -1516,6 +1560,7 @@ def scrape_covers_sport_matchups(
                 )
                 VALUES (
                     %s, %s, %s, %s, %s,
+                    %s,
                     %s, %s, %s, %s,
                     %s, %s,
                     %s, %s,
@@ -1528,6 +1573,7 @@ def scrape_covers_sport_matchups(
                     covers_matchup_url = COALESCE(EXCLUDED.covers_matchup_url, sports.data.covers_matchup_url),
                     away_logo_url = COALESCE(EXCLUDED.away_logo_url, sports.data.away_logo_url),
                     home_logo_url = COALESCE(EXCLUDED.home_logo_url, sports.data.home_logo_url),
+                    is_neutral_site = COALESCE(sports.data.is_neutral_site, FALSE) OR COALESCE(EXCLUDED.is_neutral_site, FALSE),
                     start_time_confirmed = sports.data.start_time_confirmed OR EXCLUDED.start_time_confirmed,
                     live_clock = COALESCE(EXCLUDED.live_clock, sports.data.live_clock),
                     trending_total = COALESCE(EXCLUDED.trending_total, sports.data.trending_total),
@@ -1542,6 +1588,7 @@ def scrape_covers_sport_matchups(
                     bool(time_confirmed),
                     away_team,
                     home_team,
+                    bool(is_neutral_card),
                     init_status,
                     init_final,
                     live_info["away_score"],
@@ -1981,7 +2028,7 @@ def run_covers_pipeline(
         daily_dates = [base_date]
         weekly_dates = [base_date]
 
-    totals = {"inserted": 0, "updated": 0, "live_updated": 0, "consensus_updated": 0}
+    totals: Dict[str, Any] = {"inserted": 0, "updated": 0, "live_updated": 0, "consensus_updated": 0, "live_game_ids": []}
 
     for lg in leagues:
         lg_dates = weekly_dates if lg in ("nfl", "ncaaf") else daily_dates
@@ -1997,6 +2044,8 @@ def run_covers_pipeline(
             totals["inserted"] += st["inserted"]
             totals["updated"] += st["updated"]
             totals["live_updated"] += st["live_updated"]
+            if st.get("live_game_ids"):
+                totals["live_game_ids"].extend(st["live_game_ids"])
 
     if not live_only:
         # 1. Scrape upcoming consensus across active leagues

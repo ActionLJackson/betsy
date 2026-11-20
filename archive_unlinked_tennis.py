@@ -92,6 +92,7 @@ def archive_unlinked_tennis(conn=None, dry_run=False, verbose=True):
                     home_score = COALESCE(EXCLUDED.home_score, t.home_score),
                     away_score = COALESCE(EXCLUDED.away_score, t.away_score),
                     is_final = COALESCE(EXCLUDED.is_final, t.is_final),
+                    is_neutral_site = COALESCE(EXCLUDED.is_neutral_site, t.is_neutral_site),
                     status = COALESCE(EXCLUDED.status, t.status),
                     status_updated_at = COALESCE(EXCLUDED.status_updated_at, t.status_updated_at),
                     modified_at = NOW();
