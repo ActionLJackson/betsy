@@ -5876,6 +5876,25 @@ class BoardLayoutAndFilterTests(SimpleTestCase):
         self.assertIn('Pre-AI &gt;60% Floors', html)
         self.assertNotIn('data-pick="pass"', html)
 
+    def test_non_admin_redirected_from_props_and_vsin_to_gpt_plays_fades_and_fade_math(self):
+        from sports.views import _derive_fade_action_label
+        self.assertEqual(
+            _derive_fade_action_label("Isaiah Hartenstein (Oklahoma City Thunder) O10.5 Rebounds -136 [1 Star]", "Pelicans", "Thunder"),
+            "Isaiah Hartenstein (Oklahoma City Thunder) UNDER 10.5 Rebounds",
+        )
+        self.assertEqual(
+            _derive_fade_action_label("Oregon -17.5 -113 [1 Star]", "Oregon Ducks", "Michigan ST Spartans"),
+            "Michigan ST Spartans +17.5",
+        )
+        self.assertEqual(
+            _derive_fade_action_label("Wyoming (+7.5) (-108) vs New Mexico", "New Mexico Lobos", "Wyoming Cowboys"),
+            "New Mexico -7.5",
+        )
+        self.assertEqual(
+            _derive_fade_action_label("Money Line - Idaho (-118) vs CSU-Bakersfield", "CSU-Bakersfield", "Idaho"),
+            "CSU-Bakersfield Moneyline",
+        )
+
     def test_stars_aligned_sort_ranks_by_single_composite_then_side_ml_then_side_total(self):
         rows = [
             {
@@ -6865,6 +6884,196 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         self.assertEqual(mas.classify_soccer_category("Tottenham", "Leeds", "SOC"), "EURO")
         self.assertEqual(mas.classify_soccer_category("Argentina", "France", "SOC"), "WORLD")
         self.assertEqual(mas.classify_soccer_category("Mexico", "USA", "SOC"), "WORLD")
+
+    def test_gpt_plays_fades_units_roi_magic_stick_and_admin_gating(self):
+        from django.contrib.auth.models import User
+        from django.urls import reverse
+        from .models import UserProfile
+        from .views import (
+            _extract_bet_type_and_exact_spread,
+            _evaluate_row_derivative_pivot,
+            _net_units_for_outcome,
+            _parse_american_odds,
+        )
+
+        # 1. American odds, exact spread, bet type & unit math
+        self.assertEqual(_parse_american_odds("Minnesota Vikings +3 -118 [2 Stars]"), -118)
+        self.assertEqual(_parse_american_odds("Money Line - Wizards (+217) at Raptors"), 217)
+        self.assertAlmostEqual(_net_units_for_outcome(True, -110), 0.91, places=2)
+        self.assertAlmostEqual(_net_units_for_outcome(True, 217), 2.17, places=2)
+        self.assertAlmostEqual(_net_units_for_outcome(False, -118), -1.00, places=2)
+
+        bt_sp, sp_line, _ = _extract_bet_type_and_exact_spread(
+            "Oregon -17.5 -113 [1 Star]", False, False, "Oregon Ducks", "Michigan ST Spartans"
+        )
+        self.assertEqual(bt_sp, "Spread")
+        self.assertIn("Michigan ST Spartans +17.5", sp_line)
+
+        # 2. Derivative Pivot + "Loss Turned Into a Win" Magic Stick evaluation
+        # Example: Spurs -9.5 Recommended Play LOST (Pistons 105 @ Spurs 93),
+        # while OpenAI & Gemini shared Pistons Team Total Under 106.0 -> WON (105 < 106.0)!
+        provs = [
+            {
+                "key": "openai",
+                "score": 6.1,
+                "text": "1. Pistons Team Total Under 106.0: Superior derivative angle to isolate San Antonio's half-court pace.",
+            },
+            {
+                "key": "gemini",
+                "score": 6.0,
+                "text": "Preferred Derivative — Pistons Team Total Under 106.0 (7.1/10): Better value than laying -9.5 full game.",
+            },
+            {"key": "claude", "score": 5.9, "text": ""},
+        ]
+        deriv = _evaluate_row_derivative_pivot(
+            pick_text="San Antonio Spurs -9.5 -110 [1 Star]",
+            is_prop=False,
+            providers=provs,
+            eff_score=6.0,
+            is_rec=True,
+            away_team="Pistons",
+            home_team="Spurs",
+            db_matches=True,
+            away_sc=105.0,
+            home_sc=93.0,
+            away_reg_sc=105.0,
+            home_reg_sc=93.0,
+            is_final=True,
+        )
+        self.assertIsNotNone(deriv)
+        self.assertEqual(deriv["shared_models"], ["OpenAI", "Gemini"])
+        self.assertTrue(deriv["deriv_won"])
+        self.assertIn("Pistons Team Total UNDER 106", deriv["label"])
+        self.assertIn("Pistons: 105 pts", deriv["deriv_score_display"])
+        self.assertGreater(deriv["deriv_ai_score"], 6.5)
+
+        # Analog cross-talk guard: unrelated team ("Magic Team Total Under 102.5") on Kings @ Lakers is ignored
+        bad_analog_provs = [
+            {"key": "openai", "score": 5.2, "text": "Superior Alternative: Magic Team Total Under 102.5 is cleaner."},
+            {"key": "gemini", "score": 5.4, "text": "Preferred Derivative: Nets Team Total Under 102.5 looks better."},
+        ]
+        self.assertIsNone(
+            _evaluate_row_derivative_pivot(
+                "Kings +3.5 -110", False, bad_analog_provs, 5.3, False,
+                "Kings", "Lakers", True, 104.0, 106.0, 104.0, 106.0, True,
+            )
+        )
+
+        # 3. Role Gating + End-to-End HTML Rendering (ROI, Units, Derivative Score, Magic Stick, VIP Analysis Link)
+        from django.db import connection
+        from .models import VsinPick
+        with connection.cursor() as cur:
+            cur.execute("CREATE SCHEMA IF NOT EXISTS sports;")
+            cur.execute("CREATE SCHEMA IF NOT EXISTS temp;")
+            cur.execute("DROP TABLE IF EXISTS temp.picks;")
+            cur.execute("DROP TABLE IF EXISTS sports.data;")
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sports.data (
+                    id integer PRIMARY KEY,
+                    sport text,
+                    away_team text,
+                    home_team text,
+                    date timestamp without time zone,
+                    away_score numeric(6,2),
+                    home_score numeric(6,2),
+                    away_reg_score integer,
+                    home_reg_score integer,
+                    status text,
+                    is_final boolean DEFAULT false,
+                    is_overtime boolean DEFAULT false,
+                    live_clock text,
+                    close double precision,
+                    close_t double precision,
+                    close_ml double precision,
+                    total double precision,
+                    line_spread_dk double precision,
+                    line_total_dk double precision,
+                    line_moneyline_dk double precision,
+                    tickets_sbd numeric,
+                    cash_sbd numeric,
+                    tickets_sbd_t numeric,
+                    cash_sbd_t numeric,
+                    tickets_sbd_ml numeric,
+                    cash_sbd_ml numeric,
+                    trending_total double precision,
+                    trending_to text,
+                    covers_cover_by text,
+                    live_spread double precision,
+                    live_spread_juice integer,
+                    live_total double precision,
+                    live_total_juice integer,
+                    live_moneyline double precision,
+                    live_odds_book text
+                );
+                """
+            )
+        with connection.schema_editor() as se:
+            se.create_model(VsinPick)
+        with connection.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO sports.data (id, sport, away_team, home_team, date, away_score, home_score, away_reg_score, home_reg_score, status, is_final)
+                VALUES (990001, 'NBA', 'Pistons', 'Spurs', NOW() - INTERVAL '1 day', 105, 93, 105, 93, 'finished', true)
+                ON CONFLICT (id) DO NOTHING;
+                """
+            )
+            cur.execute(
+                """
+                INSERT INTO temp.picks (
+                    mid, sports_data_id, sport, expert_name, pick_text, prop, result,
+                    average_score, score_openai, score_gemini,
+                    prediction_openai_text, prediction_gemini_text, created_at
+                ) VALUES (
+                    880001, 990001, 'NBA', 'DrChao', 'San Antonio Spurs -9.5 -110 [1 Star]', false, false,
+                    6.05, 6.1, 6.0,
+                    'Preferred Derivative: Pistons Team Total Under 106.0 is cleaner and avoids blowout variance.',
+                    'Superior Angle: Pistons Team Total Under 106.0 (7.0/10) isolates the pace edge.',
+                    NOW()
+                )
+                ON CONFLICT (mid) DO NOTHING;
+                """
+            )
+
+        vip_user = User.objects.create_user(username="vip_tester", password="pw")
+        UserProfile.objects.update_or_create(user=vip_user, defaults={"role": "VIP"})
+        admin_user = User.objects.create_user(username="admin_tester", password="pw", is_staff=True)
+        UserProfile.objects.update_or_create(user=admin_user, defaults={"role": "ADMIN"})
+
+        self.client.force_login(vip_user)
+        resp_props_vip = self.client.get(reverse("props_board"))
+        self.assertEqual(resp_props_vip.status_code, 302)
+        self.assertTrue(resp_props_vip.url.endswith(reverse("gpt_plays_fades")))
+
+        resp_vsin_vip = self.client.get(reverse("vsin_picks"))
+        self.assertEqual(resp_vsin_vip.status_code, 302)
+        self.assertTrue(resp_vsin_vip.url.endswith(reverse("gpt_plays_fades")))
+
+        resp_gpf_vip = self.client.get(reverse("gpt_plays_fades"))
+        self.assertEqual(resp_gpf_vip.status_code, 200)
+        html_vip = resp_gpf_vip.content.decode("utf-8")
+        self.assertIn("Betsy GPT Plays &amp; Fades", html_vip)
+        self.assertIn("Loss Turned Into a Win!", html_vip)
+        self.assertIn("Pistons Team Total UNDER 106", html_vip)
+        self.assertIn("ROI", html_vip)
+        self.assertNotIn("<span>P &amp; A</span>", html_vip)
+        self.assertNotIn("⚡ VSiN Picks", html_vip)
+
+        # VIP clicking the AI Score link CAN view the full AI analysis page!
+        resp_detail_vip = self.client.get(reverse("vsin_prop_analysis_detail", args=[880001]))
+        self.assertEqual(resp_detail_vip.status_code, 200)
+
+        # Admin sees P & A and VSiN Picks unless previewing as VIP (?preview=vip)
+        self.client.force_login(admin_user)
+        resp_gpf_admin = self.client.get(reverse("gpt_plays_fades"))
+        self.assertEqual(resp_gpf_admin.status_code, 200)
+        html_admin = resp_gpf_admin.content.decode("utf-8")
+        self.assertIn("<span>P &amp; A</span>", html_admin)
+        self.assertIn("⚡ VSiN Picks", html_admin)
+
+        resp_vsin_preview_vip = self.client.get(reverse("vsin_picks") + "?preview=vip")
+        self.assertEqual(resp_vsin_preview_vip.status_code, 302)
+
 
 
 

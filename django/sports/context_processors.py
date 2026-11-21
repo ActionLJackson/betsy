@@ -165,6 +165,7 @@ def user_role(request):
         'user_role': role_val,
         'raw_is_admin': raw_is_admin,
         'is_admin': effective_is_admin,
+        'is_effective_admin': is_effective_admin,
         'is_vip': is_vip,
         'is_free': is_free,
         'is_public_paid': is_public_paid,
