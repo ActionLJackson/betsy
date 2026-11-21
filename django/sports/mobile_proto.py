@@ -458,7 +458,7 @@ def _fetch_chao_and_vsin_tabs(is_public_paid: bool = False) -> Dict[str, List[Di
                 url = reverse("vsin_prop_analysis_detail", args=[int(mid)])
             elif item.get("analysis_url"):
                 url = item["analysis_url"]
-            elif sd_id:
+            elif sd_id and int(sd_id) > 0:
                 url = reverse("game_default_analysis_redirect", args=[int(sd_id)])
             else:
                 url = reverse("vsin_picks")

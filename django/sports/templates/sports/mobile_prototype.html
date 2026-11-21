@@ -699,9 +699,13 @@
                                 <div class="scale-grid-30"></div>
                                 <div class="scale-grid-50"></div>
                                 <div class="scale-grid-70"></div>
-                                {% if not source.has_scale_pair or source.is_even_center %}
+                                {% if not source.has_scale_pair %}
                                     <div class="scale-even-center">
-                                        <span class="cas-white-text" style="font-size: 0.64rem;">{{ source.bar_label }} {{ source.cas_pct_str|default:source.tix_only_label }}</span>
+                                        <span class="cas-white-text" style="font-size: 0.64rem;">{{ source.bar_label }} {{ source.tix_only_label }}</span>
+                                    </div>
+                                {% elif source.is_even_center %}
+                                    <div class="scale-even-center">
+                                        <span class="cas-white-text" style="font-size: 0.64rem;">{{ source.bar_label }} {{ source.cas_pct_str }}</span>
                                     </div>
                                 {% else %}
                                     <div class="scale-bar {{ source.bar_classes }}" style="{{ source.cas_bar_style }}">
@@ -728,8 +732,8 @@
                             <a href="{% url 'game_analysis_detail' row.id market.key option.value %}"
                                class="m-side-btn {% if option.has_b_green_outline or option.is_dt_pick or option.is_combined_pick or option.is_betsy_pick %}is-recommended{% endif %}">
                                 <span class="m-side-txt">{{ option.label }}</span>
-                                <span class="btn-b-score-pill {{ option.b_tier_class|default:option.composite_tier_class }}">
-                                    <span class="betsy-icon betsy-comp-icon">B</span>{{ option.b_score|default:option.composite_score|default:0 }}
+                                <span class="btn-b-score-pill {% if option.b_tier_class %}{{ option.b_tier_class }}{% else %}{{ option.composite_tier_class }}{% endif %}">
+                                    <span class="betsy-icon betsy-comp-icon">B</span>{% if option.b_score != None %}{{ option.b_score }}{% elif option.composite_score != None %}{{ option.composite_score }}{% else %}0{% endif %}
                                 </span>
                             </a>
                             {% endfor %}
