@@ -732,6 +732,36 @@
     color: #fef3c7;
     box-shadow: 0 0 12px rgba(245, 158, 11, 0.28);
 }
+.sort-pill-btn.sort-dt-btn {
+    border: 1px solid rgba(34, 197, 94, 0.38);
+    background: rgba(16, 185, 129, 0.10);
+    color: #d1fae5;
+}
+.sort-pill-btn.sort-dt-btn:hover {
+    border-color: #22c55e;
+    background: rgba(16, 185, 129, 0.20);
+    color: #ffffff;
+}
+.sort-pill-btn.sort-dt-btn.is-active {
+    border: 1.5px solid #22c55e;
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(234, 179, 8, 0.20));
+    color: #ecfdf5;
+    box-shadow: 0 0 12px rgba(34, 197, 94, 0.32);
+}
+.dt-count-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1px 6px;
+    margin-left: 3px;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    font-weight: 850;
+    background: rgba(15, 23, 42, 0.75);
+    border: 1px solid rgba(52, 211, 153, 0.45);
+    color: #6ee7b7;
+    font-variant-numeric: tabular-nums;
+}
 /* Hide distracting blue question marks on the board; use mouseover + click-to-glossary instead */
 .betsy-q-help {
     display: none !important;
@@ -1366,6 +1396,22 @@
                         <span class="sort-label">Most Stars Aligned</span>
                     </button>
 
+                    {% if not is_public_paid %}
+                    <button type="button"
+                            class="sort-pill-btn sort-dt-btn {% if is_decision_tree_filter %}is-active{% endif %}"
+                            onclick="toggleDecisionTreeFilter()"
+                            aria-pressed="{% if is_decision_tree_filter %}true{% else %}false{% endif %}"
+                            title="{% if is_decision_tree_filter %}Showing Decision Tree plays — click to show all games{% else %}Filter validated Machine Learning Decision Tree plays (Multi-Sport, Health Dog, Tennis, NBA/Euro &amp; PP){% endif %}">
+                        <span class="sort-icon">🌳</span>
+                        <span class="sort-label">Decision Trees</span>
+                        {% if is_historical %}
+                            <span class="dt-count-pill">{{ summary.decision_tree_wins|default:0 }}W-{{ summary.decision_tree_losses|default:0 }}L</span>
+                        {% else %}
+                            <span class="dt-count-pill">{{ summary.decision_tree_game_count|default:0 }}</span>
+                        {% endif %}
+                    </button>
+                    {% endif %}
+
                     <div class="sharpest-segment-wrap desktop-only-control" role="group" aria-label="AI Score Sorts">
                         <span class="sharpest-segment-label">🤖 AI:</span>
                         <div class="sharpest-seg-btns">
@@ -1596,6 +1642,36 @@ function selectBoardSort(sortKey) {
     }
 }
 
+function toggleDecisionTreeFilter(forceEnable) {
+    const form = document.getElementById('board-filter-form');
+    if (!form) {
+        const url = new URL(window.location.href);
+        const cur = url.searchParams.get('filter') === 'decision_tree';
+        const nextState = typeof forceEnable === 'boolean' ? forceEnable : !cur;
+        if (nextState) {
+            url.searchParams.set('filter', 'decision_tree');
+        } else {
+            url.searchParams.delete('filter');
+            url.searchParams.delete('ruleset');
+        }
+        window.location.assign(url.toString());
+        return;
+    }
+    const existingFilter = form.querySelector('input[name="filter"]');
+    const isCurrentlyDt = existingFilter && existingFilter.value === 'decision_tree';
+    const shouldEnable = typeof forceEnable === 'boolean' ? forceEnable : !isCurrentlyDt;
+    form.querySelectorAll('input[name="filter"], input[name="within"], input[name="ruleset"]').forEach(el => el.remove());
+    if (shouldEnable) {
+        const fi = document.createElement('input');
+        fi.type = 'hidden';
+        fi.name = 'filter';
+        fi.value = 'decision_tree';
+        form.appendChild(fi);
+    }
+    showBoardLoading();
+    form.submit();
+}
+
 function clearBoardSearch() {
     const searchInput = document.getElementById('board-search-input');
     if (searchInput) {
@@ -1788,6 +1864,18 @@ function triggerRefreshScores(btn) {
             <span id="pagination-page-text" style="font-size: 0.85rem; padding: 0 6px; font-weight: 700; color: #cbd5e1;">Page 1</span>
 
             <button id="pagination-next-btn" type="button" class="pagination-btn" style="padding: 4px 12px; font-size: 0.8rem; border: 1px solid rgba(59, 130, 246, 0.4); border-radius: 6px; background: rgba(30, 58, 138, 0.4); color: #93c5fd; cursor: pointer;" onclick="changeInMemoryPage(1)">Next &raquo;</button>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if is_decision_tree_filter and not is_public_paid %}
+    <div class="board-cross-week-hint" style="border-color: rgba(34, 197, 94, 0.45); background: linear-gradient(90deg, rgba(6, 78, 59, 0.38), rgba(15, 23, 42, 0.88));">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span>🌳 Showing <strong>Decision Tree Plays</strong> ({{ rows|length }} game{{ rows|length|pluralize }}){% if is_historical %} &middot; Settled Record: <strong style="color: #6ee7b7;">{{ summary.decision_tree_wins }}W &ndash; {{ summary.decision_tree_losses }}L ({{ summary.decision_tree_pct }})</strong>{% endif %}</span>
+        </div>
+        <div style="display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <a href="{% url 'decision_tree_glossary' %}#decision-trees" style="color: #6ee7b7; font-weight: 800; text-decoration: none;">📖 Decision Tree Rules &rarr;</a>
+            <button type="button" onclick="toggleDecisionTreeFilter(false)" style="background: rgba(148, 163, 184, 0.18); border: 1px solid rgba(148, 163, 184, 0.35); color: #f8fafc; border-radius: 6px; padding: 3px 9px; font-size: 0.75rem; font-weight: 700; cursor: pointer;">&times; Show All Games</button>
         </div>
     </div>
     {% endif %}
