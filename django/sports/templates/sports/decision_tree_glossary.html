@@ -268,9 +268,15 @@
                     How VSiN broadcast &amp; expert picks are scored using sport-and-market-specific Pearson correlation (<code>R</code>) rankings and screened for higher-EV derivative pivots.
                 </p>
             </div>
+            {% if is_effective_admin %}
             <a href="{% url 'vsin_picks' %}" class="primary-button" style="font-size: 0.82rem; padding: 6px 14px; text-decoration: none; border-radius: 8px; background: rgba(234, 179, 8, 0.2); border: 1px solid #eab308; color: #fde047; font-weight: 700;">
                 ⚡ Open VSiN Picks &rarr;
             </a>
+            {% else %}
+            <a href="{% url 'gpt_plays_fades' %}" class="primary-button" style="font-size: 0.82rem; padding: 6px 14px; text-decoration: none; border-radius: 8px; background: rgba(16, 185, 129, 0.2); border: 1px solid #10b981; color: #6ee7b7; font-weight: 700;">
+                🚀 Open Betsy GPT Plays &amp; Fades &rarr;
+            </a>
+            {% endif %}
         </div>
 
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.25rem;">
@@ -762,9 +768,15 @@
                     Complete guide to reading every column on the Player Props Picks board, understanding how DraftKings vs FanDuel line/juice differentials create mathematical edge, and how game-script correlations trigger the <strong>🌟 All Stars Align</strong> badge.
                 </p>
             </div>
+            {% if is_effective_admin %}
             <a href="{% url 'props_board' %}" class="primary-button" style="font-size: 0.82rem; padding: 6px 14px; text-decoration: none; border-radius: 8px; background: rgba(168, 85, 247, 0.2); border: 1px solid #a855f7; color: #e9d5ff; font-weight: 700;">
                 🎯 Open Player Props Picks &rarr;
             </a>
+            {% else %}
+            <a href="{% url 'gpt_plays_fades' %}" class="primary-button" style="font-size: 0.82rem; padding: 6px 14px; text-decoration: none; border-radius: 8px; background: rgba(16, 185, 129, 0.2); border: 1px solid #10b981; color: #6ee7b7; font-weight: 700;">
+                🚀 Open Betsy GPT Plays &amp; Fades &rarr;
+            </a>
+            {% endif %}
         </div>
 
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 1.5rem;">

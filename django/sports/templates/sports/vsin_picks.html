@@ -306,7 +306,8 @@
 <div id="refresh-notice" class="notice" style="display: none; margin-bottom: 16px;"></div>
 
 {% if confidence_booster and confidence_booster.is_performing_well %}
-<section class="confidence-booster-banner" style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(30, 64, 175, 0.22)); border: 1px solid rgba(16, 185, 129, 0.55); border-radius: 10px; padding: 14px 18px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);">
+<a href="{% url 'gpt_plays_fades' %}" style="text-decoration: none; display: block; margin-bottom: 18px;" title="Click to open Betsy GPT Plays &amp; Fades breakdown">
+<section class="confidence-booster-banner" style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(30, 64, 175, 0.22)); border: 1px solid rgba(16, 185, 129, 0.55); border-radius: 10px; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);">
     <div>
         <div style="font-size: 1.05rem; font-weight: 800; color: #6ee7b7; display: flex; align-items: center; gap: 8px;">
             <span>{{ confidence_booster.headline }}</span>
@@ -318,7 +319,7 @@
             {{ confidence_booster.subtext }}
         </div>
     </div>
-    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+    <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
         <div style="background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(16, 185, 129, 0.45); border-radius: 8px; padding: 6px 12px; text-align: center;">
             <div style="font-size: 10px; color: #94a3b8; text-transform: uppercase; font-weight: 700;">Recommended (≥6.0)</div>
             <div style="font-size: 0.95rem; font-weight: 800; color: #34d399;">{{ confidence_booster.rec_record }} ({{ confidence_booster.rec_win_pct }})</div>
@@ -327,8 +328,10 @@
             <div style="font-size: 10px; color: #94a3b8; text-transform: uppercase; font-weight: 700;">Sub-4.0 AI Fades</div>
             <div style="font-size: 0.95rem; font-weight: 800; color: #fca5a5;">{{ confidence_booster.fade_record }} ({{ confidence_booster.fade_win_pct }} Fade W%)</div>
         </div>
+        <span style="font-size: 0.8rem; font-weight: 800; color: #6ee7b7;">View Plays &amp; Next Up →</span>
     </div>
 </section>
+</a>
 {% endif %}
 
 {% if selected_tab != 'historical' %}

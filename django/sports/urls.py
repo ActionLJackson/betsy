@@ -25,6 +25,8 @@ urlpatterns = [
     path('betsy-picks/vip/', views.betsy_picks, name='betsy_picks_vip'),
     path('betsys-picks/', RedirectView.as_view(pattern_name='betsy_picks', permanent=False)),
     path('picks/', RedirectView.as_view(pattern_name='betsy_picks', permanent=False)),
+    path('gpt-plays-fades/', views.gpt_plays_fades, name='gpt_plays_fades'),
+    path('gpt-plays-fades/vip/', views.gpt_plays_fades, name='gpt_plays_fades_vip'),
     path('vsin/', views.vsin_picks, name='vsin_picks'),
     path('vsin/vip/', views.vsin_picks, name='vsin_picks_vip'),
     path('props/', views.props_board, name='props_board'),

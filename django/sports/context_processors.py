@@ -85,6 +85,7 @@ def user_role(request):
             'is_free_preview': False,
             'is_public_paid_preview': False,
             'raw_is_admin': False,
+            'is_effective_admin': False,
             'show_betsy_picks': show_betsy_picks,
         }
 
@@ -118,6 +119,10 @@ def user_role(request):
             is_free_preview = True
         elif preview == 'vip' or '/vip' in request.path:
             is_vip_preview = True
+
+    is_effective_admin = bool(
+        raw_is_admin and not is_vip_preview and not is_free_preview and not is_public_paid_preview
+    )
 
     # Check if this request is under public-paid state:
     # Requires PUBLIC_PAID user role or an admin explicitly previewing public-paid.

@@ -1836,12 +1836,16 @@ function triggerRefreshScores(btn) {
                                 {% if row.time_label %}<span class="pill">{{ row.time_label }}</span>{% endif %}
                                 {% if row.is_neutral_site %}<span class="pill" style="background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); font-weight: 800;" title="Neutral-site game — splits &amp; lines from all books are auto-oriented to this Road/Home listing">🏟️ Neutral</span>{% endif %}
                                 {% if row.rot %}<span class="pill">Rot {{ row.rot }}</span>{% endif %}
-                                {% if not is_public_paid and row.vsin_count %}
+                                {% if is_effective_admin and row.vsin_count %}
                                     <a href="{% url 'vsin_picks' %}?date={{ selected_date }}&sport={{ row.sport_prefix }}" class="pill pill-vsin" title="{{ row.vsin_tooltip }}">
                                         ⚡ VSiN ({{ row.vsin_count }})
                                     </a>
+                                {% elif not is_public_paid and row.vsin_count %}
+                                    <a href="{% url 'gpt_plays_fades' %}?sport={{ row.sport_prefix }}" class="pill pill-vsin" title="{{ row.vsin_tooltip }}">
+                                        🚀 GPT Plays ({{ row.vsin_count }})
+                                    </a>
                                 {% endif %}
-                                {% if not is_public_paid and row.prop_picks_count %}
+                                {% if is_effective_admin and row.prop_picks_count %}
                                     <a href="{% url 'props_board' %}?game_id={{ row.id }}&date={{ selected_date }}" class="pill" style="background: rgba(168, 85, 247, 0.22); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.5); text-decoration: none; font-weight: 700;" title="View {{ row.prop_picks_count }} curated prop(s) on P &amp; A (Props &amp; Alts)">
                                         🎯 P &amp; A ({{ row.prop_picks_count }})
                                     </a>
@@ -1989,7 +1993,7 @@ function triggerRefreshScores(btn) {
                                         {% endif %}
                                     </div>
                                 {% endif %}
-                                {% if row.board_props_preview %}
+                                {% if is_effective_admin and row.board_props_preview %}
                                     <div class="board-props-inline" style="margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: rgba(168, 85, 247, 0.08); border: 1px solid rgba(168, 85, 247, 0.28);">
                                         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
                                             <span style="font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #d8b4fe;">🎯 P &amp; A Preview ({{ row.prop_picks_count }})</span>
@@ -2203,10 +2207,12 @@ function triggerRefreshScores(btn) {
                         {% if row.time_label %}<span class="pill">{{ row.time_label }}</span>{% endif %}
                         {% if row.is_neutral_site %}<span class="pill" style="background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); font-weight: 800;" title="Neutral-site game — splits &amp; lines from all books are auto-oriented to this Road/Home listing">🏟️ Neutral</span>{% endif %}
                         {% if row.rot %}<span class="pill">Rot {{ row.rot }}</span>{% endif %}
-                        {% if not is_public_paid and row.vsin_count %}
+                        {% if is_effective_admin and row.vsin_count %}
                             <a href="{% url 'vsin_picks' %}?date={{ selected_date }}&sport={{ row.sport_prefix }}" class="pill pill-vsin">⚡ VSiN ({{ row.vsin_count }})</a>
+                        {% elif not is_public_paid and row.vsin_count %}
+                            <a href="{% url 'gpt_plays_fades' %}?sport={{ row.sport_prefix }}" class="pill pill-vsin">🚀 GPT Plays ({{ row.vsin_count }})</a>
                         {% endif %}
-                        {% if not is_public_paid and row.prop_picks_count %}
+                        {% if is_effective_admin and row.prop_picks_count %}
                             <a href="{% url 'props_board' %}?game_id={{ row.id }}&date={{ selected_date }}" class="pill" style="background: rgba(168, 85, 247, 0.22); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.5); text-decoration: none; font-weight: 700;">🎯 P &amp; A ({{ row.prop_picks_count }})</a>
                         {% endif %}
                     </div>
@@ -2347,7 +2353,7 @@ function triggerRefreshScores(btn) {
                             {% endif %}
                         </div>
                     {% endif %}
-                    {% if row.board_props_preview %}
+                    {% if is_effective_admin and row.board_props_preview %}
                         <div class="board-props-inline" style="margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: rgba(168, 85, 247, 0.08); border: 1px solid rgba(168, 85, 247, 0.28);">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
                                 <span style="font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #d8b4fe;">🎯 P &amp; A Preview ({{ row.prop_picks_count }})</span>
