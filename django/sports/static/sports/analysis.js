@@ -183,6 +183,10 @@ async function pollAnalysis() {
             renderLiveInPlayAnalyses(data.live_in_play_analyses);
         }
 
+        if (data.live_telemetry && typeof window.applyGameLiveTelemetry === "function") {
+            window.applyGameLiveTelemetry(data.live_telemetry);
+        }
+
         if (data.final_result) {
             const banner = document.querySelector("[data-final-score-banner]");
             if (banner) {

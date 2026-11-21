@@ -227,6 +227,99 @@
     color: #94a3b8;
     font-size: 0.95rem;
 }
+/* Live Prop Goal Meter & Win Probability Card */
+.prop-live-tracker-card {
+    background: linear-gradient(145deg, rgba(15, 23, 42, 0.95), rgba(17, 28, 51, 0.88));
+    border: 1px solid rgba(56, 189, 248, 0.38);
+    border-radius: 12px;
+    padding: 1.25rem 1.4rem;
+    margin-bottom: 1.5rem;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+.prop-live-tracker-card.is-live-active {
+    border-color: rgba(16, 185, 129, 0.55);
+    box-shadow: 0 0 24px rgba(16, 185, 129, 0.14);
+}
+.prop-meter-grid {
+    display: grid;
+    grid-template-columns: 1.6fr 1fr 1.15fr;
+    gap: 1rem;
+    margin-top: 0.9rem;
+}
+@media (max-width: 900px) {
+    .prop-meter-grid {
+        grid-template-columns: 1fr;
+    }
+}
+.prop-subpanel {
+    background: rgba(2, 6, 23, 0.55);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 10px;
+    padding: 0.95rem 1.05rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.45rem;
+}
+.prop-goal-meter-track {
+    position: relative;
+    height: 18px;
+    background: rgba(30, 41, 59, 0.95);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-radius: 999px;
+    overflow: hidden;
+}
+.prop-goal-meter-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.meter-tone-green {
+    background: linear-gradient(90deg, #059669, #34d399);
+    box-shadow: 0 0 14px rgba(16, 185, 129, 0.45);
+}
+.meter-tone-amber {
+    background: linear-gradient(90deg, #d97706, #fbbf24);
+    box-shadow: 0 0 14px rgba(245, 158, 11, 0.4);
+}
+.meter-tone-red {
+    background: linear-gradient(90deg, #dc2626, #f87171);
+    box-shadow: 0 0 14px rgba(239, 68, 68, 0.45);
+}
+.meter-tone-blue {
+    background: linear-gradient(90deg, #2563eb, #38bdf8);
+}
+.win-prob-big {
+    font-size: 2.15rem;
+    font-weight: 900;
+    font-family: var(--font-mono, monospace);
+    line-height: 1.05;
+}
+.prob-tone-green {
+    color: #34d399;
+    text-shadow: 0 0 18px rgba(16, 185, 129, 0.45);
+}
+.prob-tone-amber {
+    color: #fbbf24;
+    text-shadow: 0 0 16px rgba(245, 158, 11, 0.35);
+}
+.prob-tone-red {
+    color: #f87171;
+    text-shadow: 0 0 18px rgba(239, 68, 68, 0.45);
+}
+.prop-min-track {
+    height: 9px;
+    background: rgba(30, 41, 59, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 999px;
+    overflow: hidden;
+}
+.prop-min-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #6366f1, #38bdf8);
+    border-radius: 999px;
+    transition: width 0.45s ease;
+}
 </style>
 {% endblock %}
 
@@ -329,6 +422,142 @@
             </div>
         </div>
     </header>
+
+    {% if prop_live_telemetry and prop_live_telemetry.supported %}
+    <section class="prop-live-tracker-card {% if prop_live_telemetry.game.is_live %}is-live-active{% endif %}"
+        id="prop-live-tracker-card"
+        data-prop-telemetry-url="{{ prop_live_telemetry_url }}"
+        data-is-live="{{ prop_live_telemetry.game.is_live|yesno:'true,false' }}">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span style="font-size: 1rem; font-weight: 800; color: #f8fafc;">🎯 Live Prop Goal Meter &amp; Win Probability</span>
+                <span class="pill" data-prop-clock-pill
+                    style="font-size: 0.76rem; font-weight: 800; {% if prop_live_telemetry.game.is_live %}background: rgba(16, 185, 129, 0.2); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.45);{% elif prop_live_telemetry.game.is_final %}background: rgba(59, 130, 246, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4);{% else %}background: rgba(148, 163, 184, 0.15); color: #cbd5e1;{% endif %}">
+                    {{ prop_live_telemetry.game.clock_display }} · {{ prop_live_telemetry.game.time_left_display }}
+                </span>
+                {% if prop_live_telemetry.game.score_display %}
+                <span class="pill" data-prop-score-pill style="font-size: 0.76rem; font-weight: 700; color: #f8fafc;">
+                    {{ prop_live_telemetry.game.score_display }}
+                </span>
+                {% else %}
+                <span class="pill" data-prop-score-pill style="display: none; font-size: 0.76rem; font-weight: 700; color: #f8fafc;"></span>
+                {% endif %}
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <span style="font-size: 0.74rem; color: #94a3b8;" data-prop-fetched-at>Updated {{ prop_live_telemetry.fetched_at }}</span>
+                <button type="button" id="btn-refresh-prop-telemetry" onclick="refreshPropLiveTelemetry(true)"
+                    style="background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 6px; padding: 5px 10px; font-size: 0.76rem; font-weight: 800; cursor: pointer;">
+                    🔄 Refresh Live Meter
+                </button>
+            </div>
+        </div>
+
+        {% with leg=prop_live_telemetry.primary %}
+        <div class="prop-meter-grid">
+            <!-- Panel 1: Goal Progress Meter -->
+            <div class="prop-subpanel">
+                <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap;">
+                    <div>
+                        <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: #94a3b8; font-weight: 800;">
+                            Progress Toward Goal
+                        </div>
+                        <div style="font-size: 1.05rem; font-weight: 800; color: #f8fafc; margin-top: 2px;" data-prop-player-heading>
+                            {{ leg.player_name }} · {{ leg.direction }} {{ leg.line_display }} {{ leg.stat_label }}
+                        </div>
+                    </div>
+                    <div style="font-size: 1.45rem; font-weight: 900; font-family: var(--font-mono, monospace); color: #f8fafc;" data-prop-progress-numbers>
+                        {{ leg.current_display }} <span style="font-size: 0.9rem; color: #94a3b8;">/ {{ leg.line_display }}</span>
+                    </div>
+                </div>
+
+                <div class="prop-goal-meter-track" title="{{ leg.meter_pct }}%">
+                    <div class="prop-goal-meter-fill meter-tone-{{ leg.meter_tone }}" data-prop-meter-fill style="width: {{ leg.meter_pct }}%;"></div>
+                </div>
+
+                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem; gap: 8px; flex-wrap: wrap;">
+                    <span style="color: #e2e8f0; font-weight: 700;" data-prop-remaining-label>{{ leg.goal_remaining_label }}</span>
+                    <span style="color: #94a3b8; font-size: 0.76rem;" data-prop-proj-final>
+                        Proj Final: <strong style="color: #f8fafc;">{{ leg.projected_final_display }}</strong>
+                        {% if leg.season_stat_avg != None %}(Season Avg: {{ leg.season_stat_avg }}){% endif %}
+                    </span>
+                </div>
+
+                {% if prop_live_telemetry.is_multi_leg %}
+                <div style="margin-top: 0.45rem; padding-top: 0.45rem; border-top: 1px solid rgba(148, 163, 184, 0.16); display: flex; flex-direction: column; gap: 6px;" data-prop-multi-legs>
+                    {% for sub in prop_live_telemetry.legs %}
+                    <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; gap: 8px;">
+                        <span style="color: #cbd5e1;"><strong>{{ sub.player_name }}</strong> {{ sub.direction }} {{ sub.line_display }} {{ sub.stat_label }}</span>
+                        <span style="font-family: var(--font-mono, monospace); font-weight: 800; color: #f8fafc;">
+                            {{ sub.current_display }}/{{ sub.line_display }} · <span class="prob-tone-{{ sub.prob_tone }}">{{ sub.win_prob_display }}</span>
+                        </span>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Panel 2: Calibrated Win Probability -->
+            <div class="prop-subpanel" style="align-items: center; text-align: center; justify-content: center;">
+                <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: #94a3b8; font-weight: 800;">
+                    <span data-prop-prob-status>{{ leg.prob_status }}</span> Win Probability
+                </div>
+                <div class="win-prob-big prob-tone-{{ prop_live_telemetry.combined_prob_tone }}" data-prop-win-prob>
+                    {{ prop_live_telemetry.combined_win_prob_display }}
+                </div>
+                <div style="font-size: 0.76rem; color: #cbd5e1; line-height: 1.35;">
+                    Modeled from current stat, <strong data-prop-rem-clock-inline>{{ prop_live_telemetry.game.time_left_display }}</strong>, &amp; player minutes vs average
+                </div>
+            </div>
+
+            <!-- Panel 3: Minutes Played vs Season Average & Live Game Context -->
+            <div class="prop-subpanel">
+                <div>
+                    <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 6px;">
+                        <span style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: #94a3b8; font-weight: 800;">
+                            ⏱️ Playing Time vs Avg
+                        </span>
+                        {% if leg.has_player_minutes %}
+                        <span style="font-size: 0.86rem; font-weight: 800; color: #f8fafc; font-family: var(--font-mono, monospace);" data-prop-min-numbers>
+                            {{ leg.minutes_played_display }} / {{ leg.avg_minutes_display }} avg {{ leg.minutes_unit }}
+                        </span>
+                        {% else %}
+                        <span style="font-size: 0.82rem; font-weight: 700; color: #cbd5e1;" data-prop-min-numbers>
+                            {{ prop_live_telemetry.game.pct_elapsed }}% of Game Played
+                        </span>
+                        {% endif %}
+                    </div>
+
+                    <div class="prop-min-track" style="margin-top: 6px;">
+                        <div class="prop-min-fill" data-prop-min-bar
+                            style="width: {% if leg.has_player_minutes %}{{ leg.minutes_bar_pct }}{% else %}{{ prop_live_telemetry.game.pct_elapsed }}{% endif %}%;"></div>
+                    </div>
+
+                    <div style="font-size: 0.76rem; color: #cbd5e1; margin-top: 5px;" data-prop-min-sub>
+                        {% if leg.has_player_minutes %}
+                            Est. <strong>~{{ leg.est_rem_minutes_display }} {{ leg.minutes_unit }}</strong> remaining for player
+                            {% if leg.minutes_pct_of_avg != None %}({{ leg.minutes_pct_of_avg }}% of avg workload used){% endif %}
+                        {% else %}
+                            Game Clock Left: <strong>{{ prop_live_telemetry.game.time_left_display }}</strong>
+                        {% endif %}
+                        {% if leg.blowout_note %}
+                            <span style="color: #fbbf24; font-weight: 700;"> · ⚠️ {{ leg.blowout_note }}</span>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <div style="border-top: 1px solid rgba(148, 163, 184, 0.14); padding-top: 6px; font-size: 0.75rem; color: #94a3b8;" data-prop-game-pace-odds>
+                    {% if prop_live_telemetry.game.on_pace_headline %}
+                        <div>📈 <strong style="color: #e2e8f0;">{{ prop_live_telemetry.game.on_pace_headline }}</strong></div>
+                    {% endif %}
+                    {% if prop_live_telemetry.game.live_odds.available %}
+                        <div style="margin-top: 2px;">⚡ {{ prop_live_telemetry.game.live_odds.source_label }}: {{ prop_live_telemetry.game.live_odds.spread_display }} · {{ prop_live_telemetry.game.live_odds.total_display }}</div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endwith %}
+    </section>
+    {% endif %}
 
     {% if pick.prop and pick.pk_over_pct is not None or pick.dk_prop_line is not None or pick.dk_edge_pct is not None %}
     <section class="market-context-card" style="border-color: rgba(168, 85, 247, 0.38);">
@@ -675,5 +904,118 @@ async function runDetailPropModels(mid, btn) {
         btn.innerHTML = orig;
     }
 }
+
+function applyPropLiveTelemetry(pt) {
+    if (!pt || !pt.supported || !pt.primary) return;
+    const card = document.getElementById('prop-live-tracker-card');
+    if (!card) return;
+    const gm = pt.game || {};
+    const leg = pt.primary;
+
+    card.dataset.isLive = gm.is_live ? 'true' : 'false';
+    card.classList.toggle('is-live-active', !!gm.is_live);
+
+    const clkPill = card.querySelector('[data-prop-clock-pill]');
+    if (clkPill) clkPill.textContent = `${gm.clock_display || ''} · ${gm.time_left_display || ''}`;
+
+    const scPill = card.querySelector('[data-prop-score-pill]');
+    if (scPill) {
+        if (gm.score_display) {
+            scPill.textContent = gm.score_display;
+            scPill.style.display = 'inline-flex';
+        } else {
+            scPill.style.display = 'none';
+        }
+    }
+    const fetchedAt = card.querySelector('[data-prop-fetched-at]');
+    if (fetchedAt) fetchedAt.textContent = `Updated ${pt.fetched_at || 'just now'}`;
+
+    const progNums = card.querySelector('[data-prop-progress-numbers]');
+    if (progNums) {
+        progNums.innerHTML = `${leg.current_display} <span style="font-size:0.9rem;color:#94a3b8;">/ ${leg.line_display}</span>`;
+    }
+    const fill = card.querySelector('[data-prop-meter-fill]');
+    if (fill) {
+        fill.style.width = `${leg.meter_pct || 0}%`;
+        fill.className = `prop-goal-meter-fill meter-tone-${leg.meter_tone || 'blue'}`;
+    }
+    const remLbl = card.querySelector('[data-prop-remaining-label]');
+    if (remLbl) remLbl.textContent = leg.goal_remaining_label || '';
+
+    const projEl = card.querySelector('[data-prop-proj-final]');
+    if (projEl) {
+        const avgStr = leg.season_stat_avg != null ? ` (Season Avg: ${leg.season_stat_avg})` : '';
+        projEl.innerHTML = `Proj Final: <strong style="color:#f8fafc;">${leg.projected_final_display}</strong>${avgStr}`;
+    }
+
+    const pStat = card.querySelector('[data-prop-prob-status]');
+    if (pStat) pStat.textContent = leg.prob_status || 'LIVE';
+
+    const winProb = card.querySelector('[data-prop-win-prob]');
+    if (winProb) {
+        winProb.textContent = pt.combined_win_prob_display || '-';
+        winProb.className = `win-prob-big prob-tone-${pt.combined_prob_tone || 'amber'}`;
+    }
+    const remClkIn = card.querySelector('[data-prop-rem-clock-inline]');
+    if (remClkIn) remClkIn.textContent = gm.time_left_display || '';
+
+    const minNums = card.querySelector('[data-prop-min-numbers]');
+    if (minNums) {
+        minNums.textContent = leg.has_player_minutes
+            ? `${leg.minutes_played_display} / ${leg.avg_minutes_display} avg ${leg.minutes_unit}`
+            : `${gm.pct_elapsed || 0}% of Game Played`;
+    }
+    const minBar = card.querySelector('[data-prop-min-bar]');
+    if (minBar) {
+        const w = leg.has_player_minutes ? (leg.minutes_bar_pct || 0) : (gm.pct_elapsed || 0);
+        minBar.style.width = `${w}%`;
+    }
+    const minSub = card.querySelector('[data-prop-min-sub]');
+    if (minSub) {
+        let html = leg.has_player_minutes
+            ? `Est. <strong>~${leg.est_rem_minutes_display} ${leg.minutes_unit}</strong> remaining for player` + (leg.minutes_pct_of_avg != null ? ` (${leg.minutes_pct_of_avg}% of avg workload used)` : '')
+            : `Game Clock Left: <strong>${gm.time_left_display || '-'}</strong>`;
+        if (leg.blowout_note) {
+            html += ` <span style="color:#fbbf24;font-weight:700;">· ⚠️ ${leg.blowout_note}</span>`;
+        }
+        minSub.innerHTML = html;
+    }
+}
+
+async function refreshPropLiveTelemetry(force) {
+    const card = document.getElementById('prop-live-tracker-card');
+    if (!card || !card.dataset.propTelemetryUrl) return;
+    const btn = document.getElementById('btn-refresh-prop-telemetry');
+    if (btn && force) {
+        btn.disabled = true;
+        btn.textContent = '⏳ Refreshing...';
+    }
+    try {
+        const url = force ? `${card.dataset.propTelemetryUrl}?force=1` : card.dataset.propTelemetryUrl;
+        const resp = await fetch(url, { headers: { 'Accept': 'application/json' } });
+        const data = await resp.json();
+        if (data && data.ok && data.prop_live_telemetry) {
+            applyPropLiveTelemetry(data.prop_live_telemetry);
+        }
+    } catch (err) {
+        console.warn('Prop telemetry refresh warning:', err);
+    } finally {
+        if (btn && force) {
+            btn.disabled = false;
+            btn.textContent = '🔄 Refresh Live Meter';
+        }
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+    const card = document.getElementById('prop-live-tracker-card');
+    if (card && card.dataset.isLive === 'true') {
+        window.setInterval(function () {
+            if (card.dataset.isLive === 'true') {
+                refreshPropLiveTelemetry(false);
+            }
+        }, 20000);
+    }
+});
 </script>
 {% endblock %}

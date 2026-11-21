@@ -438,6 +438,117 @@
             padding: 6px 8px;
         }
     }
+
+    /* Live Clock, On-Pace & Fresh Live Line Telemetry Strip */
+    .live-telemetry-strip {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 0.85rem;
+        margin: 0.85rem 0 1rem;
+    }
+    .live-tel-card {
+        background: linear-gradient(145deg, rgba(15, 23, 42, 0.92), rgba(15, 23, 42, 0.75));
+        border: 1px solid rgba(56, 189, 248, 0.28);
+        border-radius: 10px;
+        padding: 0.85rem 1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+    }
+    .live-tel-card.is-live-glow {
+        border-color: rgba(16, 185, 129, 0.5);
+        box-shadow: 0 0 18px rgba(16, 185, 129, 0.14);
+    }
+    .live-tel-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.5rem;
+    }
+    .live-tel-eyebrow {
+        font-size: 0.72rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #94a3b8;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+    }
+    .live-pulse-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #10b981;
+        box-shadow: 0 0 8px #10b981;
+        display: inline-block;
+        animation: livePulseAnim 1.6s infinite ease-in-out;
+    }
+    @keyframes livePulseAnim {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.4; transform: scale(0.82); }
+    }
+    .live-tel-primary {
+        font-size: 1.05rem;
+        font-weight: 800;
+        color: #f8fafc;
+        line-height: 1.3;
+    }
+    .live-tel-sub {
+        font-size: 0.8rem;
+        color: #cbd5e1;
+        line-height: 1.35;
+    }
+    .live-tel-bar-track {
+        height: 7px;
+        background: rgba(30, 41, 59, 0.9);
+        border: 1px solid rgba(148, 163, 184, 0.2);
+        border-radius: 999px;
+        overflow: hidden;
+        margin-top: 0.2rem;
+    }
+    .live-tel-bar-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #10b981, #38bdf8);
+        border-radius: 999px;
+        transition: width 0.45s ease;
+    }
+    .pace-tone-over {
+        color: #fbbf24 !important;
+    }
+    .pace-tone-under {
+        color: #38bdf8 !important;
+    }
+    .pace-tone-neutral {
+        color: #f8fafc !important;
+    }
+    .live-odds-grid-mini {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.45rem;
+        margin-top: 0.15rem;
+    }
+    .live-odds-cell {
+        background: rgba(2, 6, 23, 0.55);
+        border: 1px solid rgba(148, 163, 184, 0.16);
+        border-radius: 6px;
+        padding: 0.35rem 0.5rem;
+    }
+    .live-odds-cell-lbl {
+        font-size: 0.66rem;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #94a3b8;
+        font-weight: 700;
+    }
+    .live-odds-cell-val {
+        font-size: 0.8rem;
+        font-weight: 800;
+        color: #f8fafc;
+        margin-top: 2px;
+        word-break: break-word;
+    }
 </style>
 {% endblock %}
 
@@ -574,6 +685,102 @@
             {% endif %}
         </div>
     </header>
+
+    {% if live_telemetry %}
+    <section class="live-telemetry-strip" id="game-live-telemetry-strip"
+        data-live-telemetry-url="{{ live_telemetry_url }}"
+        data-is-live="{{ live_telemetry.is_live|yesno:'true,false' }}"
+        aria-label="Live game clock, on-pace projection, and fresh live line">
+        <!-- 1. Game Clock & Exact Time Remaining -->
+        <div class="live-tel-card {% if live_telemetry.is_live %}is-live-glow{% endif %}" data-tel-clock-card>
+            <div class="live-tel-header">
+                <span class="live-tel-eyebrow">
+                    <span class="live-pulse-dot" data-tel-pulse style="{% if not live_telemetry.is_live %}display: none;{% endif %}"></span>
+                    ⏱️ Time Left in Game
+                </span>
+                <span class="pill" data-tel-clock-pill
+                    style="font-size: 0.74rem; font-weight: 800; {% if live_telemetry.is_live %}background: rgba(16, 185, 129, 0.2); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.45);{% elif live_telemetry.is_final %}background: rgba(59, 130, 246, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4);{% else %}background: rgba(148, 163, 184, 0.15); color: #cbd5e1;{% endif %}">
+                    {{ live_telemetry.clock_display }}
+                </span>
+            </div>
+            <div class="live-tel-primary" data-tel-time-left>{{ live_telemetry.time_left_display }}</div>
+            <div class="live-tel-sub" data-tel-score-line>
+                {% if live_telemetry.score_display %}
+                    <strong>{{ live_telemetry.score_display }}</strong> · <span data-tel-pct-rem>{{ live_telemetry.pct_remaining }}%</span> of reg remaining
+                {% else %}
+                    Regulation: {{ live_telemetry.total_reg_minutes|floatformat:0 }} {{ live_telemetry.time_unit }} · Covers &amp; ESPN clock ready
+                {% endif %}
+                {% if live_telemetry.covers_live_clock %}
+                    <span style="color: #94a3b8;"> (Covers: {{ live_telemetry.covers_live_clock }})</span>
+                {% endif %}
+            </div>
+            <div class="live-tel-bar-track" title="{{ live_telemetry.pct_remaining }}% of regulation remaining">
+                <div class="live-tel-bar-fill" data-tel-time-bar style="width: {{ live_telemetry.pct_remaining|default:100 }}%;"></div>
+            </div>
+        </div>
+
+        <!-- 2. "On-Pace For" Projection (Covers Trending + Clock Pace) -->
+        <div class="live-tel-card" data-tel-pace-card>
+            <div class="live-tel-header">
+                <span class="live-tel-eyebrow">📈 "On-Pace For" Projection</span>
+                {% if live_telemetry.trending_to %}
+                <span class="pill" data-tel-covers-pill style="font-size: 0.72rem; font-weight: 700; background: rgba(251, 191, 36, 0.16); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.4);">
+                    {{ live_telemetry.trending_to }}
+                </span>
+                {% else %}
+                <span class="pill" data-tel-covers-pill style="display: none; font-size: 0.72rem; font-weight: 700; background: rgba(251, 191, 36, 0.16); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.4);"></span>
+                {% endif %}
+            </div>
+            <div class="live-tel-primary pace-tone-{{ live_telemetry.on_pace_class|default:'neutral' }}" data-tel-pace-headline>
+                {{ live_telemetry.on_pace_headline|default:"Awaiting live pace data" }}
+            </div>
+            <div class="live-tel-sub" data-tel-pace-subtext>
+                {{ live_telemetry.on_pace_subtext|default:"Updates automatically from Covers live 'Trending to' &amp; game clock" }}
+            </div>
+        </div>
+
+        <!-- 3. Fresh Live Line (Free Live Sportsbook Feed) -->
+        <div class="live-tel-card" data-tel-odds-card>
+            <div class="live-tel-header">
+                <span class="live-tel-eyebrow">
+                    ⚡ Fresh Live Line
+                    <span class="pill" data-tel-odds-source style="font-size: 0.68rem; font-weight: 800; background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4);">
+                        {{ live_telemetry.live_odds.source_label|default:"Checking..." }}
+                    </span>
+                </span>
+                <button type="button" class="link-button" id="btn-refresh-live-telemetry"
+                    onclick="refreshGameLiveTelemetry(true)"
+                    style="padding: 2px 8px; font-size: 0.72rem; font-weight: 700;">
+                    🔄 Refresh
+                </button>
+            </div>
+            {% if live_telemetry.live_odds.selected_live_display %}
+            <div style="font-size: 0.82rem; font-weight: 800; color: #34d399;" data-tel-selected-odds>
+                Selected Side Now: {{ live_telemetry.live_odds.selected_live_display }}
+            </div>
+            {% else %}
+            <div style="font-size: 0.82rem; font-weight: 800; color: #34d399; display: none;" data-tel-selected-odds></div>
+            {% endif %}
+            <div class="live-odds-grid-mini">
+                <div class="live-odds-cell">
+                    <div class="live-odds-cell-lbl">Spread</div>
+                    <div class="live-odds-cell-val" data-tel-odds-spread>{{ live_telemetry.live_odds.spread_display|default:"-" }}</div>
+                </div>
+                <div class="live-odds-cell">
+                    <div class="live-odds-cell-lbl">Total</div>
+                    <div class="live-odds-cell-val" data-tel-odds-total>{{ live_telemetry.live_odds.total_display|default:"-" }}</div>
+                </div>
+                <div class="live-odds-cell">
+                    <div class="live-odds-cell-lbl">Moneyline</div>
+                    <div class="live-odds-cell-val" data-tel-odds-ml>{{ live_telemetry.live_odds.ml_display|default:"-" }}</div>
+                </div>
+            </div>
+            <div class="live-tel-sub" style="font-size: 0.74rem; color: #94a3b8;" data-tel-odds-delta>
+                {% if live_telemetry.live_odds.spread_delta_label %}{{ live_telemetry.live_odds.spread_delta_label }}{% endif %}{% if live_telemetry.live_odds.spread_delta_label and live_telemetry.live_odds.total_delta_label %} · {% endif %}{% if live_telemetry.live_odds.total_delta_label %}{{ live_telemetry.live_odds.total_delta_label }}{% endif %}{% if not live_telemetry.live_odds.spread_delta_label and not live_telemetry.live_odds.total_delta_label %}Updated {{ live_telemetry.fetched_at }}{% endif %}
+            </div>
+        </div>
+    </section>
+    {% endif %}
 
     <div class="snapshot-strip">
         <span>Data snapshot <strong>{{ snapshot.created_at|date:"M j, Y g:i:s A" }}</strong></span>
@@ -1178,7 +1385,13 @@
                             </div>
                             <span
                                 style="{% if pick.is_duplicate %}font-weight: 700; color: #fbbf24; text-decoration: underline;{% else %}color: var(--text);{% endif %} line-height: 1.35;">
+                                {% if pick.mid %}
+                                <a href="{% url 'vsin_prop_analysis_detail' pick.mid %}" style="color: inherit; text-decoration: none;" title="Open Prop Analysis &amp; Live Goal Meter">
+                                    {{ pick.pick_text|default:pick.full_text|default:pick.text }} <span style="color: #60a5fa; font-size: 0.74rem; font-weight: 700;">↗</span>
+                                </a>
+                                {% else %}
                                 {{ pick.pick_text|default:pick.full_text|default:pick.text }}
+                                {% endif %}
                             </span>
                         </li>
                         {% endfor %}
@@ -1793,7 +2006,118 @@
         return false;
     }
 
+    window.applyGameLiveTelemetry = function (tel) {
+        if (!tel) return;
+        const strip = document.getElementById('game-live-telemetry-strip');
+        if (!strip) return;
+        strip.dataset.isLive = tel.is_live ? 'true' : 'false';
+
+        const clockCard = strip.querySelector('[data-tel-clock-card]');
+        if (clockCard) clockCard.classList.toggle('is-live-glow', !!tel.is_live);
+        const pulse = strip.querySelector('[data-tel-pulse]');
+        if (pulse) pulse.style.display = tel.is_live ? 'inline-block' : 'none';
+
+        const clockPill = strip.querySelector('[data-tel-clock-pill]');
+        if (clockPill) {
+            clockPill.textContent = tel.clock_display || '';
+            if (tel.is_live) {
+                clockPill.style.cssText = 'font-size:0.74rem;font-weight:800;background:rgba(16,185,129,0.2);color:#6ee7b7;border:1px solid rgba(16,185,129,0.45);';
+            } else if (tel.is_final) {
+                clockPill.style.cssText = 'font-size:0.74rem;font-weight:800;background:rgba(59,130,246,0.2);color:#93c5fd;border:1px solid rgba(59,130,246,0.4);';
+            }
+        }
+        const timeLeft = strip.querySelector('[data-tel-time-left]');
+        if (timeLeft) timeLeft.textContent = tel.time_left_display || '';
+
+        const scoreLine = strip.querySelector('[data-tel-score-line]');
+        if (scoreLine && tel.score_display) {
+            const covExtra = tel.covers_live_clock ? ` <span style="color:#94a3b8;">(Covers: ${tel.covers_live_clock})</span>` : '';
+            scoreLine.innerHTML = `<strong>${tel.score_display}</strong> · <span>${tel.pct_remaining}%</span> of reg remaining${covExtra}`;
+        }
+        const timeBar = strip.querySelector('[data-tel-time-bar]');
+        if (timeBar && tel.pct_remaining != null) {
+            timeBar.style.width = `${tel.pct_remaining}%`;
+        }
+
+        const covPill = strip.querySelector('[data-tel-covers-pill]');
+        if (covPill) {
+            if (tel.trending_to) {
+                covPill.textContent = tel.trending_to;
+                covPill.style.display = 'inline-flex';
+            } else {
+                covPill.style.display = 'none';
+            }
+        }
+        const paceHead = strip.querySelector('[data-tel-pace-headline]');
+        if (paceHead) {
+            paceHead.textContent = tel.on_pace_headline || 'Awaiting live pace data';
+            paceHead.className = `live-tel-primary pace-tone-${tel.on_pace_class || 'neutral'}`;
+        }
+        const paceSub = strip.querySelector('[data-tel-pace-subtext]');
+        if (paceSub && tel.on_pace_subtext) {
+            paceSub.textContent = tel.on_pace_subtext;
+        }
+
+        const odds = tel.live_odds || {};
+        const oddsSrc = strip.querySelector('[data-tel-odds-source]');
+        if (oddsSrc) oddsSrc.textContent = odds.source_label || 'Unavailable';
+        const selOdds = strip.querySelector('[data-tel-selected-odds]');
+        if (selOdds) {
+            if (odds.selected_live_display) {
+                selOdds.textContent = `Selected Side Now: ${odds.selected_live_display}`;
+                selOdds.style.display = 'block';
+            } else {
+                selOdds.style.display = 'none';
+            }
+        }
+        const oSp = strip.querySelector('[data-tel-odds-spread]');
+        if (oSp) oSp.textContent = odds.spread_display || '-';
+        const oTot = strip.querySelector('[data-tel-odds-total]');
+        if (oTot) oTot.textContent = odds.total_display || '-';
+        const oMl = strip.querySelector('[data-tel-odds-ml]');
+        if (oMl) oMl.textContent = odds.ml_display || '-';
+        const oDelta = strip.querySelector('[data-tel-odds-delta]');
+        if (oDelta) {
+            const parts = [odds.spread_delta_label, odds.total_delta_label].filter(Boolean);
+            oDelta.textContent = parts.length ? parts.join(' · ') : `Updated ${tel.fetched_at || 'just now'}`;
+        }
+    };
+
+    async function refreshGameLiveTelemetry(force) {
+        const strip = document.getElementById('game-live-telemetry-strip');
+        if (!strip || !strip.dataset.liveTelemetryUrl) return;
+        const btn = document.getElementById('btn-refresh-live-telemetry');
+        if (btn && force) {
+            btn.disabled = true;
+            btn.textContent = '⏳...';
+        }
+        try {
+            const sep = strip.dataset.liveTelemetryUrl.includes('?') ? '&' : '?';
+            const url = force ? `${strip.dataset.liveTelemetryUrl}${sep}force=1` : strip.dataset.liveTelemetryUrl;
+            const resp = await fetch(url, { headers: { 'Accept': 'application/json' } });
+            const data = await resp.json();
+            if (data && data.ok && data.live_telemetry) {
+                window.applyGameLiveTelemetry(data.live_telemetry);
+            }
+        } catch (err) {
+            console.warn('Live telemetry refresh warning:', err);
+        } finally {
+            if (btn && force) {
+                btn.disabled = false;
+                btn.textContent = '🔄 Refresh';
+            }
+        }
+    }
+
     document.addEventListener('DOMContentLoaded', function () {
+        const strip = document.getElementById('game-live-telemetry-strip');
+        if (strip && strip.dataset.isLive === 'true') {
+            window.setInterval(function () {
+                if (strip.dataset.isLive === 'true') {
+                    refreshGameLiveTelemetry(false);
+                }
+            }, 20000);
+        }
         const params = new URLSearchParams(window.location.search);
         if (params.get('live') === '1' || window.location.hash === '#live-in-play-section') {
             const sec = document.getElementById('live-in-play-section');
@@ -1814,5 +2138,5 @@
         }
     });
 </script>
-<script src="{% static 'sports/analysis.js' %}?v=20260917-live-in-play-slack-2"></script>
+<script src="{% static 'sports/analysis.js' %}?v=20261120-live-telemetry-1"></script>
 {% endblock %}

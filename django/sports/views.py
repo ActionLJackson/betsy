@@ -3978,6 +3978,9 @@ def vsin_prop_analysis_detail(request, mid):
             "status", "is_final", "close", "close_t", "close_ml", "total",
             "line_spread_dk", "line_total_dk", "line_moneyline_dk",
             "tickets_sbd", "cash_sbd", "tickets_sbd_t", "cash_sbd_t", "tickets_sbd_ml", "cash_sbd_ml",
+            "live_clock", "trending_total", "trending_to", "covers_cover_by",
+            "live_spread", "live_spread_juice", "live_total", "live_total_juice",
+            "live_moneyline", "live_odds_book",
         ]
         try:
             with connection.cursor() as cur:
@@ -3988,6 +3991,13 @@ def vsin_prop_analysis_detail(request, mid):
                     game_ctx = dict(zip(cols, row))
         except Exception as g_err:
             print(f"[vsin] Error fetching game context for prop {mid}: {g_err}")
+
+    prop_live_telemetry = None
+    try:
+        from .live_telemetry import build_prop_live_telemetry
+        prop_live_telemetry = build_prop_live_telemetry(pick, game_row=game_ctx)
+    except Exception as lt_err:
+        print(f"[vsin] Warning computing live prop telemetry for {mid}: {lt_err}")
 
     result_label = "PENDING"
     result_class = "pending"
@@ -4049,6 +4059,8 @@ def vsin_prop_analysis_detail(request, mid):
         "bovada_prep_url": bovada_prep_url,
         "underdog_prep_url": reverse("underdog_bet_prep", args=[pick.mid]),
         "discussion_history": discussion_history,
+        "prop_live_telemetry": prop_live_telemetry,
+        "prop_live_telemetry_url": reverse("prop_live_telemetry_api", args=[pick.mid]),
     }
     return render(request, "sports/prop_analysis.html", context)
 
@@ -4776,6 +4788,20 @@ def render_preview_analysis(request, sports_data_id, market, pick):
     line_val = first_present(eval_game, spec["line_fields"], market) if spec and eval_game else None
     final_result = compute_game_outcome(eval_game, market, pick, line_val)
 
+    live_telemetry = None
+    try:
+        from .live_telemetry import build_game_live_telemetry
+        live_telemetry = build_game_live_telemetry(
+            game_row=eval_game,
+            sports_data_id=sports_data_id,
+            market=market,
+            pick=pick,
+        )
+        if live_telemetry and live_telemetry.get("is_live"):
+            in_progress = True
+    except Exception as lt_err:
+        logger.warning("Failed building preview live telemetry for %s: %s", sports_data_id, lt_err)
+
     is_public_paid = is_public_paid_request(request)
     if is_public_paid:
         from .board import sanitize_board_row_for_public
@@ -4806,6 +4832,8 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         "focus_live_in_play": request.GET.get("live") == "1",
         "deep_think_in_progress": deep_think_in_progress,
         "final_result": final_result,
+        "live_telemetry": live_telemetry,
+        "live_telemetry_url": reverse("game_live_telemetry_api", args=[sports_data_id]) + f"?market={market}&pick={pick}",
         "sports_data_id": sports_data_id,
         "market": market,
         "pick": pick,
@@ -4924,6 +4952,21 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
                     pass
     final_result = compute_game_outcome(eval_game, snapshot.market, snapshot.pick, line_val)
 
+    live_telemetry = None
+    if snapshot and snapshot.sports_data_id:
+        try:
+            from .live_telemetry import build_game_live_telemetry
+            live_telemetry = build_game_live_telemetry(
+                game_row=eval_game,
+                sports_data_id=snapshot.sports_data_id,
+                market=snapshot.market,
+                pick=snapshot.pick,
+            )
+            if live_telemetry and live_telemetry.get("is_live"):
+                in_progress = True
+        except Exception as lt_err:
+            logger.warning("Failed building snapshot live telemetry for %s: %s", snapshot.sports_data_id, lt_err)
+
     vsin_picks = []
     if game and (game.get("id") or snapshot.sports_data_id):
         game_obj = dict(game)
@@ -5003,6 +5046,12 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         "is_live_snapshot": live_snap,
         "deep_think_in_progress": deep_think_in_progress,
         "final_result": final_result,
+        "live_telemetry": live_telemetry,
+        "live_telemetry_url": (
+            reverse("game_live_telemetry_api", args=[snapshot.sports_data_id]) + f"?market={snapshot.market}&pick={snapshot.pick}"
+            if snapshot.sports_data_id
+            else ""
+        ),
         "run_all_url": reverse("run_all_analysis", args=[snapshot.id]) if snapshot.id else "",
         "run_in_play_url": reverse("run_live_in_play", args=[snapshot.id]) if snapshot.id else "",
         "post_slack_url": reverse("post_analysis_to_slack", args=[snapshot.id]) if snapshot.id else "",
@@ -5063,6 +5112,21 @@ def analysis_status(request, snapshot_id):
                     pass
     final_result = compute_game_outcome(eval_game, snapshot.market, snapshot.pick, line_val)
 
+    live_telemetry = None
+    if snapshot and snapshot.sports_data_id:
+        try:
+            from .live_telemetry import build_game_live_telemetry
+            live_telemetry = build_game_live_telemetry(
+                game_row=eval_game,
+                sports_data_id=snapshot.sports_data_id,
+                market=snapshot.market,
+                pick=snapshot.pick,
+            )
+            if live_telemetry and live_telemetry.get("is_live"):
+                in_progress = True
+        except Exception as lt_err:
+            logger.warning("Failed building snapshot live telemetry for %s: %s", snapshot.sports_data_id, lt_err)
+
     live_in_play_qs = LiveInPlayAnalysis.objects.filter(
         Q(snapshot=snapshot) | Q(sports_data_id=snapshot.sports_data_id)
     ).order_by("-created_at")
@@ -5099,6 +5163,7 @@ def analysis_status(request, snapshot_id):
             "is_in_progress": in_progress,
             "deep_think_in_progress": deep_think_in_progress,
             "final_result": final_result,
+            "live_telemetry": live_telemetry,
             "providers": status_providers,
             "average_score": average_latest_score(snapshot),
             "super_grok_fable_avg_score": snapshot.super_grok_fable_avg_score if snapshot.super_grok_fable_avg_score is not None else super_grok_fable_average_score(snapshot),
@@ -5121,6 +5186,42 @@ def analysis_status(request, snapshot_id):
             "refresh": refresh_payload(latest_refresh(snapshot)),
         }
     )
+
+
+@login_required
+def game_live_telemetry_api(request, sports_data_id):
+    if is_free_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "Access required."}, status=403)
+    market = (request.GET.get("market") or "").strip().lower() or None
+    pick = (request.GET.get("pick") or "").strip().lower() or None
+    force = (request.GET.get("force") or "").strip() in ("1", "true", "yes")
+    try:
+        from .live_telemetry import build_game_live_telemetry
+        telemetry = build_game_live_telemetry(
+            sports_data_id=int(sports_data_id),
+            market=market,
+            pick=pick,
+            force_refresh=force,
+        )
+        return JsonResponse({"ok": True, "live_telemetry": telemetry})
+    except Exception as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=500)
+
+
+@login_required
+def prop_live_telemetry_api(request, mid):
+    if is_free_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "Access required."}, status=403)
+    force = (request.GET.get("force") or "").strip() in ("1", "true", "yes")
+    try:
+        pick = _resolve_vsin_pick_or_404(int(mid))
+        from .live_telemetry import build_prop_live_telemetry
+        telemetry = build_prop_live_telemetry(pick, force_refresh=force)
+        return JsonResponse({"ok": True, "prop_live_telemetry": telemetry})
+    except Http404 as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=404)
+    except Exception as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=500)
 
 
 @login_required

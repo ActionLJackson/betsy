@@ -126,6 +126,16 @@ urlpatterns = [
         name='find_similar_historical_games_api',
     ),
     path(
+        'api/games/<int:sports_data_id>/live-telemetry/',
+        views.game_live_telemetry_api,
+        name='game_live_telemetry_api',
+    ),
+    path(
+        'api/vsin/<int:mid>/live-telemetry/',
+        views.prop_live_telemetry_api,
+        name='prop_live_telemetry_api',
+    ),
+    path(
         'api/analysis/<uuid:snapshot_id>/refresh-data/',
         views.refresh_game_data,
         name='refresh_game_data',
