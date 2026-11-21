@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 from django.urls import path
 from django.views.generic import RedirectView
-from . import views, ops_console
+from . import views, ops_console, mobile_proto
 
 urlpatterns = [
+    path('mobile/', mobile_proto.mobile_prototype, name='mobile_prototype'),
+    path('api/mobile/feedback/', mobile_proto.mobile_feedback_api, name='mobile_feedback_api'),
+    path('api/mobile/in-play-status/<int:analysis_id>/', mobile_proto.mobile_inplay_status_api, name='mobile_inplay_status_api'),
     path('', views.board, name='board'),
     path('live/', views.live_board, name='board_live'),
     path('in-play/', RedirectView.as_view(pattern_name='board_live', query_string=True, permanent=False), name='board_in_play'),

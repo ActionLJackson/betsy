@@ -23,6 +23,7 @@ from django.http import FileResponse, Http404
 from django.conf import settings
 
 from sports import views as sports_views
+from sports import mobile_proto
 
 
 def serve_static_icon(filename, content_type='image/png'):
@@ -34,6 +35,7 @@ def serve_static_icon(filename, content_type='image/png'):
 
 urlpatterns = [
     path('', sports_views.root_redirect, name='root'),
+    path('mobile/', mobile_proto.mobile_prototype, name='root_mobile_prototype'),
     path('betsy-picks/', RedirectView.as_view(pattern_name='betsy_picks', permanent=False)),
     path('betsys-picks/', RedirectView.as_view(pattern_name='betsy_picks', permanent=False)),
     path('picks/', RedirectView.as_view(pattern_name='betsy_picks', permanent=False)),

@@ -3492,6 +3492,37 @@ def sort_board_rows(rows, sort_key):
 
         return sorted(rows, key=ai_fades_sort_value)
 
+    if sort_key == "pre_ai_cs":
+        def pre_ai_cs_sort_value(row):
+            markets = row.get("markets") or []
+            best_pre = max((int(m.get("pre_ai_composite_score") or 0) for m in markets), default=0)
+            best_tot = max((int(m.get("composite_score") or 0) for m in markets), default=0)
+            max_gap = max((abs(float(m.get("combined_gap") or 0.0)) for m in markets), default=0.0)
+            if best_pre <= 0 and best_tot <= 0:
+                return (True, 0, 0, 0.0)
+            return (False, -best_pre, -best_tot, -max_gap)
+
+        return sorted(rows, key=pre_ai_cs_sort_value)
+
+    if sort_key == "post_ai_cs":
+        def post_ai_cs_sort_value(row):
+            markets = row.get("markets") or []
+            ai_graded_cs = [
+                int(m.get("composite_score") or 0)
+                for m in markets
+                if m.get("ai_box_has_score") or m.get("ai_score") is not None
+            ]
+            best_post_ai = max(ai_graded_cs) if ai_graded_cs else 0
+            best_any_cs = max((int(m.get("composite_score") or 0) for m in markets), default=0)
+            best_ai_raw = max((float(m.get("ai_score") or 0.0) for m in markets if m.get("ai_score") is not None), default=0.0)
+            if best_any_cs <= 0:
+                return (2, 0, 0.0, 0)
+            if ai_graded_cs:
+                return (0, -best_post_ai, -best_ai_raw, -best_any_cs)
+            return (1, -best_any_cs, 0.0, 0)
+
+        return sorted(rows, key=post_ai_cs_sort_value)
+
     if sort_key in ("stars_aligned", "composite", "composite_score"):
         def stars_aligned_sort_value(row):
             markets = row.get("markets") or []
@@ -5858,7 +5889,15 @@ def resolve_mobile_default_market(row, sort_key="individual_gap", active_filter=
     if sort_key in ("spread", "moneyline", "total"):
         return sort_key
 
-    if sort_key in ("stars_aligned", "composite", "composite_score"):
+    if sort_key == "pre_ai_cs":
+        ranked_pre = sorted(
+            [(int(m.get("pre_ai_composite_score") or 0), abs(float(m.get("combined_gap") or 0.0)), m.get("key") or "spread") for m in markets],
+            reverse=True,
+        )
+        if ranked_pre and ranked_pre[0][0] > 0:
+            return ranked_pre[0][2]
+
+    if sort_key in ("post_ai_cs", "stars_aligned", "composite", "composite_score"):
         comp_ranked = [
             (int(m.get("composite_score") or 0), abs(float(m.get("combined_gap") or 0.0)), m.get("key") or "spread")
             for m in markets

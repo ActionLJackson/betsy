@@ -148,11 +148,78 @@
                 min-width: 165px;
             }
         }
+        /* Mobile-only promo banner advertising mobile.gpt-bet.com */
+        .mobile-proto-promo-banner {
+            display: none;
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(37, 99, 235, 0.26));
+            border-bottom: 1px solid rgba(47, 191, 113, 0.48);
+            padding: 8px 12px;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 0.78rem;
+            color: #f8fafc;
+        }
+        @media (max-width: 820px) {
+            .mobile-proto-promo-banner:not(.is-dismissed) {
+                display: flex;
+            }
+        }
+        .mobile-proto-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 2px 7px;
+            border-radius: 6px;
+            border: 1px solid rgba(47, 191, 113, 0.5);
+            background: linear-gradient(145deg, rgba(47, 191, 113, 0.95), rgba(96, 165, 250, 0.85));
+            color: #08110d;
+            font-weight: 900;
+            font-size: 0.74rem;
+            letter-spacing: -0.01em;
+            flex-shrink: 0;
+        }
+        .mobile-proto-cta {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 5px 10px;
+            border-radius: 999px;
+            background: #10b981;
+            color: #04130c !important;
+            font-weight: 850;
+            font-size: 0.75rem;
+            text-decoration: none !important;
+            white-space: nowrap;
+            box-shadow: 0 0 12px rgba(16, 185, 129, 0.4);
+            flex-shrink: 0;
+        }
     </style>
     {% block extra_head %}{% endblock %}
 </head>
 <body data-consensus-url="{% url 'consensus_update' %}">
     <div class="app-shell">
+        {% if not is_mobile_prototype %}
+        <div class="mobile-proto-promo-banner" id="mobile-proto-promo-banner">
+            <div style="display: flex; align-items: center; gap: 7px; min-width: 0;">
+                <span class="mobile-proto-badge">BetsyGPT</span>
+                <span style="line-height: 1.25; font-weight: 650; color: #e2e8f0;">
+                    New sleek mobile app prototype is live! Tell us if you like it better.
+                </span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                <a class="mobile-proto-cta" href="https://mobile.gpt-bet.com/">Try Mobile App &rarr;</a>
+                <button type="button" aria-label="Dismiss banner" onclick="document.getElementById('mobile-proto-promo-banner').classList.add('is-dismissed'); try{sessionStorage.setItem('hide_mobile_proto_banner','1');}catch(e){}" style="background: transparent; border: none; color: #94a3b8; font-size: 1.05rem; font-weight: 800; padding: 2px 4px; cursor: pointer;">&times;</button>
+            </div>
+        </div>
+        <script>
+            try {
+                if (sessionStorage.getItem('hide_mobile_proto_banner') === '1' || window.location.hostname.indexOf('mobile.') === 0) {
+                    var b = document.getElementById('mobile-proto-promo-banner');
+                    if (b) b.classList.add('is-dismissed');
+                }
+            } catch (e) {}
+        </script>
+        {% endif %}
         <header class="topbar">
             <a class="brand" href="{% url 'board' %}">
                 <span class="brand-mark">B</span>

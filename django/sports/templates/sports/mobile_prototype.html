@@ -1,0 +1,1299 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+    <title>BetsyGPT Mobile</title>
+    <link rel="icon" type="image/svg+xml" href="{% static 'sports/icon.svg' %}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{% static 'sports/apple-touch-icon.png' %}">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="BetsyGPT">
+    <meta name="theme-color" content="#0b0f19">
+    <link rel="stylesheet" href="{% static 'sports/board.css' %}?v=20261006-lm-big-v1">
+    <style>
+        :root {
+            --m-bg: #090d16;
+            --m-card: #121826;
+            --m-card-2: #182133;
+            --m-border: rgba(148, 163, 184, 0.16);
+            --m-text: #f8fafc;
+            --m-muted: #94a3b8;
+            --m-green: #2fbf71;
+            --m-blue: #60a5fa;
+            --m-red: #ef4444;
+        }
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background:
+                radial-gradient(circle at 10% 0%, rgba(47, 191, 113, 0.12), transparent 20rem),
+                radial-gradient(circle at 90% 5%, rgba(96, 165, 250, 0.12), transparent 20rem),
+                var(--m-bg);
+            color: var(--m-text);
+            font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+        }
+        .m-shell {
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        /* 1. ULTRA-MINIMAL TOP BAR: Only BetsyGPT Gradient Logo + Search Box */
+        .m-top-header {
+            position: sticky;
+            top: 0;
+            z-index: 50;
+            background: rgba(9, 13, 22, 0.92);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+            padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 9px;
+        }
+        .m-header-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        /* Exact same background as .brand-mark ("B"), spelled out "BetsyGPT" */
+        .betsygpt-logo-pill {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            height: 38px;
+            padding: 0 12px;
+            border: 1px solid rgba(47, 191, 113, 0.45);
+            border-radius: 0.55rem;
+            background: linear-gradient(145deg, rgba(47, 191, 113, 0.95), rgba(96, 165, 250, 0.8));
+            color: #08110d;
+            font-weight: 900;
+            font-size: 1.02rem;
+            letter-spacing: -0.025em;
+            text-decoration: none;
+            flex-shrink: 0;
+            box-shadow: 0 4px 14px rgba(47, 191, 113, 0.22);
+        }
+        .m-search-box {
+            position: relative;
+            flex: 1 1 180px;
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            height: 38px;
+            background: rgba(24, 33, 51, 0.92);
+            border: 1px solid rgba(148, 163, 184, 0.26);
+            border-radius: 0.55rem;
+            padding: 0 10px;
+            gap: 6px;
+        }
+        .m-search-box:focus-within {
+            border-color: #60a5fa;
+            box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.2);
+        }
+        .m-search-input {
+            flex: 1;
+            min-width: 0;
+            border: none;
+            outline: none;
+            background: transparent;
+            color: #f8fafc;
+            font-size: 16px; /* Prevents iOS zoom on focus */
+            font-weight: 500;
+        }
+        .m-search-input::placeholder {
+            color: #64748b;
+            font-size: 0.84rem;
+        }
+        .m-search-clear {
+            background: rgba(148, 163, 184, 0.2);
+            border: none;
+            color: #cbd5e1;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            font-size: 13px;
+            line-height: 1;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            padding: 0;
+        }
+        .m-ac-dropdown {
+            display: none;
+            position: absolute;
+            top: calc(100% + 6px);
+            left: 0;
+            right: 0;
+            background: #0f172a;
+            border: 1px solid rgba(96, 165, 250, 0.45);
+            border-radius: 10px;
+            box-shadow: 0 14px 34px rgba(0, 0, 0, 0.7);
+            max-height: 52vh;
+            overflow-y: auto;
+            z-index: 90;
+        }
+        .m-ac-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 12px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+            text-decoration: none;
+            color: #f8fafc;
+            font-size: 0.84rem;
+            gap: 8px;
+        }
+        .m-ac-item:active {
+            background: rgba(59, 130, 246, 0.2);
+        }
+
+        /* 2. SORT DROPDOWN + COMPACT SPORT STRIP */
+        .m-controls-bar {
+            padding: 8px 12px 4px;
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+        }
+        .m-sort-row {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+        }
+        .m-sort-select {
+            flex: 1;
+            height: 40px;
+            background: linear-gradient(180deg, #162033, #111827);
+            color: #f8fafc;
+            border: 1px solid rgba(96, 165, 250, 0.38);
+            border-radius: 9px;
+            padding: 0 10px;
+            font-size: 0.84rem;
+            font-weight: 750;
+            outline: none;
+            cursor: pointer;
+        }
+        .m-scope-pill {
+            height: 40px;
+            padding: 0 11px;
+            border-radius: 9px;
+            border: 1px solid rgba(47, 191, 113, 0.45);
+            background: rgba(47, 191, 113, 0.15);
+            color: #6ee7b7;
+            font-size: 0.76rem;
+            font-weight: 800;
+            white-space: nowrap;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            text-decoration: none;
+            cursor: pointer;
+        }
+        .m-scope-pill.is-all {
+            border-color: rgba(148, 163, 184, 0.35);
+            background: rgba(30, 41, 59, 0.8);
+            color: #cbd5e1;
+        }
+        .m-sport-strip {
+            display: flex;
+            gap: 6px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            padding-bottom: 2px;
+        }
+        .m-sport-strip::-webkit-scrollbar {
+            display: none;
+        }
+        .m-sport-chip {
+            padding: 5px 11px;
+            border-radius: 999px;
+            font-size: 0.75rem;
+            font-weight: 800;
+            background: rgba(24, 33, 51, 0.85);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            color: #cbd5e1;
+            white-space: nowrap;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        .m-sport-chip.is-active {
+            background: linear-gradient(135deg, rgba(47, 191, 113, 0.28), rgba(59, 130, 246, 0.28));
+            border-color: #34d399;
+            color: #ffffff;
+        }
+
+        /* 3. MAIN FEED CARDS */
+        .m-tab-pane {
+            display: none;
+            padding: 6px 12px 16px;
+        }
+        .m-tab-pane.is-active {
+            display: block;
+        }
+        .m-section-banner {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 6px 0 10px;
+            font-size: 0.78rem;
+            color: #94a3b8;
+        }
+        .m-card {
+            background: linear-gradient(165deg, rgba(20, 28, 45, 0.96), rgba(14, 20, 34, 0.96));
+            border: 1px solid var(--m-border);
+            border-radius: 13px;
+            padding: 12px;
+            margin-bottom: 11px;
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
+        }
+        .m-card.is-highlighted-card {
+            border-color: rgba(47, 191, 113, 0.42);
+        }
+        .m-card-meta {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            flex-wrap: wrap;
+            margin-bottom: 8px;
+        }
+        .m-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 7px;
+            border-radius: 5px;
+            font-size: 0.69rem;
+            font-weight: 800;
+            background: rgba(30, 41, 59, 0.9);
+            color: #cbd5e1;
+            border: 1px solid rgba(148, 163, 184, 0.22);
+        }
+        .m-pill-sport {
+            background: rgba(47, 191, 113, 0.18);
+            color: #6ee7b7;
+            border-color: rgba(47, 191, 113, 0.42);
+        }
+        .m-pill-cs {
+            background: rgba(59, 130, 246, 0.18);
+            color: #93c5fd;
+            border-color: rgba(59, 130, 246, 0.42);
+        }
+        .m-pill-live {
+            background: rgba(239, 68, 68, 0.22);
+            color: #fca5a5;
+            border-color: rgba(239, 68, 68, 0.55);
+        }
+        .m-pill-win {
+            background: rgba(16, 185, 129, 0.22);
+            color: #6ee7b7;
+            border-color: rgba(16, 185, 129, 0.55);
+        }
+        .m-pill-loss {
+            background: rgba(239, 68, 68, 0.22);
+            color: #fca5a5;
+            border-color: rgba(239, 68, 68, 0.55);
+        }
+        .m-pill-amber {
+            background: rgba(245, 158, 11, 0.2);
+            color: #fde68a;
+            border-color: rgba(245, 158, 11, 0.5);
+        }
+        .m-matchup-row {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            margin-bottom: 9px;
+        }
+        .m-team-line {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 0.96rem;
+            font-weight: 800;
+            color: #f8fafc;
+        }
+        .m-team-left {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            min-width: 0;
+        }
+        .m-team-logo {
+            width: 20px;
+            height: 20px;
+            object-fit: contain;
+            flex-shrink: 0;
+        }
+        .m-market-box {
+            background: rgba(9, 13, 22, 0.65);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            border-radius: 10px;
+            padding: 9px 10px;
+            margin-top: 7px;
+        }
+        .m-market-box.is-mkt-hot {
+            border-color: rgba(34, 197, 94, 0.45);
+            background: linear-gradient(145deg, rgba(16, 185, 129, 0.09), rgba(9, 13, 22, 0.72));
+        }
+        .m-mkt-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 6px;
+            margin-bottom: 6px;
+            flex-wrap: wrap;
+        }
+        .m-mkt-name {
+            font-size: 0.74rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #94a3b8;
+        }
+        .m-cs-badges {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 0.7rem;
+            font-weight: 850;
+        }
+        .m-action-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+            gap: 6px;
+            margin-top: 8px;
+        }
+        .m-side-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px;
+            min-height: 38px;
+            padding: 4px 8px;
+            border-radius: 8px;
+            background: rgba(30, 41, 59, 0.85);
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            color: #e2e8f0;
+            font-size: 0.76rem;
+            font-weight: 750;
+            text-decoration: none;
+            min-width: 0;
+        }
+        .m-side-btn.is-recommended {
+            border: 1.5px solid #22c55e;
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(15, 23, 42, 0.92));
+            color: #ffffff;
+            box-shadow: 0 0 12px rgba(34, 197, 94, 0.22);
+        }
+        .m-side-txt {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        /* Golden Props Pikkit Slip Meter */
+        .m-slip-bar-track {
+            height: 10px;
+            border-radius: 999px;
+            background: rgba(239, 68, 68, 0.35);
+            overflow: hidden;
+            display: flex;
+            margin: 6px 0 4px;
+        }
+        .m-slip-bar-over {
+            height: 100%;
+            background: linear-gradient(90deg, #10b981, #38bdf8);
+        }
+
+        /* Jump Back In Button */
+        .m-jump-btn {
+            width: 100%;
+            min-height: 40px;
+            margin-top: 8px;
+            border-radius: 9px;
+            border: 1px solid rgba(248, 113, 113, 0.6);
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.26), rgba(147, 51, 234, 0.28));
+            color: #ffffff;
+            font-size: 0.8rem;
+            font-weight: 850;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+        .m-jump-result {
+            display: none;
+            margin-top: 8px;
+            padding: 10px;
+            border-radius: 8px;
+            background: rgba(2, 6, 23, 0.78);
+            border: 1px solid rgba(168, 85, 247, 0.45);
+            font-size: 0.8rem;
+            line-height: 1.45;
+            color: #e2e8f0;
+            white-space: pre-wrap;
+        }
+
+        /* Feedback Card */
+        .m-feedback-card {
+            margin: 8px 12px 18px;
+            padding: 11px 12px;
+            border-radius: 12px;
+            background: rgba(24, 33, 51, 0.72);
+            border: 1px solid rgba(96, 165, 250, 0.28);
+            font-size: 0.78rem;
+        }
+
+        /* 4. STICKY 5-BUTTON BOTTOM APP NAVIGATION BAR */
+        .m-bottom-nav {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 100;
+            background: rgba(10, 14, 24, 0.95);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-top: 1px solid rgba(148, 163, 184, 0.18);
+            padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+            box-shadow: 0 -8px 26px rgba(0, 0, 0, 0.55);
+        }
+        .m-bottom-nav-inner {
+            max-width: 600px;
+            margin: 0 auto;
+            display: grid;
+            grid-template-columns: 1fr 1fr 1.22fr 1fr 1fr;
+            align-items: end;
+            gap: 4px;
+        }
+        .m-nav-btn {
+            appearance: none;
+            border: none;
+            background: transparent;
+            color: #94a3b8;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 3px;
+            padding: 6px 2px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 0.68rem;
+            font-weight: 750;
+            position: relative;
+            transition: color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+        }
+        .m-nav-btn:active {
+            transform: scale(0.95);
+        }
+        .m-nav-btn .m-nav-icon {
+            font-size: 1.15rem;
+            line-height: 1;
+        }
+        .m-nav-btn.is-active {
+            color: #6ee7b7;
+            background: rgba(47, 191, 113, 0.12);
+        }
+        /* Center Slightly Bigger Elevated Red IN-PLAY Button */
+        .m-nav-btn.m-nav-inplay {
+            background: linear-gradient(145deg, #ef4444, #b91c1c);
+            color: #ffffff !important;
+            border: 1.5px solid rgba(254, 202, 202, 0.55);
+            border-radius: 14px;
+            padding: 9px 4px;
+            margin-top: -12px;
+            box-shadow: 0 6px 18px rgba(239, 68, 68, 0.48), 0 0 0 3px rgba(10, 14, 24, 0.95);
+            font-size: 0.74rem;
+            font-weight: 900;
+            letter-spacing: 0.02em;
+        }
+        .m-nav-btn.m-nav-inplay.is-active {
+            background: linear-gradient(145deg, #f87171, #dc2626);
+            box-shadow: 0 0 22px rgba(239, 68, 68, 0.78), 0 0 0 3px rgba(10, 14, 24, 0.95);
+        }
+        .m-nav-badge {
+            position: absolute;
+            top: 2px;
+            right: 6px;
+            min-width: 16px;
+            height: 16px;
+            padding: 0 4px;
+            border-radius: 999px;
+            background: #2563eb;
+            color: #fff;
+            font-size: 0.6rem;
+            font-weight: 900;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .m-nav-inplay .m-nav-badge {
+            background: #fef08a;
+            color: #7f1d1d;
+            top: -5px;
+            right: 4px;
+        }
+    </style>
+</head>
+<body>
+    {% csrf_token %}
+    <div class="m-shell">
+        <!-- MINIMAL HEADER: Only BetsyGPT Gradient Logo + Search Box -->
+        <header class="m-top-header">
+            <form id="m-filter-form" method="get" action="">
+                <input type="hidden" name="tab" id="m-tab-input" value="{{ active_tab }}">
+                <input type="hidden" name="sport" id="m-sport-input" value="{{ selected_sport }}">
+                {% if show_all_games %}<input type="hidden" name="scope" id="m-scope-input" value="all">{% endif %}
+
+                <div class="m-header-row">
+                    <a href="?tab=betsy_gpt" onclick="switchMobileTab('betsy_gpt'); return false;" class="betsygpt-logo-pill" title="BetsyGPT Mobile Home">
+                        BetsyGPT
+                    </a>
+                    <div class="m-search-box">
+                        <span style="color: #94a3b8; font-size: 0.85rem;">🔍</span>
+                        <input type="search" id="m-search-input" name="q" value="{{ search_query }}"
+                            class="m-search-input"
+                            placeholder="Search team, player, or prop..."
+                            autocomplete="off" spellcheck="false"
+                            data-ac-url="{% url 'board_game_autocomplete' %}">
+                        <button type="button" id="m-search-clear" class="m-search-clear" onclick="clearMobileSearch()"
+                            style="display: {% if search_query %}inline-flex{% else %}none{% endif %};">&times;</button>
+                        <div id="m-ac-dropdown" class="m-ac-dropdown"></div>
+                    </div>
+                </div>
+
+                <!-- SORT DROPDOWN (Visible on BetsyGPT Board Tab) -->
+                <div id="m-board-controls" class="m-controls-bar" style="padding-left: 0; padding-right: 0; padding-bottom: 0; {% if active_tab != 'betsy_gpt' %}display: none;{% endif %}">
+                    <div class="m-sort-row">
+                        <select name="sort" id="m-sort-select" class="m-sort-select" aria-label="Sort Highlighted Games" onchange="this.form.submit()">
+                            <optgroup label="Composite &amp; Stars">
+                                <option value="stars_aligned" {% if selected_sort == 'stars_aligned' %}selected{% endif %}>⭐ Most Stars Aligned</option>
+                                <option value="pre_ai_cs" {% if selected_sort == 'pre_ai_cs' %}selected{% endif %}>[B] Highest Pre-AI Composite Score (B)</option>
+                                <option value="post_ai_cs" {% if selected_sort == 'post_ai_cs' %}selected{% endif %}>🤖 Highest CS Score Post-AI</option>
+                            </optgroup>
+                            <optgroup label="Sharpest (4 Market Options)">
+                                <option value="spread" {% if selected_sort == 'spread' %}selected{% endif %}>Sharpest: Sides (Spread)</option>
+                                <option value="moneyline" {% if selected_sort == 'moneyline' %}selected{% endif %}>Sharpest: MLs (Moneyline)</option>
+                                <option value="total" {% if selected_sort == 'total' %}selected{% endif %}>Sharpest: Totals (Over/Under)</option>
+                                <option value="team_total" {% if selected_sort == 'team_total' %}selected{% endif %}>Sharpest: Team Total (Side + Total)</option>
+                            </optgroup>
+                        </select>
+                        {% if show_all_games %}
+                        <a href="?tab=betsy_gpt&amp;sort={{ selected_sort }}&amp;sport={{ selected_sport }}" class="m-scope-pill is-all" title="Filter back to Highlighted Games only">
+                            All ({{ total_board_count }})
+                        </a>
+                        {% else %}
+                        <a href="?tab=betsy_gpt&amp;sort={{ selected_sort }}&amp;sport={{ selected_sport }}&amp;scope=all" class="m-scope-pill" title="Tap to view all unhighlighted games too">
+                            🔥 {{ highlighted_count }} Highlighted
+                        </a>
+                        {% endif %}
+                    </div>
+
+                    <div class="m-sport-strip" role="tablist" aria-label="Filter Sport">
+                        {% for code, lbl in sport_pills %}
+                        <button type="button" class="m-sport-chip {% if selected_sport == code %}is-active{% endif %}"
+                            onclick="document.getElementById('m-sport-input').value='{{ code }}'; document.getElementById('m-filter-form').submit();">
+                            {{ lbl }}
+                        </button>
+                        {% endfor %}
+                    </div>
+                </div>
+            </form>
+        </header>
+
+        <!-- ============================================================== -->
+        <!-- TAB 4 (HOME): BETSY GPT — HIGHLIGHTED GAMES                    -->
+        <!-- ============================================================== -->
+        <main id="pane-betsy_gpt" class="m-tab-pane {% if active_tab == 'betsy_gpt' %}is-active{% endif %}">
+            <div class="m-section-banner">
+                <span>
+                    {% if show_all_games %}
+                        Showing <strong>All {{ board_rows|length }}</strong> Active Games
+                    {% else %}
+                        <strong>🔥 {{ board_rows|length }} Highlighted</strong> Matchup{{ board_rows|length|pluralize }}
+                    {% endif %}
+                </span>
+                <a href="{% url 'betsy_picks' %}" style="color: #60a5fa; font-weight: 750; text-decoration: none;">🎯 Graded Record &rarr;</a>
+            </div>
+
+            {% for row in board_rows %}
+            <article class="m-card {% if row.is_mobile_highlighted %}is-highlighted-card{% endif %}"
+                data-filterable-card
+                data-search="{{ row.team_search_blob|default:'' }} {{ row.away_team|lower }} {{ row.home_team|lower }} {{ row.sport_prefix|lower }}">
+                <div class="m-card-meta">
+                    <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                        <span class="m-pill m-pill-sport">{{ row.sport_prefix }}</span>
+                        {% if row.is_live %}
+                            <span class="m-pill m-pill-live">🔴 {{ row.live_clock|default:"LIVE" }}</span>
+                        {% else %}
+                            <span class="m-pill">{{ row.date_label }}{% if row.time_label %} · {{ row.time_label }}{% endif %}</span>
+                        {% endif %}
+                        {% if row.total_wagered_pk and row.total_wagered_pk != "-" %}
+                            <span class="m-pill {{ row.volume_glow_class }}">💰 {{ row.total_wagered_pk }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="m-cs-badges">
+                        <span class="m-pill" title="Highest Pre-AI [B] Composite Score">Pre-B <strong>{{ row.max_pre_ai_cs }}</strong></span>
+                        <span class="m-pill m-pill-cs" title="Post-AI Composite Score">CS <strong>{{ row.max_post_ai_cs }}</strong></span>
+                    </div>
+                </div>
+
+                <div class="m-matchup-row">
+                    <div class="m-team-line">
+                        <span class="m-team-left">
+                            {% if row.away_logo_url %}<img src="{{ row.away_logo_url }}" alt="" class="m-team-logo" loading="lazy" onerror="this.style.display='none'">{% endif %}
+                            <span>{{ row.away_team }}</span>
+                            {% if row.away_health_score %}<span class="m-pill" style="font-size: 0.64rem; padding: 1px 5px;">🏥 {{ row.away_health_score }}</span>{% endif %}
+                        </span>
+                        {% if row.is_live and row.has_scores %}<span style="font-family: monospace; font-size: 1.05rem; color: #fde047;">{{ row.away_score }}</span>{% endif %}
+                    </div>
+                    <div class="m-team-line">
+                        <span class="m-team-left">
+                            {% if row.home_logo_url %}<img src="{{ row.home_logo_url }}" alt="" class="m-team-logo" loading="lazy" onerror="this.style.display='none'">{% endif %}
+                            <span>{{ row.home_team }}</span>
+                            {% if row.home_health_score %}<span class="m-pill" style="font-size: 0.64rem; padding: 1px 5px;">🏥 {{ row.home_health_score }}</span>{% endif %}
+                        </span>
+                        {% if row.is_live and row.has_scores %}<span style="font-family: monospace; font-size: 1.05rem; color: #fde047;">{{ row.home_score }}</span>{% endif %}
+                    </div>
+                </div>
+
+                {% if row.health_diff is not None and row.health_gap_delta %}
+                <div style="font-size: 0.72rem; color: {{ row.health_gap_label_color|default:'#93c5fd' }}; margin-bottom: 6px; font-weight: 700;">
+                    🩺 {{ row.health_gap_delta }} · {{ row.health_gap_label }}
+                </div>
+                {% endif %}
+
+                {% for market in row.mobile_ordered_markets %}
+                    {% if market.is_mobile_highlighted or forloop.first %}
+                    <div class="m-market-box {% if market.is_mobile_highlighted %}is-mkt-hot{% endif %}">
+                        <div class="m-mkt-top">
+                            <div>
+                                <span class="m-mkt-name">{{ market.label }}</span>
+                                <strong style="font-size: 0.82rem; color: #f8fafc; margin-left: 5px;">{{ market.line_label }}</strong>
+                            </div>
+                            <div class="m-cs-badges">
+                                {% if market.dt_leaf_badge %}
+                                    <span class="m-pill m-pill-win" style="font-size: 0.65rem;">{{ market.dt_leaf_badge|truncatechars:22 }}</span>
+                                {% endif %}
+                                <span style="color: #94a3b8;">Pre:{{ market.pre_ai_composite_score|default:0 }}</span>
+                                <span style="color: #6ee7b7;">CS:{{ market.composite_score|default:0 }}</span>
+                                <span style="color: {% if market.combined_gap > 0 %}#fbbf24{% elif market.combined_gap < 0 %}#34d399{% else %}#94a3b8{% endif %};">
+                                    Gap {{ market.combined_gap_label }}
+                                </span>
+                            </div>
+                        </div>
+
+                        {% if market.sources %}
+                        <div class="scale-0-100-list" style="margin: 4px 0 6px;">
+                            {% for source in market.sources|slice:":4" %}
+                            <div class="scale-0-100-row" style="height: 20px;" title="{{ source.hover_title }}">
+                                <div class="scale-grid-30"></div>
+                                <div class="scale-grid-50"></div>
+                                <div class="scale-grid-70"></div>
+                                {% if not source.has_scale_pair or source.is_even_center %}
+                                    <div class="scale-even-center">
+                                        <span class="cas-white-text" style="font-size: 0.64rem;">{{ source.bar_label }} {{ source.cas_pct_str|default:source.tix_only_label }}</span>
+                                    </div>
+                                {% else %}
+                                    <div class="scale-bar {{ source.bar_classes }}" style="{{ source.cas_bar_style }}">
+                                        {% if source.cas_mode == 'full_inside' %}
+                                            <span class="cas-white-text" style="font-size: 0.64rem;">{{ source.cas_full_str }}</span>
+                                        {% elif source.cas_mode == 'name_inside' %}
+                                            <span class="cas-white-text" style="font-size: 0.64rem;">{{ source.bar_label }}</span>
+                                        {% endif %}
+                                    </div>
+                                    {% if source.cas_mode == 'name_inside' %}
+                                        <span class="cas-white-outside" style="{{ source.cas_outside_style }}; font-size: 0.62rem;">{{ source.cas_short_pct }}</span>
+                                    {% elif source.cas_mode == 'split_sides' %}
+                                        <span class="cas-white-outside" style="{{ source.cas_outside_style }}; font-size: 0.62rem;">{{ source.bar_label }}</span>
+                                        <span class="cas-white-outside" style="{{ source.cas_opp_style }}; font-size: 0.62rem;">{{ source.cas_short_pct }}</span>
+                                    {% endif %}
+                                {% endif %}
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+
+                        <div class="m-action-row">
+                            {% for option in market.pick_options %}
+                            <a href="{% url 'game_analysis_detail' row.id market.key option.value %}"
+                               class="m-side-btn {% if option.has_b_green_outline or option.is_dt_pick or option.is_combined_pick or option.is_betsy_pick %}is-recommended{% endif %}">
+                                <span class="m-side-txt">{{ option.label }}</span>
+                                <span class="btn-b-score-pill {{ option.b_tier_class|default:option.composite_tier_class }}">
+                                    <span class="betsy-icon betsy-comp-icon">B</span>{{ option.b_score|default:option.composite_score|default:0 }}
+                                </span>
+                            </a>
+                            {% endfor %}
+                            <a class="ai-score-corner-box {{ market.ai_box_tier_class|default:'ai-box-empty' }}"
+                               href="{% url 'game_analysis_detail' row.id market.key market.ai_target_pick|default:'home' %}{% if not market.ai_box_has_score %}?mode=open{% endif %}">
+                                🤖 {{ market.ai_box_label|default:"AI +" }}
+                            </a>
+                        </div>
+                    </div>
+                    {% endif %}
+                {% endfor %}
+            </article>
+            {% empty %}
+            <div class="m-card" style="text-align: center; color: #94a3b8; padding: 28px 16px;">
+                No matching highlighted games right now. Tap <strong>All</strong> above or switch tabs below!
+            </div>
+            {% endfor %}
+        </main>
+
+        <!-- ============================================================== -->
+        <!-- TAB 1: CHAO — DR. CHAO INJURY PLAYS & SIC HEALTH GAPS          -->
+        <!-- ============================================================== -->
+        <section id="pane-chao" class="m-tab-pane {% if active_tab == 'chao' %}is-active{% endif %}">
+            <div class="m-section-banner">
+                <span><strong>🩺 Dr. Chao &amp; Injury Edges</strong> ({{ chao_picks|length }} plays · {{ chao_health_games|length }} health gaps)</span>
+            </div>
+
+            {% for item in chao_picks %}
+            <a href="{{ item.url }}" class="m-card" style="display: block; text-decoration: none;" data-filterable-card data-search="{{ item.search_blob }}">
+                <div class="m-card-meta">
+                    <div style="display: flex; gap: 5px; align-items: center;">
+                        <span class="m-pill m-pill-sport">{{ item.sport }}</span>
+                        <span class="m-pill" style="color: #6ee7b7; border-color: rgba(16,185,129,0.4);">🩺 {{ item.expert_name }}</span>
+                        {% if item.live_clock %}<span class="m-pill m-pill-live">🔴 {{ item.live_clock }}</span>{% endif %}
+                    </div>
+                    <div style="display: flex; gap: 5px; align-items: center;">
+                        {% if item.score != None %}
+                        <span class="m-pill m-pill-cs">🤖 {{ item.score }}/10</span>
+                        {% endif %}
+                        {% if item.result_label != "PENDING" %}
+                        <span class="m-pill {% if item.result_label == 'WIN' %}m-pill-win{% else %}m-pill-loss{% endif %}">{{ item.result_label }}</span>
+                        {% endif %}
+                    </div>
+                </div>
+                <div style="font-size: 0.94rem; font-weight: 800; color: #f8fafc; line-height: 1.35;">{{ item.pick_text }}</div>
+                {% if item.matchup %}
+                <div style="font-size: 0.76rem; color: #94a3b8; margin-top: 4px;">
+                    🏟️ {{ item.matchup }}{% if item.score_str %} · <strong>{{ item.score_str }}</strong>{% endif %} · <span style="color: #60a5fa;">Tap for Analysis &amp; Goal Meter &rarr;</span>
+                </div>
+                {% endif %}
+            </a>
+            {% endfor %}
+
+            {% if chao_health_games %}
+            <div class="m-section-banner" style="margin-top: 14px;">
+                <span><strong>🏥 Largest SIC Roster Health Differentials Today</strong></span>
+            </div>
+            {% for row in chao_health_games %}
+            <a href="{% url 'game_default_analysis_redirect' row.id %}" class="m-card" style="display: block; text-decoration: none;" data-filterable-card data-search="{{ row.away_team|lower }} {{ row.home_team|lower }} {{ row.sport_prefix|lower }}">
+                <div class="m-card-meta">
+                    <span class="m-pill m-pill-sport">{{ row.sport_prefix }}</span>
+                    <span class="m-pill m-pill-win">{{ row.health_gap_delta }}</span>
+                </div>
+                <div style="font-size: 0.95rem; font-weight: 800; color: #f8fafc;">
+                    {{ row.away_team }} ({{ row.away_health_score|default:"-" }}) @ {{ row.home_team }} ({{ row.home_health_score|default:"-" }})
+                </div>
+                <div style="font-size: 0.78rem; color: #cbd5e1; margin-top: 4px;">{{ row.health_gap_label }}</div>
+            </a>
+            {% endfor %}
+            {% endif %}
+
+            {% if not chao_picks and not chao_health_games %}
+            <div class="m-card" style="text-align: center; color: #94a3b8; padding: 24px;">No active Dr. Chao plays or ≥4.0 SIC health gaps posted yet today.</div>
+            {% endif %}
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- TAB 2: VSIN — ACTIVE SPECIALIST & EXPERT CONSENSUS             -->
+        <!-- ============================================================== -->
+        <section id="pane-vsin" class="m-tab-pane {% if active_tab == 'vsin' %}is-active{% endif %}">
+            <div class="m-section-banner">
+                <span><strong>⚡ Active VSiN Expert Plays</strong> ({{ vsin_picks|length }})</span>
+                <a href="{% url 'vsin_picks' %}" style="color: #c084fc; font-weight: 750; text-decoration: none;">Full Table &rarr;</a>
+            </div>
+
+            {% for item in vsin_picks %}
+            <a href="{{ item.url }}" class="m-card" style="display: block; text-decoration: none;" data-filterable-card data-search="{{ item.search_blob }}">
+                <div class="m-card-meta">
+                    <div style="display: flex; gap: 5px; align-items: center; flex-wrap: wrap;">
+                        <span class="m-pill m-pill-sport">{{ item.sport }}</span>
+                        <span class="m-pill" style="color: #e9d5ff; border-color: rgba(168,85,247,0.45);">⚡ {{ item.expert_name }}</span>
+                        {% if item.live_clock %}<span class="m-pill m-pill-live">🔴 {{ item.live_clock }}</span>{% endif %}
+                    </div>
+                    <div style="display: flex; gap: 5px; align-items: center;">
+                        {% if item.score != None %}
+                        <span class="m-pill m-pill-cs">🤖 {{ item.score }}/10</span>
+                        {% endif %}
+                        {% if item.result_label != "PENDING" %}
+                        <span class="m-pill {% if item.result_label == 'WIN' %}m-pill-win{% else %}m-pill-loss{% endif %}">{{ item.result_label }}</span>
+                        {% endif %}
+                    </div>
+                </div>
+                <div style="font-size: 0.94rem; font-weight: 800; color: #f8fafc; line-height: 1.35;">{{ item.pick_text }}</div>
+                <div style="font-size: 0.76rem; color: #94a3b8; margin-top: 4px;">
+                    {% if item.matchup %}🏟️ {{ item.matchup }} · {% endif %}{% if item.score_str %}<strong>{{ item.score_str }}</strong> · {% endif %}<span style="color: #60a5fa;">Tap for AI Handicap &rarr;</span>
+                </div>
+            </a>
+            {% empty %}
+            <div class="m-card" style="text-align: center; color: #94a3b8; padding: 24px;">No active VSiN plays right now.</div>
+            {% endfor %}
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- TAB 3 (CENTER RED): IN-PLAY, NHL PERIODS & QUALIFIED W/L       -->
+        <!-- ============================================================== -->
+        <section id="pane-in_play" class="m-tab-pane {% if active_tab == 'in_play' %}is-active{% endif %}">
+            <!-- Summary Strip -->
+            <div class="m-card" style="border-color: rgba(239, 68, 68, 0.5); background: linear-gradient(135deg, rgba(127, 29, 29, 0.34), rgba(15, 23, 42, 0.95));">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                    <div>
+                        <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: #fca5a5; font-weight: 900;">🔴 Live In-Play Command Center</div>
+                        <div style="font-size: 0.92rem; font-weight: 800; color: #fff; margin-top: 2px;">
+                            {{ in_play.live_rows|length }} Live Now · Pre-Game Qualified Record: <span style="color: #6ee7b7;">{{ in_play.qualified_record }}</span>
+                        </div>
+                    </div>
+                    <a href="?tab=in_play" class="m-pill m-pill-live" style="text-decoration: none; padding: 5px 10px;">🔄 Refresh Live</a>
+                </div>
+            </div>
+
+            <!-- A. NHL Period / Intermission & Live Shot-Quality Scanner Alerts -->
+            {% if in_play.scanner_alerts or in_play.nhl_period_games %}
+            <div class="m-section-banner">
+                <span><strong>🏒 NHL Period / Intermission &amp; Live Shot-Quality</strong></span>
+            </div>
+            {% for al in in_play.scanner_alerts %}
+            <div class="m-card" style="border-color: rgba(56, 189, 248, 0.45);" data-filterable-card data-search="{{ al.badge|lower }} {{ al.headline|lower }} {{ al.sport|lower }}">
+                <div class="m-card-meta">
+                    <span class="m-pill m-pill-sport">{{ al.sport }} · {{ al.kind }}</span>
+                    <span class="m-pill m-pill-amber">{{ al.badge }}</span>
+                </div>
+                <div style="font-size: 0.9rem; font-weight: 800; color: #f8fafc;">{{ al.headline }}</div>
+                {% if al.details %}<div style="font-size: 0.76rem; color: #cbd5e1; margin-top: 4px;">{{ al.details }}</div>{% endif %}
+                {% if al.analysis_url %}
+                <a href="{{ al.analysis_url }}" class="m-jump-btn" style="text-decoration: none; margin-top: 8px;">⚡ Open Live In-Play Analysis &rarr;</a>
+                {% endif %}
+            </div>
+            {% endfor %}
+
+            {% for nhl_row in in_play.nhl_period_games %}
+            <div class="m-card" style="border-color: rgba(56, 189, 248, 0.45);" data-filterable-card data-search="nhl {{ nhl_row.away_team|lower }} {{ nhl_row.home_team|lower }}">
+                <div class="m-card-meta">
+                    <span class="m-pill m-pill-sport">🏒 NHL LIVE</span>
+                    <span class="m-pill m-pill-live">{{ nhl_row.live_clock|default:"In Progress" }}</span>
+                    {% if nhl_row.trending_to %}<span class="m-pill m-pill-amber">📈 {{ nhl_row.trending_to }}</span>{% endif %}
+                </div>
+                <div style="font-size: 0.96rem; font-weight: 850; color: #f8fafc;">
+                    {{ nhl_row.away_team }} {{ nhl_row.away_score }} – {{ nhl_row.home_team }} {{ nhl_row.home_score }}
+                </div>
+                <button type="button" class="m-jump-btn"
+                    onclick="triggerJumpBackIn({{ nhl_row.id }}, 'moneyline', 'home', this)">
+                    ⚡ Analyze NHL Period / Intermission Entry
+                </button>
+                <div class="m-jump-result" id="jump-res-{{ nhl_row.id }}"></div>
+            </div>
+            {% endfor %}
+            {% endif %}
+
+            <!-- B. All Pre-Game Qualified Games: Current Status (W/L / Covering) + "Analyze: Should I Jump Back In?" -->
+            <div class="m-section-banner">
+                <span><strong>🎯 Pre-Game Qualified Games — Live &amp; W/L Status</strong> ({{ in_play.qualified_games|length }})</span>
+            </div>
+
+            {% for q in in_play.qualified_games %}
+            <article class="m-card" data-filterable-card data-search="{{ q.search_blob }}">
+                <div class="m-card-meta">
+                    <div style="display: flex; gap: 5px; align-items: center; flex-wrap: wrap;">
+                        <span class="m-pill m-pill-sport">{{ q.sport }}</span>
+                        <span class="m-pill">{{ q.live_clock }}</span>
+                        {% if q.score_str %}<span class="m-pill" style="color: #fde047; font-family: monospace;">{{ q.score_str }}</span>{% endif %}
+                    </div>
+                    <span class="m-pill {% if q.status_tone == 'win' %}m-pill-win{% elif q.status_tone == 'loss' %}m-pill-loss{% elif q.status_tone == 'amber' %}m-pill-amber{% endif %}">
+                        {{ q.status_badge }}
+                    </span>
+                </div>
+
+                <div style="font-size: 0.96rem; font-weight: 850; color: #f8fafc;">
+                    {{ q.matchup }} — <span style="color: #6ee7b7;">{{ q.selection_label }}</span>
+                </div>
+                <div style="font-size: 0.74rem; color: #94a3b8; margin-top: 3px;">
+                    {{ q.source_tag }}
+                    {% if q.trending_to %} · <strong style="color: #fde68a;">📈 {{ q.trending_to }}</strong>{% endif %}
+                    {% if q.live_line_summary %} · <span style="color: #7dd3fc;">{{ q.live_line_summary }}</span>{% endif %}
+                </div>
+
+                {% if q.is_live or not q.is_final %}
+                <div style="display: flex; gap: 6px; margin-top: 8px;">
+                    <button type="button" class="m-jump-btn" style="margin-top: 0; flex: 1;"
+                        onclick="triggerJumpBackIn({{ q.sports_data_id }}, '{{ q.market }}', '{{ q.pick }}', this)">
+                        ⚡ Analyze: Should I Jump Back In?
+                    </button>
+                    <a href="{{ q.detail_url }}" class="m-side-btn" style="min-height: 40px; padding: 0 10px; font-weight: 800; color: #93c5fd;">
+                        Full ↗
+                    </a>
+                </div>
+                <div class="m-jump-result" id="jump-res-{{ q.sports_data_id }}" {% if q.latest_inplay_text %}style="display: block;"{% endif %}>{% if q.latest_inplay_text %}🤖 Latest Live Handicap{% if q.latest_inplay_score %} ({{ q.latest_inplay_score }}/10){% endif %}:
+{{ q.latest_inplay_text }}{% endif %}</div>
+                {% else %}
+                <div style="margin-top: 7px;">
+                    <a href="{{ q.detail_url }}" style="font-size: 0.76rem; color: #60a5fa; font-weight: 750; text-decoration: none;">View Post-Game Analysis &amp; Boxscore &rarr;</a>
+                </div>
+                {% endif %}
+            </article>
+            {% empty %}
+            <div class="m-card" style="text-align: center; color: #94a3b8; padding: 24px;">
+                No pre-game qualified games have tipped off yet today — check back once today's slate starts!
+            </div>
+            {% endfor %}
+        </section>
+
+        <!-- ============================================================== -->
+        <!-- TAB 5: GOLDEN PROPS — PIKKIT SLIP DATA & DK DIFFERENTIALS      -->
+        <!-- ============================================================== -->
+        <section id="pane-golden_props" class="m-tab-pane {% if active_tab == 'golden_props' %}is-active{% endif %}">
+            <div class="m-section-banner">
+                <span><strong>💎 Golden Props &amp; Pikkit Slip Data</strong> ({{ golden_props|length }})</span>
+                <a href="{% url 'props_board' %}" style="color: #d8b4fe; font-weight: 750; text-decoration: none;">Desktop Hub &rarr;</a>
+            </div>
+
+            <div class="m-sport-strip" style="margin-bottom: 10px;">
+                <button type="button" class="m-sport-chip is-active" data-prop-filter="all" onclick="filterGoldenProps('all', this)">All ({{ golden_props|length }})</button>
+                <button type="button" class="m-sport-chip" data-prop-filter="golden" onclick="filterGoldenProps('golden', this)">💎 Golden Edge</button>
+                <button type="button" class="m-sport-chip" data-prop-filter="high_slips" onclick="filterGoldenProps('high_slips', this)">👥 Most Slips (15+)</button>
+                <button type="button" class="m-sport-chip" data-prop-filter="fade" onclick="filterGoldenProps('fade', this)">🔄 Crowd Fades</button>
+            </div>
+
+            {% for pm in golden_props %}
+            <a href="{{ pm.analysis_url }}"
+               class="m-card {% if pm.is_golden %}is-highlighted-card{% endif %}"
+               style="display: block; text-decoration: none;"
+               data-filterable-card
+               data-prop-card
+               data-is-golden="{{ pm.is_golden|yesno:'1,0' }}"
+               data-slips="{{ pm.slips }}"
+               data-is-fade="{% if 'Fade' in pm.lean_dir %}1{% else %}0{% endif %}"
+               data-search="{{ pm.search_blob }}">
+                <div class="m-card-meta">
+                    <div style="display: flex; gap: 5px; align-items: center; flex-wrap: wrap;">
+                        <span class="m-pill m-pill-sport">{{ pm.sport }}</span>
+                        {% if pm.is_golden %}<span class="m-pill m-pill-amber">💎 GOLDEN</span>{% endif %}
+                        {% if pm.is_live %}<span class="m-pill m-pill-live">🔴 {{ pm.live_clock|default:"LIVE" }}</span>{% endif %}
+                        <span class="m-pill">👥 {{ pm.slips }} Pikkit slips</span>
+                    </div>
+                    <div style="display: flex; gap: 5px; align-items: center;">
+                        {% if pm.dk_edge_pct != None %}
+                        <span class="m-pill {% if pm.dk_edge_pct >= 5.0 %}m-pill-win{% endif %}">Edge {{ pm.dk_edge_pct }}%</span>
+                        {% endif %}
+                        {% if pm.score_50_50 != None %}
+                        <span class="m-pill m-pill-cs">🤖 {{ pm.score_50_50 }}</span>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px;">
+                    <div style="font-size: 0.96rem; font-weight: 850; color: #f8fafc;">
+                        {{ pm.player_name }} <span style="color: #6ee7b7;">{{ pm.lean_dir }} {{ pm.line_value }}</span> {{ pm.stat_label }}
+                    </div>
+                </div>
+                {% if pm.matchup %}
+                <div style="font-size: 0.74rem; color: #94a3b8; margin-top: 2px;">
+                    {{ pm.matchup }}{% if pm.time_label %} · {{ pm.time_label }}{% endif %}
+                </div>
+                {% endif %}
+
+                <!-- Pikkit Slip Over/Under Visual Bar -->
+                <div class="m-slip-bar-track" title="Pikkit Slips: {{ pm.over_pct }}% Over ({{ pm.over_picks }}) / {{ pm.under_pct }}% Under ({{ pm.under_picks }})">
+                    <div class="m-slip-bar-over" style="width: {{ pm.over_pct }}%;"></div>
+                </div>
+                <div style="display: flex; justify-content: space-between; font-size: 0.73rem; color: #cbd5e1; font-weight: 700;">
+                    <span style="color: #6ee7b7;">Over {{ pm.over_pct }}% ({{ pm.over_picks }})</span>
+                    <span style="color: #fca5a5;">Under {{ pm.under_pct }}% ({{ pm.under_picks }})</span>
+                </div>
+
+                {% if pm.dk_line or pm.fd_line %}
+                <div style="margin-top: 6px; padding-top: 5px; border-top: 1px dashed rgba(148,163,184,0.16); display: flex; justify-content: space-between; font-size: 0.73rem; color: #94a3b8;">
+                    <span>
+                        {% if pm.dk_line %}DK: <strong style="color: #f8fafc;">{{ pm.dk_line }}</strong>{% endif %}
+                        {% if pm.fd_line %} · FD: <strong style="color: #f8fafc;">{{ pm.fd_line }}</strong>{% endif %}
+                        {% if pm.dk_diff %} (<span style="color: #fde047;">Δ {{ pm.dk_diff }}</span>){% endif %}
+                    </span>
+                    <span style="color: #60a5fa; font-weight: 750;">Goal Meter &amp; AI &rarr;</span>
+                </div>
+                {% endif %}
+            </a>
+            {% empty %}
+            <div class="m-card" style="text-align: center; color: #94a3b8; padding: 24px;">No Pikkit prop slip rows found yet today.</div>
+            {% endfor %}
+        </section>
+
+        <!-- PROTOTYPE FEEDBACK WIDGET & CLASSIC SITE SWITCHER -->
+        <aside class="m-feedback-card" id="m-feedback-card">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <div>
+                    <div style="font-weight: 850; color: #f8fafc;">✨ New BetsyGPT Mobile Prototype</div>
+                    <div style="color: #94a3b8; font-size: 0.73rem; margin-top: 1px;" id="m-feedback-sub">
+                        Do you like this streamlined mobile experience better?
+                        {% if feedback.total > 0 %}({{ feedback.like_pct }}% of {{ feedback.total }} voter{{ feedback.total|pluralize }} prefer new UI){% endif %}
+                    </div>
+                </div>
+                <div style="display: flex; gap: 6px;">
+                    <button type="button" onclick="sendMobileFeedback('better')" id="btn-vote-better"
+                        class="m-pill {% if feedback.user_vote == 'better' %}m-pill-win{% endif %}"
+                        style="padding: 6px 10px; font-size: 0.76rem; cursor: pointer;">
+                        👍 Love It ({{ feedback.likes }})
+                    </button>
+                    <button type="button" onclick="sendMobileFeedback('classic')" id="btn-vote-classic"
+                        class="m-pill {% if feedback.user_vote == 'classic' %}m-pill-loss{% endif %}"
+                        style="padding: 6px 10px; font-size: 0.76rem; cursor: pointer;">
+                        👎 Classic ({{ feedback.classic }})
+                    </button>
+                </div>
+            </div>
+            <div style="margin-top: 8px; display: flex; justify-content: space-between; align-items: center; font-size: 0.72rem; color: #64748b;">
+                <a href="{{ classic_site_url }}" style="color: #94a3b8; text-decoration: underline;">Switch to Classic Desktop/Mobile Site</a>
+                <span>mobile.gpt-bet.com</span>
+            </div>
+        </aside>
+    </div>
+
+    <!-- STICKY 5-BUTTON BOTTOM BAR (Center Red "In-Play" Slightly Bigger) -->
+    <nav class="m-bottom-nav" aria-label="BetsyGPT Mobile Navigation">
+        <div class="m-bottom-nav-inner">
+            <button type="button" class="m-nav-btn {% if active_tab == 'chao' %}is-active{% endif %}" data-nav-tab="chao" onclick="switchMobileTab('chao')">
+                {% if chao_picks %}<span class="m-nav-badge">{{ chao_picks|length }}</span>{% endif %}
+                <span class="m-nav-icon">🩺</span>
+                <span>Chao</span>
+            </button>
+
+            <button type="button" class="m-nav-btn {% if active_tab == 'vsin' %}is-active{% endif %}" data-nav-tab="vsin" onclick="switchMobileTab('vsin')">
+                {% if vsin_picks %}<span class="m-nav-badge">{{ vsin_picks|length }}</span>{% endif %}
+                <span class="m-nav-icon">⚡</span>
+                <span>VSiN</span>
+            </button>
+
+            <button type="button" class="m-nav-btn m-nav-inplay {% if active_tab == 'in_play' %}is-active{% endif %}" data-nav-tab="in_play" onclick="switchMobileTab('in_play')">
+                {% if in_play.live_rows or in_play.qualified_live_count %}
+                <span class="m-nav-badge">{{ in_play.live_rows|length|default:in_play.qualified_live_count }}</span>
+                {% endif %}
+                <span class="m-nav-icon">🔴</span>
+                <span>In-Play</span>
+            </button>
+
+            <button type="button" class="m-nav-btn {% if active_tab == 'betsy_gpt' %}is-active{% endif %}" data-nav-tab="betsy_gpt" onclick="switchMobileTab('betsy_gpt')">
+                <span class="m-nav-icon">🅱️</span>
+                <span>Betsy GPT</span>
+            </button>
+
+            <button type="button" class="m-nav-btn {% if active_tab == 'golden_props' %}is-active{% endif %}" data-nav-tab="golden_props" onclick="switchMobileTab('golden_props')">
+                {% if golden_props %}<span class="m-nav-badge">{{ golden_props|length }}</span>{% endif %}
+                <span class="m-nav-icon">💎</span>
+                <span>Golden</span>
+            </button>
+        </div>
+    </nav>
+
+    <script>
+        function getCsrf() {
+            const el = document.querySelector('input[name="csrfmiddlewaretoken"]');
+            if (el) return el.value;
+            const m = document.cookie.match(/csrftoken=([^;]+)/);
+            return m ? m[1] : '';
+        }
+
+        function switchMobileTab(tabKey) {
+            document.querySelectorAll('.m-tab-pane').forEach(p => p.classList.remove('is-active'));
+            const target = document.getElementById('pane-' + tabKey);
+            if (target) target.classList.add('is-active');
+
+            document.querySelectorAll('[data-nav-tab]').forEach(btn => {
+                btn.classList.toggle('is-active', btn.getAttribute('data-nav-tab') === tabKey);
+            });
+
+            const tabInput = document.getElementById('m-tab-input');
+            if (tabInput) tabInput.value = tabKey;
+
+            const boardControls = document.getElementById('m-board-controls');
+            if (boardControls) {
+                boardControls.style.display = (tabKey === 'betsy_gpt') ? 'flex' : 'none';
+            }
+
+            try {
+                const url = new URL(window.location.href);
+                url.searchParams.set('tab', tabKey);
+                window.history.replaceState({}, '', url.toString());
+            } catch (e) {}
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            applyClientSearchFilter();
+        }
+
+        // Instant client-side filter across cards in the active tab + autocomplete
+        const searchInput = document.getElementById('m-search-input');
+        const clearBtn = document.getElementById('m-search-clear');
+        const acBox = document.getElementById('m-ac-dropdown');
+        let acTimer = null;
+
+        function applyClientSearchFilter() {
+            if (!searchInput) return;
+            const q = (searchInput.value || '').trim().toLowerCase();
+            if (clearBtn) clearBtn.style.display = q ? 'inline-flex' : 'none';
+            const activePane = document.querySelector('.m-tab-pane.is-active');
+            if (!activePane) return;
+            const tokens = q.split(/\s+/).filter(Boolean);
+            activePane.querySelectorAll('[data-filterable-card]').forEach(card => {
+                if (!tokens.length) {
+                    card.style.display = '';
+                    return;
+                }
+                const blob = (card.getAttribute('data-search') || card.textContent || '').toLowerCase();
+                const ok = tokens.every(t => blob.includes(t));
+                card.style.display = ok ? '' : 'none';
+            });
+        }
+
+        function clearMobileSearch() {
+            if (!searchInput) return;
+            searchInput.value = '';
+            acBox.style.display = 'none';
+            applyClientSearchFilter();
+            const url = new URL(window.location.href);
+            if (url.searchParams.has('q')) {
+                url.searchParams.delete('q');
+                window.location.assign(url.toString());
+            }
+        }
+
+        if (searchInput) {
+            searchInput.addEventListener('input', function () {
+                applyClientSearchFilter();
+                const q = (searchInput.value || '').trim();
+                if (q.length < 2) {
+                    acBox.style.display = 'none';
+                    return;
+                }
+                clearTimeout(acTimer);
+                acTimer = setTimeout(async () => {
+                    try {
+                        const resp = await fetch(`${searchInput.dataset.acUrl}?q=${encodeURIComponent(q)}`, {
+                            headers: { 'Accept': 'application/json' }
+                        });
+                        const data = await resp.json();
+                        const items = (data && (data.results || data.games)) || [];
+                        if (!items.length) {
+                            acBox.style.display = 'none';
+                            return;
+                        }
+                        acBox.innerHTML = items.slice(0, 8).map(g => {
+                            const gid = g.id || g.sports_data_id;
+                            const label = g.matchup || `${g.away_team || ''} @ ${g.home_team || ''}`;
+                            const meta = `${g.sport || ''} · ${g.date_label || g.time_label || ''}`;
+                            return `<a class="m-ac-item" href="/betsy/games/${gid}/"><span><strong>${label}</strong></span><span style="font-size:0.72rem;color:#93c5fd;">${meta} &rarr;</span></a>`;
+                        }).join('');
+                        acBox.style.display = 'block';
+                    } catch (e) {
+                        acBox.style.display = 'none';
+                    }
+                }, 180);
+            });
+        }
+
+        document.addEventListener('click', function (ev) {
+            if (acBox && !ev.target.closest('.m-search-box')) {
+                acBox.style.display = 'none';
+            }
+        });
+
+        function filterGoldenProps(mode, btn) {
+            document.querySelectorAll('[data-prop-filter]').forEach(b => b.classList.remove('is-active'));
+            if (btn) btn.classList.add('is-active');
+            document.querySelectorAll('[data-prop-card]').forEach(card => {
+                let show = true;
+                if (mode === 'golden') show = card.dataset.isGolden === '1';
+                else if (mode === 'high_slips') show = parseInt(card.dataset.slips || '0', 10) >= 15;
+                else if (mode === 'fade') show = card.dataset.isFade === '1';
+                card.style.display = show ? 'block' : 'none';
+            });
+        }
+
+        async function triggerJumpBackIn(sportsDataId, market, pick, btn) {
+            const box = document.getElementById('jump-res-' + sportsDataId);
+            const origTxt = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = '⏳ Evaluating Live Line, Pace & Score...';
+            if (box) {
+                box.style.display = 'block';
+                box.textContent = 'Running live in-play AI check on whether you should jump back in now...';
+            }
+            try {
+                const resp = await fetch(`/betsy/api/games/${sportsDataId}/run-live-in-play/`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRFToken': getCsrf()
+                    },
+                    body: JSON.stringify({ model: 'claude_fable', market: market, pick: pick })
+                });
+                const data = await resp.json();
+                if (!data || !data.ok || !data.analysis_id) {
+                    throw new Error((data && data.error) || 'Unable to start live analysis.');
+                }
+                const aid = data.analysis_id;
+                let polls = 0;
+                const timer = setInterval(async () => {
+                    polls += 1;
+                    try {
+                        const sr = await fetch(`/betsy/api/mobile/in-play-status/${aid}/`, { headers: { 'Accept': 'application/json' } });
+                        const sd = await sr.json();
+                        if (sd && sd.ok && (sd.status === 'complete' || sd.status === 'failed' || sd.status === 'timed_out')) {
+                            clearInterval(timer);
+                            btn.disabled = false;
+                            btn.textContent = origTxt;
+                            if (box) {
+                                if (sd.status === 'complete' && sd.analysis_text) {
+                                    const sc = sd.score != null ? ` (${sd.score}/10)` : '';
+                                    box.textContent = `⚡ ${sd.provider_label}${sc} [${sd.live_score}]:\n${sd.analysis_text}`;
+                                } else {
+                                    box.textContent = sd.error_message || 'Live analysis timed out — tap Full ↗ to view.';
+                                }
+                            }
+                        } else if (polls > 45) {
+                            clearInterval(timer);
+                            btn.disabled = false;
+                            btn.textContent = origTxt;
+                        }
+                    } catch (e) {}
+                }, 2500);
+            } catch (err) {
+                btn.disabled = false;
+                btn.textContent = origTxt;
+                if (box) box.textContent = 'Note: ' + err.message;
+            }
+        }
+
+        async function sendMobileFeedback(vote) {
+            try {
+                const resp = await fetch('{% url "mobile_feedback_api" %}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRFToken': getCsrf()
+                    },
+                    body: JSON.stringify({ vote: vote })
+                });
+                const data = await resp.json();
+                if (data && data.ok && data.summary) {
+                    const s = data.summary;
+                    document.getElementById('btn-vote-better').textContent = `👍 Love It (${s.likes})`;
+                    document.getElementById('btn-vote-classic').textContent = `👎 Classic (${s.classic})`;
+                    document.getElementById('btn-vote-better').classList.toggle('m-pill-win', vote === 'better');
+                    document.getElementById('btn-vote-classic').classList.toggle('m-pill-loss', vote === 'classic');
+                    document.getElementById('m-feedback-sub').textContent = `Thanks for voting! (${s.like_pct}% of ${s.total} voter${s.total === 1 ? '' : 's'} prefer this new mobile UI)`;
+                }
+            } catch (e) {}
+        }
+    </script>
+</body>
+</html>

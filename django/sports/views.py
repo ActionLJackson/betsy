@@ -538,6 +538,12 @@ def is_vip_user(user, request=None):
 
 
 def root_redirect(request):
+    from .mobile_proto import is_mobile_proto_host, mobile_prototype
+    if is_mobile_proto_host(request):
+        if not request.user.is_authenticated:
+            from django.contrib.auth.views import redirect_to_login
+            return redirect_to_login(request.get_full_path() or "/")
+        return mobile_prototype(request)
     if is_public_paid_request(request):
         return redirect("betsy_picks")
     try:
@@ -556,6 +562,9 @@ class BetsyLoginView(LoginView):
     template_name = "registration/login.html"
 
     def get_default_redirect_url(self):
+        from .mobile_proto import is_mobile_proto_host
+        if is_mobile_proto_host(self.request):
+            return "/"
         if is_public_paid_request(self.request):
             return reverse("betsy_picks")
         try:
@@ -1218,6 +1227,9 @@ def _render_board(request, is_historical=False, is_beta=False, is_live_board=Fal
 
 @login_required
 def board(request):
+    from .mobile_proto import is_mobile_proto_host, mobile_prototype
+    if is_mobile_proto_host(request):
+        return mobile_prototype(request)
     return _render_board(request, is_historical=False, is_live_board=False)
 
 
