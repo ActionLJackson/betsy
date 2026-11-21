@@ -1068,15 +1068,20 @@
                     <thead>
                         <tr>
                             <th>Source</th>
-                            <th title="Percentage of public bet slips placed on Home (Spread/ML) or OVER (Total).">Tickets</th>
-                            <th title="Percentage of real-money dollar handle wagered on Home (Spread/ML) or OVER (Total).">Cash</th>
-                            <th title="Cash % minus Tickets % (+Gap favors Home/OVER; -Gap favors Road/UNDER).">Gap</th>
+                            <th title="Public Tickets % (or Regular Contest Pick % for Covers) on Road (Spread/ML) or OVER (Total).">Tix / Reg</th>
+                            <th title="Real-Money Cash % (or Top 10% Leaderboard Pick % for Covers) on Road (Spread/ML) or OVER (Total).">Cash / Top 10%</th>
+                            <th title="Oriented Gap (+Gap favors Home/OVER; -Gap favors Road/UNDER; for Covers = Top 10% minus Regular %).">Gap</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for source in market.sources %}
-                        <tr>
-                            <td>{{ source.label }}</td>
+                        <tr title="{{ source.hover_title }}">
+                            <td>
+                                {{ source.table_label|default:source.label }}
+                                {% if source.picks_note %}
+                                <small style="display: block; font-size: 0.68rem; color: #94a3b8; font-weight: 600;">{{ source.picks_note }}</small>
+                                {% endif %}
+                            </td>
                             <td>{{ source.tickets_label }}</td>
                             <td>{{ source.cash_label }}</td>
                             <td
@@ -1805,8 +1810,8 @@
                 }).join(' ');
 
                 const eraBadge = isMultiYear
-                    ? `<span style="background: rgba(245, 158, 11, 0.16); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.45); padding: 2px 8px; border-radius: 5px; font-weight: 800;">🕰️ ${data.years_label || 'Multi-Year'} Core Mode: DK • Circa • Covers • Pikkit only (excludes MGM/SBD/PP &amp; PK Line Move)</span>`
-                    : `<span style="background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4); padding: 2px 8px; border-radius: 5px; font-weight: 800;">⚡ 1-Year Modern Mode: Full 7-Source Splits + Pikkit Line Move/RLM</span>`;
+                    ? `<span style="background: rgba(245, 158, 11, 0.16); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.45); padding: 2px 8px; border-radius: 5px; font-weight: 800;">🕰️ ${data.years_label || 'Multi-Year'} Core Mode: DK • Circa • Covers (Top10−Reg) • Pikkit only (excludes SBD/PP &amp; PK Line Move)</span>`
+                    : `<span style="background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4); padding: 2px 8px; border-radius: 5px; font-weight: 800;">⚡ 1-Year Modern Mode: Full 6-Source Splits (incl. Covers Top10−Reg) + Pikkit Line Move/RLM</span>`;
 
                 const postNote = data.has_post_handicap_adjustment
                     ? `<span style="color: #d8b4fe; font-weight: 700;">✨ Distance blends Quantitative Factors (82%) + AI Handicap Concepts (18%)</span>`

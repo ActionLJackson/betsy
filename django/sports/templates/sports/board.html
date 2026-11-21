@@ -1453,8 +1453,8 @@
             {% if is_beta %}
             <div class="deck-row deck-controls-row" style="margin-top: 6px;">
                 <div class="refinements-group">
-                    <label class="compact-filter-label" title="Minimum independent sportsbook feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as DK, Circa, Pikkit, MGM, SBD, or PP).">
-                        <span class="filter-tag">Sources:<span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Minimum independent sportsbook feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as DK, Circa, Pikkit, MGM, SBD, or PP).">?</span></span>
+                    <label class="compact-filter-label" title="Minimum independent sportsbook feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as DK, Circa, Pikkit, Covers, SBD, or PP).">
+                        <span class="filter-tag">Sources:<span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Minimum independent sportsbook feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as DK, Circa, Pikkit, Covers, SBD, or PP).">?</span></span>
                         <select id="min-sources-select" name="min_sources" class="compact-select" onchange="submitBoardFilterForm(this)">
                             {% for count in min_source_choices %}
                                 <option value="{{ count }}" {% if count == selected_min_sources %}selected{% endif %}>{{ count }}+</option>

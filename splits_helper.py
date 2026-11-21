@@ -504,6 +504,9 @@ def generate_markdown(context):
     sbd_spread = split_values(context["tickets_sbd"], context["cash_sbd"])
     sbd_total = split_values(context["tickets_sbd_t"], context["cash_sbd_t"])
     sbd_ml = split_values(context["tickets_sbd_ml"], context["cash_sbd_ml"])
+    covers_spread = split_values(context.get("tickets_covers"), context.get("top10_covers"))
+    covers_total = split_values(context.get("tickets_covers_t"), context.get("top10_covers_t"))
+    covers_ml = split_values(context.get("tickets_covers_ml"), context.get("top10_covers_ml"))
 
     # Pikkit stores home-side spread/ML percentages. Invert them so every row
     # below represents away spread, over total, and away moneyline.
@@ -517,17 +520,19 @@ def generate_markdown(context):
         inverse_percentage(context["cash_pk_ml"]),
     )
 
+    neutral_sfx = " | Venue: Neutral Site" if context.get("is_neutral_site") else ""
     md = [
         f"## {context['away_team']} @ {context['home_team']}",
-        f"Date/time: {context['date']} | Sport: {context['sport']} | DK ID: {context['dk_id']}",
+        f"Date/time: {context['date']} | Sport: {context['sport']} | DK ID: {context['dk_id']}{neutral_sfx}",
         "",
-        "Percent cells are tickets/cash/gap, where gap = cash - tickets.",
+        "Percent cells are tickets/cash/gap, where gap = cash - tickets (for Covers, Regular%/Top10%/Top10−Regular).",
         "| Source | Away spread T/C/G | Over total T/C/G | Away ML T/C/G |",
         "|---|---:|---:|---:|",
         f"| DraftKings | {format_split_cell(dk_spread)} | {format_split_cell(dk_total)} | {format_split_cell(dk_ml)} |",
         f"| Circa | {format_split_cell(circa_spread)} | {format_split_cell(circa_total)} | {format_split_cell(circa_ml)} |",
         f"| Pikkit | {format_split_cell(pikkit_spread)} | {format_split_cell(pikkit_total)} | {format_split_cell(pikkit_ml)} |",
         f"| SportsBettingDime | {format_split_cell(sbd_spread)} | {format_split_cell(sbd_total)} | {format_split_cell(sbd_ml)} |",
+        f"| Covers (Reg/Top10) | {format_split_cell(covers_spread)} | {format_split_cell(covers_total)} | {format_split_cell(covers_ml)} |",
     ]
 
     if not is_ten_or_soc:
@@ -537,13 +542,13 @@ def generate_markdown(context):
         md.append(
             f"| PlayerProps | {format_split_cell(pp_spread)} | {format_split_cell(pp_total)} | {format_split_cell(pp_ml)} |"
         )
-        spread_sources = (dk_spread, circa_spread, pikkit_spread, sbd_spread, pp_spread)
-        total_sources = (dk_total, circa_total, pikkit_total, sbd_total, pp_total)
-        ml_sources = (dk_ml, circa_ml, pikkit_ml, sbd_ml, pp_ml)
+        spread_sources = (dk_spread, circa_spread, pikkit_spread, sbd_spread, covers_spread, pp_spread)
+        total_sources = (dk_total, circa_total, pikkit_total, sbd_total, covers_total, pp_total)
+        ml_sources = (dk_ml, circa_ml, pikkit_ml, sbd_ml, covers_ml, pp_ml)
     else:
-        spread_sources = (dk_spread, circa_spread, pikkit_spread, sbd_spread)
-        total_sources = (dk_total, circa_total, pikkit_total, sbd_total)
-        ml_sources = (dk_ml, circa_ml, pikkit_ml, sbd_ml)
+        spread_sources = (dk_spread, circa_spread, pikkit_spread, sbd_spread, covers_spread)
+        total_sources = (dk_total, circa_total, pikkit_total, sbd_total, covers_total)
+        ml_sources = (dk_ml, circa_ml, pikkit_ml, sbd_ml, covers_ml)
 
     md.extend([
         f"| Combined gap | {combined_gap(spread_sources)} | {combined_gap(total_sources)} | {combined_gap(ml_sources)} |",
@@ -553,6 +558,21 @@ def generate_markdown(context):
         f"Pikkit movement: spread {format_movement(context['lm_spread_change_pk'])}, total {format_movement(context['lm_total_change_pk'])}, ML {format_movement(context['lm_ml_change_pk'])}.",
         f"Pikkit volume: {format_value(context['total_wagered_pk'], '$')} across {format_value(context['num_bets_pk'])} bets.",
     ])
+
+    covers_pick_parts = []
+    for m_lbl, p_k, tp_k in (
+        ("spread", "picks_covers", "top10_picks_covers"),
+        ("total", "picks_covers_t", "top10_picks_covers_t"),
+        ("ML", "picks_covers_ml", "top10_picks_covers_ml"),
+    ):
+        p_v, tp_v = context.get(p_k), context.get(tp_k)
+        if p_v or tp_v:
+            sub = f"{int(p_v):,} regular" if p_v else ""
+            if tp_v:
+                sub = f"{sub} / {int(tp_v):,} Top 10%" if sub else f"{int(tp_v):,} Top 10%"
+            covers_pick_parts.append(f"{m_lbl} ({sub})")
+    if covers_pick_parts:
+        md.append(f"Covers contest pick counts: {', '.join(covers_pick_parts)}.")
 
     implied_away_tt, implied_home_tt = calculate_implied_team_totals(context)
     if implied_away_tt is not None and implied_home_tt is not None:
@@ -752,6 +772,7 @@ def generate_nhl_only_jd_splits_and_props_markdown(c, target_date=None, output_p
     ensure_dk_line_columns(c)
     ensure_sbd_split_columns(c)
     ensure_pp_split_columns(c)
+    ensure_covers_columns(c)
 
     if not target_date:
         target_date = datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")

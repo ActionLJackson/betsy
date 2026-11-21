@@ -5934,6 +5934,25 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
                 )
         except Exception:
             pass
+    elif isinstance(game, dict) and game.get("markets"):
+        # Strip legacy cached MGM entries from archived snapshot raw_data if DB row is no longer present
+        cleaned_markets = []
+        for m_item in game.get("markets", []):
+            m_copy = dict(m_item)
+            orig_srcs = m_copy.get("sources") or []
+            filt_srcs = [
+                s for s in orig_srcs
+                if str(s.get("key") or "").lower() != "mgm" and str(s.get("label") or "").upper() != "MGM"
+            ]
+            if len(filt_srcs) != len(orig_srcs):
+                m_copy["sources"] = filt_srcs
+                m_copy["source_count"] = len(filt_srcs)
+            cleaned_markets.append(m_copy)
+        game = {**game, "markets": cleaned_markets}
+        selected_market = next(
+            (item for item in game.get("markets", []) if item.get("key") == snapshot.market),
+            selected_market,
+        )
 
     if payloads.get("claude", {}).get("status") != "complete":
         matched_claude = find_matching_vsin_claude_pick(
@@ -8677,7 +8696,7 @@ def find_similar_historical_games_api(request, sports_data_id):
             lm_col = "lm_spread_change_pk"
 
         # Source specs matching board.py canonical orientation (+gap = Home / Over sharp, -gap = Road / Under sharp):
-        # For spread & ML: pikkit is stored as Home %; dk, circa, covers, mgm, sbd, pp are stored as Away %.
+        # For spread & ML: pikkit is stored as Home %; dk, circa, covers, sbd, pp are stored as Away %.
         # For total: all sources are stored as Over %.
         core_sources = (
             ("dk", f"tickets_dk{suffix}", f"cash_dk{suffix}", False),
@@ -8686,7 +8705,6 @@ def find_similar_historical_games_api(request, sports_data_id):
             ("pk", f"tickets_pk{suffix}", f"cash_pk{suffix}", True),
         )
         modern_extra_sources = (
-            ("mgm", f"tickets_mgm{suffix}", f"cash_mgm{suffix}", False),
             ("sbd", f"tickets_sbd{suffix}", f"cash_sbd{suffix}", False),
             ("pp", f"tickets_pp{suffix}", f"cash_pp{suffix}", False),
         )

@@ -77,7 +77,7 @@ def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_fil
     where_clauses = [
         "d.sharpapi_id IS NOT NULL",
         "UPPER(d.sport) IN ('MLB', 'CFB', 'NCAAF', 'NFL', 'WNBA', 'NBA', 'NHL', 'UFC')",
-        "(d.tickets_dk IS NOT NULL OR d.cash_dk IS NOT NULL OR d.tickets_circa IS NOT NULL OR d.cash_circa IS NOT NULL OR d.tickets_mgm IS NOT NULL OR d.cash_mgm IS NOT NULL)",
+        "(d.tickets_dk IS NOT NULL OR d.cash_dk IS NOT NULL OR d.tickets_circa IS NOT NULL OR d.cash_circa IS NOT NULL)",
         "(d.is_final IS TRUE OR d.status IN ('inprogress', 'halftime', 'finished', 'closed') OR d.date <= CURRENT_TIMESTAMP + INTERVAL '120 minutes')"
     ]
     params = []
