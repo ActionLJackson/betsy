@@ -2592,11 +2592,18 @@ def build_market(raw, spec):
                 picks_parts.append(f"{int(tp_raw):,} Top10")
             picks_joined = " / ".join(picks_parts)
             picks_sfx = f", {picks_joined} picks" if picks_joined else ""
+            pct_side = "Over" if is_tot_mkt else left_side_short
+            g_num = s.get("gap")
+            gap_dir_lbl = (
+                f"{s.get('gap_label')} {right_side_short if float(g_num) > 0 else left_side_short}"
+                if g_num not in (None, 0, 0.0)
+                else str(s.get("gap_label") or "-")
+            )
             s["table_label"] = "Covers (Reg vs Top 10%)"
             s["picks_note"] = f"{picks_joined} picks" if picks_joined else ""
             s["hover_title"] = (
-                f"{s_lbl} (Top 10% − Regular): {s.get('tickets_label')} Regular / "
-                f"{s.get('cash_label')} Top 10% (Top10−Reg {s.get('gap_label')}{picks_sfx})"
+                f"{s_lbl} (Top 10% − Regular): {s.get('tickets_label')} Reg / "
+                f"{s.get('cash_label')} Top 10% on {pct_side} (Gap {gap_dir_lbl}{picks_sfx})"
             )
         else:
             s["table_label"] = s_lbl
