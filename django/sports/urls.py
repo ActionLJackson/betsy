@@ -54,11 +54,6 @@ urlpatterns = [
         name='bovada_bet_prep',
     ),
     path(
-        'api/games/<int:sports_data_id>/covers-odds-embed/',
-        views.covers_odds_embed,
-        name='covers_odds_embed',
-    ),
-    path(
         'underdog-bet/<int:mid>/',
         views.underdog_bet_prep,
         name='underdog_bet_prep',

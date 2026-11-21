@@ -4564,78 +4564,6 @@ def _resolve_covers_odds_url(sports_data_id, raw_game=None):
 
 
 @login_required
-def covers_odds_embed(request, sports_data_id):
-    """
-    Same-origin iframe proxy for the Covers Best Odds Picker & Exchange Prices page.
-    Bypasses Covers' X-Frame-Options: SAMEORIGIN / CSP frame-ancestors restriction by
-    fetching the matchup `/odds` HTML server-side, injecting `<base href="https://www.covers.com/" target="_blank">`
-    so all sportsbook/exchange click-through links open directly in a new tab, and trimming
-    outer site chrome so the embedded view focuses on the Best Odds comparison table.
-    """
-    import requests as ext_requests
-    from django.views.decorators.clickjacking import xframe_options_sameorigin
-
-    target_url = _resolve_covers_odds_url(sports_data_id)
-    try:
-        resp = ext_requests.get(
-            target_url,
-            headers={
-                "User-Agent": (
-                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-                ),
-                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                "Accept-Language": "en-US,en;q=0.9",
-            },
-            timeout=12,
-        )
-        html_text = resp.text or ""
-    except Exception as exc:
-        fallback_html = f"""<!doctype html>
-<html><body style="background:#0f172a;color:#f8fafc;font-family:sans-serif;padding:1.5rem;text-align:center;">
-  <p>Could not load inline Covers Odds view ({exc}).</p>
-  <p><a href="{target_url}" target="_blank" rel="noopener" style="color:#38bdf8;font-weight:700;">↗ Open Covers Best Odds Picker in New Tab</a></p>
-</body></html>"""
-        out = HttpResponse(fallback_html)
-        out["X-Frame-Options"] = "SAMEORIGIN"
-        return out
-
-    # Strip meta CSP tags if any
-    html_text = re.sub(
-        r'<meta[^>]+http-equiv=["\']?Content-Security-Policy["\']?[^>]*>',
-        "",
-        html_text,
-        flags=re.IGNORECASE,
-    )
-
-    inject_head = """
-    <base href="https://www.covers.com/" target="_blank">
-    <style>
-      #CybotCookiebotDialog, #CybotCookiebotDialogBodyUnderlay,
-      .covers-GlobalHeader, header.covers-header, #covers-header,
-      .covers-CoversSubNav, footer, .covers-GlobalFooter,
-      #Commercial_Interlinking, .cover-CoversMatchupHub-SidebarBrick {
-        display: none !important;
-      }
-      body {
-        padding-top: 0 !important;
-        margin-top: 0 !important;
-      }
-    </style>
-    """
-    if "<head>" in html_text:
-        html_text = html_text.replace("<head>", "<head>" + inject_head, 1)
-    elif "<HEAD>" in html_text:
-        html_text = html_text.replace("<HEAD>", "<HEAD>" + inject_head, 1)
-    else:
-        html_text = inject_head + html_text
-
-    out = HttpResponse(html_text)
-    out["X-Frame-Options"] = "SAMEORIGIN"
-    return out
-
-
-@login_required
 def game_analysis_detail(request, sports_data_id, market, pick):
     if is_free_user(request.user, request):
         return render(request, "sports/beta_access.html")
@@ -4886,7 +4814,6 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         "delete_all_in_play_url": reverse("delete_all_live_in_play_game", args=[sports_data_id]),
         "bovada_prep_url": reverse("bovada_bet_prep", args=[sports_data_id]) + f"?stake=250&market={market}&pick={pick}",
         "covers_odds_url": _resolve_covers_odds_url(sports_data_id, raw_game=context_data or game),
-        "covers_embed_url": reverse("covers_odds_embed", args=[sports_data_id]) if sports_data_id else "",
         "continue_conversation_url": reverse("continue_game_conversation", args=[sports_data_id]),
         "similar_games_url": reverse("find_similar_historical_games_api", args=[sports_data_id]),
         "is_open_mode": True,
@@ -5083,7 +5010,6 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         "delete_all_in_play_url": reverse("delete_all_live_in_play_game", args=[snapshot.sports_data_id]) if snapshot.sports_data_id else "",
         "bovada_prep_url": reverse("bovada_bet_prep", args=[snapshot.sports_data_id]) + f"?stake=250&market={snapshot.market}&pick={snapshot.pick}",
         "covers_odds_url": _resolve_covers_odds_url(snapshot.sports_data_id, raw_game=current_game or eval_game),
-        "covers_embed_url": reverse("covers_odds_embed", args=[snapshot.sports_data_id]) if snapshot.sports_data_id else "",
         "continue_conversation_url": reverse("continue_analysis_conversation", args=[snapshot.id]) if snapshot.id else "",
         "similar_games_url": reverse("find_similar_historical_games_api", args=[snapshot.sports_data_id]) if snapshot.sports_data_id else "",
         "is_open_mode": bool((request.GET.get("mode") or "").strip().lower() == "open"),
