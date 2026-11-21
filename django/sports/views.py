@@ -7453,37 +7453,54 @@ def _extract_handicap_features_from_text(text: str) -> set:
     return found
 
 
+@csrf_exempt
 @login_required
 def find_similar_historical_games_api(request, sports_data_id):
     """
     Finds the Top-N (default 10) most similar settled historical games to `sports_data_id`
-    based on:
-      1) Pre-Handicap Quantitative Profile: Pikkit volume, Total Gap, Avg Gap/Source,
-         per-book sharp/retail gaps (Circa, DK, Pikkit, MGM, SBD, PP), line movements/RLM,
-         bet type, and spread/total line range.
-      2) Post-Handicap Text-Adjusted Similarity: compares AI handicap text concepts/keywords
+    ordered ascending by weighted multi-factor feature `distance`:
+      1) Main Quantitative Factors: Spread/Total/ML Line, Total Gap, Avg Gap/Source,
+         Circa Sharp Gap, DK Gap & Retail Tickets %, Pikkit Handle Volume, and Line Move / RLM.
+      2) Post-Handicap Qualitative Factors: compares AI handicap text concepts/keywords
          from the current game's analysis/conversation against historical handicap texts
-         (from GameAnalysisSnapshot / temp.picks) and synthesized archetype tags,
-         allowing the Top-N ranking and similarity % to shift slightly post-handicap.
-      3) Common Historical Angle Summary: evaluates ATS (Home vs Road), Moneyline,
-         Over/Under, and Sharp Gap Direction across the Top N analogs to highlight the
-         strongest shared winning angle.
+         (from GameAnalysisSnapshot / temp.picks) and structural archetype tags.
+      3) Perspective-Aligned Cover Margin: evaluates both Original and Home↔Road Mirrored
+         orientations (for spread/moneyline) and computes exact Cover Margin on the target
+         wager perspective (`WIN` > 0, `LOSS` < 0, `PUSH` == 0).
     """
     import math
     from .analysis import fetch_game_context
     from .board import normalize_board_row
 
+    body_data = {}
+    if request.method == "POST" and request.body:
+        try:
+            parsed = json.loads(request.body.decode("utf-8", errors="replace"))
+            if isinstance(parsed, dict):
+                body_data = parsed
+        except Exception:
+            body_data = {}
+
+    def _param(key, default=""):
+        val = body_data.get(key)
+        if val is None or val == "":
+            val = request.POST.get(key)
+        if val is None or val == "":
+            val = request.GET.get(key)
+        return val if (val is not None and val != "") else default
+
     try:
-        top_n = int(request.GET.get("n") or request.POST.get("n") or 10)
+        top_n = int(_param("n", 10))
     except (TypeError, ValueError):
         top_n = 10
     top_n = max(3, min(25, top_n))
 
-    focus_market = (request.GET.get("market") or request.POST.get("market") or "spread").strip().lower()
+    focus_market = str(_param("market", "spread")).strip().lower()
     if focus_market not in ("spread", "moneyline", "total"):
         focus_market = "spread"
 
-    extra_handicap_text = (request.GET.get("handicap_text") or request.POST.get("handicap_text") or "").strip()
+    requested_pick = str(_param("pick", "")).strip().lower()
+    extra_handicap_text = str(_param("handicap_text", "")).strip()
 
     target_raw = fetch_game_context(sports_data_id)
     if not target_raw:
@@ -7492,7 +7509,7 @@ def find_similar_historical_games_api(request, sports_data_id):
     target_norm = normalize_board_row(target_raw)
     sport = (target_norm.get("sport_prefix") or target_raw.get("sport") or "").strip().upper()
 
-    def _extract_quant_vector(row_dict, mkt_key):
+    def _extract_quant_vector(row_dict, mkt_key, flipped=False):
         def _f(k):
             v = row_dict.get(k)
             try:
@@ -7522,6 +7539,9 @@ def find_similar_historical_games_api(request, sports_data_id):
             t_val = _f(f"tickets_{b}{suffix}")
             c_val = _f(f"cash_{b}{suffix}")
             if t_val is not None and c_val is not None and not (t_val == 0 and c_val == 0):
+                if flipped and mkt_key != "total":
+                    t_val = 100.0 - t_val
+                    c_val = 100.0 - c_val
                 g = c_val - t_val
                 book_gaps[b] = g
                 total_gap += g
@@ -7533,9 +7553,26 @@ def find_similar_historical_games_api(request, sports_data_id):
         vol = _f("total_wagered_pk") or 0.0
         log_vol = math.log10(max(vol, 100.0))
         lm_pct = _f(lm_col) or 0.0
-        line_val = _f(line_col) or 0.0
-        sp_line = _f("line_spread_dk") or 0.0
-        tot_line = _f("line_total_dk") or 0.0
+        if flipped and mkt_key != "total":
+            lm_pct = -lm_pct
+
+        sp_line = _f("line_spread_dk")
+        if sp_line is None:
+            sp_line = _f("close_spread_pk") or _f("close") or 0.0
+        if flipped:
+            sp_line = -sp_line
+
+        tot_line = _f("line_total_dk")
+        if tot_line is None:
+            tot_line = _f("close_total_pk") or _f("close_t") or _f("total") or 0.0
+
+        ml_line = _f("line_moneyline_dk")
+        if ml_line is None:
+            ml_line = _f("close_ml_pk") or _f("close_ml") or 0.0
+        if flipped and ml_line:
+            ml_line = -ml_line
+
+        line_val = tot_line if mkt_key == "total" else (ml_line if mkt_key == "moneyline" else sp_line)
 
         is_rlm = False
         if abs(lm_pct) >= 1.5 and retail_tix_vals:
@@ -7549,22 +7586,56 @@ def find_similar_historical_games_api(request, sports_data_id):
             "avg_gap": avg_gap,
             "src_count": src_count,
             "book_gaps": book_gaps,
+            "circa_gap": book_gaps.get("circa"),
+            "dk_gap": book_gaps.get("dk"),
             "retail_avg": retail_avg,
             "vol": vol,
             "log_vol": log_vol,
             "lm_pct": lm_pct,
             "is_rlm": is_rlm,
-            "line_val": line_val,
+            "line_val": line_val or 0.0,
             "sp_line": sp_line,
             "tot_line": tot_line,
+            "ml_line": ml_line,
         }
 
-    target_vec = _extract_quant_vector(target_raw, focus_market)
+    target_vec = _extract_quant_vector(target_raw, focus_market, flipped=False)
+
+    # Determine target wager perspective (`home`/`away` for spread & ML, `over`/`under` for total)
+    if focus_market == "total":
+        if requested_pick in ("over", "under"):
+            focus_pick = requested_pick
+        else:
+            focus_pick = "over" if target_vec["total_gap"] >= 0 else "under"
+        t_tot_lbl = f"{target_vec['tot_line']:g}" if target_vec["tot_line"] else "Total"
+        perspective_label = f"{focus_pick.upper()} {t_tot_lbl}"
+        target_line_display = f"O/U {t_tot_lbl}"
+    elif focus_market == "moneyline":
+        if requested_pick in ("home", "away"):
+            focus_pick = requested_pick
+        else:
+            focus_pick = "home" if target_vec["total_gap"] >= 0 else "away"
+        t_team = target_raw.get("home_team", "Home") if focus_pick == "home" else target_raw.get("away_team", "Road")
+        perspective_label = f"{t_team} ({'Home' if focus_pick == 'home' else 'Road'} ML)"
+        target_line_display = f"Home {target_vec['ml_line']:+g}" if target_vec["ml_line"] else (f"Home {target_vec['sp_line']:+g}" if target_vec["sp_line"] else "PK")
+    else:
+        if requested_pick in ("home", "away"):
+            focus_pick = requested_pick
+        else:
+            focus_pick = "home" if target_vec["total_gap"] >= 0 else "away"
+        if focus_pick == "home":
+            sp_disp = f"{target_vec['sp_line']:+g}" if target_vec["sp_line"] else "PK"
+            perspective_label = f"{target_raw.get('home_team', 'Home')} ({sp_disp})"
+            target_line_display = f"Home {sp_disp}"
+        else:
+            sp_disp = f"{-target_vec['sp_line']:+g}" if target_vec["sp_line"] else "PK"
+            perspective_label = f"{target_raw.get('away_team', 'Road')} ({sp_disp})"
+            target_line_display = f"Road {sp_disp}"
 
     # Collect current game's AI handicap text (if any)
     current_handicap_chunks = []
     if extra_handicap_text:
-        current_handicap_chunks.append(extra_handicap_text)
+        current_handicap_chunks.append(extra_handicap_text[:15000])
     try:
         snaps = list(
             GameAnalysisSnapshot.objects.filter(sports_data_id=sports_data_id)
@@ -7586,6 +7657,20 @@ def find_similar_historical_games_api(request, sports_data_id):
     current_kw_set = _extract_handicap_features_from_text(current_handicap_text)
     has_current_handicap = len(current_kw_set) >= 3
 
+    # Synthesize readable factor pills for target game
+    target_factor_pills = []
+    if target_vec["is_rlm"]:
+        target_factor_pills.append("RLM")
+    if target_vec["circa_gap"] is not None and abs(target_vec["circa_gap"]) >= 18:
+        target_factor_pills.append("Circa Sharp")
+    if target_vec["retail_avg"] >= 65 or target_vec["retail_avg"] <= 35:
+        target_factor_pills.append("Heavy Public")
+    if target_vec["vol"] >= 100000:
+        target_factor_pills.append("High Vol")
+    for kw in sorted(current_kw_set):
+        if kw in _HANDICAP_CONCEPT_KEYWORDS and kw not in ("tickets", "handle", "public", "sharp") and len(target_factor_pills) < 5:
+            target_factor_pills.append(kw)
+
     # Query settled historical games in the same sport
     hist_rows = []
     try:
@@ -7598,9 +7683,15 @@ def find_similar_historical_games_api(request, sports_data_id):
                     d.home_team,
                     d.away_score,
                     d.home_score,
+                    d.is_overtime,
+                    d.away_reg_score,
+                    d.home_reg_score,
                     d.line_spread_dk,
                     d.line_moneyline_dk,
                     d.line_total_dk,
+                    d.close_spread_pk,
+                    d.close_ml_pk,
+                    d.close_total_pk,
                     d.total_wagered_pk,
                     d.num_bets_pk,
                     d.lm_spread_change_pk,
@@ -7638,7 +7729,7 @@ def find_similar_historical_games_api(request, sports_data_id):
                       OR d.tickets_dk_ml IS NOT NULL
                   )
                 ORDER BY d.date DESC
-                LIMIT 1500
+                LIMIT 1600
             """, [sport, sports_data_id])
             cols = [c[0] for c in cur.description]
             for r in cur.fetchall():
@@ -7646,7 +7737,7 @@ def find_similar_historical_games_api(request, sports_data_id):
     except Exception as exc:
         return JsonResponse({"ok": False, "error": str(exc)}, status=500)
 
-    # Fetch stored handicap texts for candidate historical games from GameAnalysisSnapshot & temp.picks
+    # Fetch stored handicap texts for candidate historical games
     hist_ids = [r["id"] for r in hist_rows]
     hist_text_map = {}
     if hist_ids:
@@ -7675,164 +7766,255 @@ def find_similar_historical_games_api(request, sports_data_id):
         except Exception:
             pass
 
-    scored_candidates = []
+    line_scale = 18.0 if focus_market == "total" and sport in ("NBA", "CBB", "WNBA") else (
+        10.0 if sport in ("NBA", "CBB", "WNBA", "NFL", "CFB") else 3.0
+    )
+    margin_glow_scale = (
+        18.0 if sport in ("NBA", "CBB", "WNBA")
+        else (14.0 if sport in ("NFL", "CFB") else 3.5)
+    )
+
+    orientations = (False,) if focus_market == "total" else (False, True)
+    best_by_game_id = {}
+
     for hrow in hist_rows:
-        hvec = _extract_quant_vector(hrow, focus_market)
-        if hvec["src_count"] == 0:
-            continue
-
-        # 1. Total Gap & Direction similarity (0..100)
-        gap_diff = abs(target_vec["total_gap"] - hvec["total_gap"])
-        same_sign = (target_vec["total_gap"] * hvec["total_gap"]) > 0 or (abs(target_vec["total_gap"]) < 5 and abs(hvec["total_gap"]) < 5)
-        gap_sim = max(0.0, 100.0 - (gap_diff * 0.75))
-        if not same_sign:
-            gap_sim *= 0.65
-
-        # 2. Avg Gap/Source & Per-Book Sharp Profile similarity (0..100)
-        avg_diff = abs(target_vec["avg_gap"] - hvec["avg_gap"])
-        avg_sim = max(0.0, 100.0 - (avg_diff * 2.4))
-        shared_books = set(target_vec["book_gaps"].keys()) & set(hvec["book_gaps"].keys())
-        if shared_books:
-            b_diffs = [abs(target_vec["book_gaps"][b] - hvec["book_gaps"][b]) for b in shared_books]
-            book_sim = max(0.0, 100.0 - (sum(b_diffs) / len(b_diffs)) * 1.8)
-            profile_sim = 0.55 * avg_sim + 0.45 * book_sim
-        else:
-            profile_sim = avg_sim
-
-        # 3. Line Movement & RLM similarity (0..100)
-        lm_diff = abs(target_vec["lm_pct"] - hvec["lm_pct"])
-        lm_sim = max(0.0, 100.0 - (lm_diff * 2.2))
-        if target_vec["is_rlm"] == hvec["is_rlm"]:
-            lm_sim = min(100.0, lm_sim + 8.0)
-
-        # 4. Volume similarity (0..100)
-        vol_diff = abs(target_vec["log_vol"] - hvec["log_vol"])
-        vol_sim = max(0.0, 100.0 - (vol_diff * 28.0))
-
-        # 5. Line Context similarity (0..100)
-        sp_diff = abs(abs(target_vec["sp_line"]) - abs(hvec["sp_line"]))
-        tot_diff = abs(target_vec["tot_line"] - hvec["tot_line"]) if (target_vec["tot_line"] and hvec["tot_line"]) else 0.0
-        line_sim = max(0.0, 100.0 - (sp_diff * 4.5 + tot_diff * 1.2))
-
-        pre_sim = (
-            0.32 * gap_sim
-            + 0.26 * profile_sim
-            + 0.18 * lm_sim
-            + 0.14 * vol_sim
-            + 0.10 * line_sim
-        )
-        pre_sim = round(max(12.0, min(99.4, pre_sim)), 1)
-
-        # Build archetype + handicap text keyword set for Post-Handicap similarity
         h_text = hist_text_map.get(hrow["id"], "")
-        h_kw = _extract_handicap_features_from_text(h_text)
-        # Synthesize structural handicap concept tags so even games without stored prose participate
-        if hvec["is_rlm"]:
-            h_kw.update({"rlm", "reverse line", "public", "sharp"})
-        if abs(hvec["book_gaps"].get("circa", 0)) >= 20:
-            h_kw.update({"circa", "divergence", "sharp"})
-        if hvec["retail_avg"] >= 65 or hvec["retail_avg"] <= 35:
-            h_kw.update({"public", "consensus", "tickets"})
-        if hvec["vol"] >= 100000:
-            h_kw.update({"handle", "whale", "late money"})
-        if abs(hvec["sp_line"]) <= 3.0:
-            h_kw.update({"close game"})
-        elif abs(hvec["sp_line"]) >= 8.5:
-            h_kw.update({"favorite", "underdog", "blowout"})
+        base_h_kw = _extract_handicap_features_from_text(h_text)
 
-        if has_current_handicap and current_kw_set:
-            overlap = current_kw_set & h_kw
-            union_sz = max(1, len(current_kw_set | h_kw))
-            jaccard = len(overlap) / union_sz
-            concept_coverage = len(overlap) / max(1, min(len(current_kw_set), 12))
-            text_sim = min(99.0, 45.0 + (0.5 * jaccard + 0.5 * concept_coverage) * 55.0)
-            post_sim = round(0.76 * pre_sim + 0.24 * text_sim, 1)
-            shared_concepts = sorted(list(overlap))[:5]
-        else:
-            text_sim = pre_sim
-            post_sim = pre_sim
-            shared_concepts = []
+        for flipped in orientations:
+            hvec = _extract_quant_vector(hrow, focus_market, flipped=flipped)
+            if hvec["src_count"] == 0:
+                continue
+            if focus_market == "total" and not hvec["tot_line"]:
+                continue
 
-        # Grade outcomes for this historical game
-        away_sc = float(hrow["away_score"])
-        home_sc = float(hrow["home_score"])
-        sp_val = hvec["sp_line"]
-        tot_val = hvec["tot_line"]
+            # Standardized factor deltas (0 = identical)
+            gap_diff = abs(target_vec["total_gap"] - hvec["total_gap"]) / 55.0
+            same_sign = (target_vec["total_gap"] * hvec["total_gap"]) >= 0 or (
+                abs(target_vec["total_gap"]) < 6 and abs(hvec["total_gap"]) < 6
+            )
+            if not same_sign:
+                gap_diff += 0.45
 
-        # Note: in sports.data, line_spread_dk is home spread (negative = home favorite)
-        ats_outcome = "UNGRADED"
-        ats_winner_label = "—"
-        if sp_val != 0 or away_sc != home_sc:
-            adj_home = home_sc + sp_val
-            if adj_home > away_sc:
-                ats_outcome = "HOME"
-                ats_winner_label = f"Home ATS ({hrow['home_team']} {sp_val:+g})"
-            elif adj_home < away_sc:
-                ats_outcome = "AWAY"
-                ats_winner_label = f"Road ATS ({hrow['away_team']} {-sp_val:+g})"
+            avg_diff = abs(target_vec["avg_gap"] - hvec["avg_gap"]) / 16.0
+
+            if target_vec["circa_gap"] is not None and hvec["circa_gap"] is not None:
+                circa_diff = abs(target_vec["circa_gap"] - hvec["circa_gap"]) / 28.0
+            elif target_vec["circa_gap"] is not None or hvec["circa_gap"] is not None:
+                known_c = target_vec["circa_gap"] if target_vec["circa_gap"] is not None else hvec["circa_gap"]
+                ref_g = hvec["avg_gap"] if target_vec["circa_gap"] is not None else target_vec["avg_gap"]
+                circa_diff = abs(known_c - ref_g) / 28.0 + 0.12
             else:
-                ats_outcome = "PUSH"
-                ats_winner_label = "ATS Push"
+                circa_diff = avg_diff
 
-        ml_outcome = "HOME" if home_sc > away_sc else ("AWAY" if away_sc > home_sc else "PUSH")
-        ml_winner_label = f"Home ML ({hrow['home_team']})" if ml_outcome == "HOME" else (f"Road ML ({hrow['away_team']})" if ml_outcome == "AWAY" else "Tie")
+            retail_diff = abs(target_vec["retail_avg"] - hvec["retail_avg"]) / 24.0
+            lm_diff = abs(target_vec["lm_pct"] - hvec["lm_pct"]) / 14.0 + (
+                0.0 if target_vec["is_rlm"] == hvec["is_rlm"] else 0.30
+            )
+            vol_diff = abs(target_vec["log_vol"] - hvec["log_vol"]) / 1.45
 
-        tot_outcome = "UNGRADED"
-        tot_winner_label = "—"
-        combined_pts = away_sc + home_sc
-        if tot_val > 0:
-            if combined_pts > tot_val:
-                tot_outcome = "OVER"
-                tot_winner_label = f"OVER {tot_val:g} ({combined_pts:g} pts)"
-            elif combined_pts < tot_val:
-                tot_outcome = "UNDER"
-                tot_winner_label = f"UNDER {tot_val:g} ({combined_pts:g} pts)"
+            if focus_market == "total":
+                line_diff = abs(target_vec["tot_line"] - hvec["tot_line"]) / max(line_scale, 1.0)
             else:
-                tot_outcome = "PUSH"
-                tot_winner_label = f"Total Push ({tot_val:g})"
+                line_diff = abs(target_vec["sp_line"] - hvec["sp_line"]) / max(line_scale, 1.0)
 
-        dt_obj = hrow.get("date")
-        date_str = dt_obj.strftime("%Y-%m-%d") if dt_obj else ""
+            pre_dist = math.sqrt(
+                0.25 * (gap_diff ** 2)
+                + 0.18 * (avg_diff ** 2)
+                + 0.18 * (circa_diff ** 2)
+                + 0.10 * (retail_diff ** 2)
+                + 0.12 * (lm_diff ** 2)
+                + 0.08 * (vol_diff ** 2)
+                + 0.09 * (line_diff ** 2)
+            )
 
-        scored_candidates.append({
-            "id": hrow["id"],
-            "date": date_str,
-            "matchup": f"{hrow['away_team']} at {hrow['home_team']}",
-            "away_team": hrow["away_team"],
-            "home_team": hrow["home_team"],
-            "score_label": f"{int(away_sc)}-{int(home_sc)}",
-            "total_gap": round(hvec["total_gap"], 1),
-            "total_gap_label": f"{hvec['total_gap']:+.0f}%",
-            "avg_gap": round(hvec["avg_gap"], 1),
-            "avg_gap_label": f"{hvec['avg_gap']:+.1f}%",
-            "volume_label": f"${hvec['vol']:,.0f}" if hvec["vol"] >= 1000 else ("$0" if not hvec["vol"] else f"${hvec['vol']:.0f}"),
-            "lm_label": f"{hvec['lm_pct']:+.1f}%{' (RLM)' if hvec['is_rlm'] else ''}",
-            "line_spread_label": f"{sp_val:+g}" if sp_val else "PK",
-            "line_total_label": f"{tot_val:g}" if tot_val else "—",
-            "pre_similarity_pct": pre_sim,
-            "post_similarity_pct": post_sim,
-            "has_stored_handicap": bool(h_text),
-            "shared_concepts": shared_concepts,
-            "ats_outcome": ats_outcome,
-            "ats_winner_label": ats_winner_label,
-            "ml_outcome": ml_outcome,
-            "ml_winner_label": ml_winner_label,
-            "tot_outcome": tot_outcome,
-            "tot_winner_label": tot_winner_label,
-        })
+            h_kw = set(base_h_kw)
+            if hvec["is_rlm"]:
+                h_kw.update({"rlm", "reverse line", "public", "sharp"})
+            if abs(hvec["circa_gap"] or 0) >= 18:
+                h_kw.update({"circa", "divergence", "sharp"})
+            if hvec["retail_avg"] >= 65 or hvec["retail_avg"] <= 35:
+                h_kw.update({"public", "consensus", "tickets"})
+            if hvec["vol"] >= 100000:
+                h_kw.update({"handle", "whale", "late money"})
+            if abs(hvec["sp_line"]) <= 3.0:
+                h_kw.update({"close game"})
+            elif abs(hvec["sp_line"]) >= 8.5:
+                h_kw.update({"favorite", "underdog", "blowout"})
 
-    # Compute Pre-Handicap ranks first
-    scored_candidates.sort(key=lambda x: x["pre_similarity_pct"], reverse=True)
+            if has_current_handicap and current_kw_set:
+                overlap = current_kw_set & h_kw
+                union_sz = max(1, len(current_kw_set | h_kw))
+                jaccard = len(overlap) / union_sz
+                concept_cov = len(overlap) / max(1, min(len(current_kw_set), 12))
+                text_match = min(1.0, 0.5 * jaccard + 0.5 * concept_cov)
+                text_dist = max(0.0, 1.0 - text_match)
+                post_dist = 0.80 * pre_dist + 0.20 * text_dist
+                shared_concepts = [
+                    c for c in sorted(overlap)
+                    if c not in ("tickets", "handle", "public", "sharp")
+                ][:4]
+            else:
+                post_dist = pre_dist
+                shared_concepts = []
+
+            factor_tags = []
+            if hvec["is_rlm"]:
+                factor_tags.append("RLM")
+            if hvec["circa_gap"] is not None and abs(hvec["circa_gap"]) >= 18:
+                factor_tags.append("Circa Sharp")
+            if hvec["retail_avg"] >= 65 or hvec["retail_avg"] <= 35:
+                factor_tags.append("Heavy Public")
+            for sc in shared_concepts:
+                if sc not in factor_tags and len(factor_tags) < 4:
+                    factor_tags.append(sc)
+
+            pre_sim = round(max(5.0, min(99.6, 100.0 * math.exp(-0.72 * pre_dist))), 1)
+            post_sim = round(max(5.0, min(99.6, 100.0 * math.exp(-0.72 * post_dist))), 1)
+
+            raw_away_sc = float(hrow["away_score"])
+            raw_home_sc = float(hrow["home_score"])
+            eff_away_sc = raw_home_sc if flipped else raw_away_sc
+            eff_home_sc = raw_away_sc if flipped else raw_home_sc
+            eff_away_team = hrow["home_team"] if flipped else hrow["away_team"]
+            eff_home_team = hrow["away_team"] if flipped else hrow["home_team"]
+            sp_val = hvec["sp_line"]
+            tot_val = hvec["tot_line"]
+
+            # Perspective-aligned Cover Margin (>0 = WIN, <0 = LOSS, 0 = PUSH)
+            cover_margin = None
+            cover_status = "UNGRADED"
+            if focus_market == "total":
+                if tot_val > 0:
+                    comb = raw_away_sc + raw_home_sc
+                    cover_margin = round((comb - tot_val) if focus_pick == "over" else (tot_val - comb), 1)
+                line_col_label = f"O/U {tot_val:g}" if tot_val else "—"
+            elif focus_market == "moneyline":
+                cover_margin = round((eff_home_sc - eff_away_sc) if focus_pick == "home" else (eff_away_sc - eff_home_sc), 1)
+                ml_v = hvec["ml_line"]
+                line_col_label = f"ML {ml_v:+g}" if ml_v else (f"Sp {sp_val:+g}" if sp_val else "PK")
+            else:
+                if focus_pick == "home":
+                    cover_margin = round((eff_home_sc - eff_away_sc) + sp_val, 1)
+                    line_col_label = f"Home {sp_val:+g}" if sp_val else "PK"
+                else:
+                    cover_margin = round((eff_away_sc - eff_home_sc) - sp_val, 1)
+                    line_col_label = f"Road {-sp_val:+g}" if sp_val else "PK"
+
+            if cover_margin is not None:
+                if cover_margin > 0:
+                    cover_status = "WIN"
+                elif cover_margin < 0:
+                    cover_status = "LOSS"
+                else:
+                    cover_status = "PUSH"
+
+            # Standard game outcomes for angle summary
+            ats_outcome = "UNGRADED"
+            ats_winner_label = "—"
+            if sp_val != 0 or eff_away_sc != eff_home_sc:
+                adj_home = eff_home_sc + sp_val
+                if adj_home > eff_away_sc:
+                    ats_outcome = "HOME"
+                    ats_winner_label = f"Home ATS ({eff_home_team} {sp_val:+g})"
+                elif adj_home < eff_away_sc:
+                    ats_outcome = "AWAY"
+                    ats_winner_label = f"Road ATS ({eff_away_team} {-sp_val:+g})"
+                else:
+                    ats_outcome = "PUSH"
+                    ats_winner_label = "ATS Push"
+
+            ml_outcome = "HOME" if eff_home_sc > eff_away_sc else ("AWAY" if eff_away_sc > eff_home_sc else "PUSH")
+            ml_winner_label = f"Home ML ({eff_home_team})" if ml_outcome == "HOME" else (f"Road ML ({eff_away_team})" if ml_outcome == "AWAY" else "Tie")
+
+            tot_outcome = "UNGRADED"
+            tot_winner_label = "—"
+            combined_pts = raw_away_sc + raw_home_sc
+            if tot_val > 0:
+                if combined_pts > tot_val:
+                    tot_outcome = "OVER"
+                    tot_winner_label = f"OVER {tot_val:g} ({combined_pts:g})"
+                elif combined_pts < tot_val:
+                    tot_outcome = "UNDER"
+                    tot_winner_label = f"UNDER {tot_val:g} ({combined_pts:g})"
+                else:
+                    tot_outcome = "PUSH"
+                    tot_winner_label = f"Push ({tot_val:g})"
+
+            dt_obj = hrow.get("date")
+            date_str = dt_obj.strftime("%Y-%m-%d") if dt_obj else ""
+
+            circa_lbl = f"{hvec['circa_gap']:+.0f}%" if hvec["circa_gap"] is not None else "—"
+            dk_part = f" ({hvec['dk_gap']:+.0f}% DK)" if hvec["dk_gap"] is not None else ""
+            retail_lbl = f"{hvec['retail_avg']:.0f}% Tix{dk_part}"
+
+            cand_entry = {
+                "id": hrow["id"],
+                "date": date_str,
+                "matchup": f"{hrow['away_team']} @ {hrow['home_team']}",
+                "away_team": hrow["away_team"],
+                "home_team": hrow["home_team"],
+                "is_mirrored": flipped,
+                "went_to_ot": bool(hrow.get("is_overtime")),
+                "score_label": f"{int(raw_away_sc)}-{int(raw_home_sc)}{' (OT)' if hrow.get('is_overtime') else ''}",
+                "line_focus_label": line_col_label,
+                "line_spread_label": f"{sp_val:+g}" if sp_val else "PK",
+                "line_total_label": f"{tot_val:g}" if tot_val else "—",
+                "total_gap": round(hvec["total_gap"], 1),
+                "total_gap_label": f"{hvec['total_gap']:+.0f}%",
+                "avg_gap": round(hvec["avg_gap"], 1),
+                "avg_gap_label": f"{hvec['avg_gap']:+.1f}%",
+                "circa_gap": round(hvec["circa_gap"], 1) if hvec["circa_gap"] is not None else None,
+                "circa_gap_label": circa_lbl,
+                "retail_avg": round(hvec["retail_avg"], 1),
+                "retail_label": retail_lbl,
+                "volume_label": f"${hvec['vol']:,.0f}" if hvec["vol"] >= 1000 else ("$0" if not hvec["vol"] else f"${hvec['vol']:.0f}"),
+                "lm_label": f"{hvec['lm_pct']:+.1f}%{' (RLM)' if hvec['is_rlm'] else ''}",
+                "pre_distance": round(pre_dist, 3),
+                "distance": round(post_dist, 3),
+                "pre_similarity_pct": pre_sim,
+                "post_similarity_pct": post_sim,
+                "has_stored_handicap": bool(h_text),
+                "shared_concepts": shared_concepts,
+                "factor_tags": factor_tags,
+                "cover_margin": cover_margin,
+                "cover_margin_label": (f"{cover_margin:+.1f}" if cover_margin != 0 else "0.0") if cover_margin is not None else "—",
+                "cover_status": cover_status,
+                "ats_outcome": ats_outcome,
+                "ats_winner_label": ats_winner_label,
+                "ml_outcome": ml_outcome,
+                "ml_winner_label": ml_winner_label,
+                "tot_outcome": tot_outcome,
+                "tot_winner_label": tot_winner_label,
+            }
+
+            prev = best_by_game_id.get(hrow["id"])
+            if prev is None or cand_entry["distance"] < prev["distance"]:
+                best_by_game_id[hrow["id"]] = cand_entry
+
+    scored_candidates = list(best_by_game_id.values())
+
+    # Pre-Handicap distance rank first
+    scored_candidates.sort(key=lambda x: x["pre_distance"])
     for idx, item in enumerate(scored_candidates):
         item["pre_rank"] = idx + 1
 
-    # Now sort by Post-Handicap similarity (which equals Pre-Handicap if no handicap text yet)
-    scored_candidates.sort(key=lambda x: (x["post_similarity_pct"], x["pre_similarity_pct"]), reverse=True)
+    # Order strictly ascending by final multi-factor `distance`
+    scored_candidates.sort(key=lambda x: (x["distance"], x["pre_distance"]))
     for idx, item in enumerate(scored_candidates):
         item["post_rank"] = idx + 1
         item["rank_shift"] = item["pre_rank"] - item["post_rank"]
 
     top_games = scored_candidates[:top_n]
+
+    # Perspective Cover Margin Record & Average across Top N
+    persp_wins = sum(1 for g in top_games if g["cover_status"] == "WIN")
+    persp_losses = sum(1 for g in top_games if g["cover_status"] == "LOSS")
+    persp_pushes = sum(1 for g in top_games if g["cover_status"] == "PUSH")
+    persp_decided = persp_wins + persp_losses
+    persp_win_pct = round(100.0 * persp_wins / persp_decided, 1) if persp_decided > 0 else 50.0
+    valid_margins = [g["cover_margin"] for g in top_games if g["cover_margin"] is not None]
+    avg_cover_margin = round(sum(valid_margins) / len(valid_margins), 2) if valid_margins else 0.0
 
     # Compute Common Historical Angles across Top N
     home_ats_w = sum(1 for g in top_games if g["ats_outcome"] == "HOME")
@@ -7925,26 +8107,46 @@ def find_similar_historical_games_api(request, sports_data_id):
     else:
         current_data_lean = "Neutral / Balanced Splits"
 
-    headline_summary = ""
-    if best_angle:
-        headline_summary = (
-            f"Across the Top {len(top_games)} most similar {sport} games, the strongest common angle is "
-            f"{best_angle['label']} at {best_angle['record']} ({best_angle['win_pct']}%). "
-            f"Current {focus_market.upper()} splits lean {current_data_lean} "
-            f"(Total Gap {target_vec['total_gap']:+.0f}%, Avg {target_vec['avg_gap']:+.1f}%/src)."
-        )
+    persp_rec_str = f"{persp_wins}-{persp_losses}" + (f"-{persp_pushes}" if persp_pushes else "")
+    headline_summary = (
+        f"Top {len(top_games)} nearest {sport} analogs for {perspective_label}: "
+        f"{persp_rec_str} ({persp_win_pct}%) with {avg_cover_margin:+.1f} avg cover margin."
+    )
+
+    t_circa_lbl = f"{target_vec['circa_gap']:+.0f}%" if target_vec["circa_gap"] is not None else "—"
+    t_dk_part = f" ({target_vec['dk_gap']:+.0f}% DK)" if target_vec["dk_gap"] is not None else ""
+    t_retail_lbl = f"{target_vec['retail_avg']:.0f}% Tix{t_dk_part}"
 
     return JsonResponse({
         "ok": True,
         "sport": sport,
         "focus_market": focus_market,
+        "focus_pick": focus_pick,
+        "perspective_label": perspective_label,
+        "margin_glow_scale": margin_glow_scale,
         "top_n": len(top_games),
         "has_post_handicap_adjustment": has_current_handicap,
+        "perspective_summary": {
+            "record": persp_rec_str,
+            "wins": persp_wins,
+            "losses": persp_losses,
+            "pushes": persp_pushes,
+            "win_pct": persp_win_pct,
+            "avg_cover_margin": avg_cover_margin,
+            "avg_cover_margin_label": f"{avg_cover_margin:+.1f}",
+        },
         "current_profile": {
+            "matchup": f"{target_raw.get('away_team', 'Away')} @ {target_raw.get('home_team', 'Home')}",
+            "line_focus_label": target_line_display,
+            "total_gap": round(target_vec["total_gap"], 1),
             "total_gap_label": f"{target_vec['total_gap']:+.0f}%",
+            "avg_gap": round(target_vec["avg_gap"], 1),
             "avg_gap_label": f"{target_vec['avg_gap']:+.1f}%",
+            "circa_gap_label": t_circa_lbl,
+            "retail_label": t_retail_lbl,
             "volume_label": f"${target_vec['vol']:,.0f}" if target_vec["vol"] >= 1000 else "$0",
             "lm_label": f"{target_vec['lm_pct']:+.1f}%{' (RLM)' if target_vec['is_rlm'] else ''}",
+            "factor_tags": target_factor_pills,
             "data_lean": current_data_lean,
         },
         "angles": angles,
