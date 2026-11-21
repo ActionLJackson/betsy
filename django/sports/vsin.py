@@ -2193,6 +2193,7 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
             db_row = c.fetchone()
 
             # Secondary lookup: if canonical mid was not found, check if pick already exists by (expert, clean_text)
+            # or by (expert, vsingameid/date, player_name) when a blog pick was seeded first with blog formatting.
             if not db_row:
                 clean_pick = re.sub(r'\[(.*?)\]\(/propicks/game/\?[^)]+\)', r'\1', pick_text or "")
                 clean_pick = re.sub(r'\(/propicks/game/\?[^)]+\)', '', clean_pick).strip()
@@ -2211,6 +2212,29 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
                     (expert, pick_text, clean_pick.lower()),
                 )
                 alt_row = c.fetchone()
+                if not alt_row and is_prop and gameid:
+                    lead_tok = re.sub(r"[^a-zA-Z0-9 ]", " ", clean_pick).split()
+                    lead_kw = " ".join(lead_tok[:2]).lower() if len(lead_tok) >= 2 else ""
+                    num_m = re.search(r"\b(?:OVER|UNDER)\s+(\d+(?:\.\d+)?)\b", clean_pick, re.IGNORECASE)
+                    line_tok = num_m.group(1) if num_m else ""
+                    if len(lead_kw) >= 4 and line_tok:
+                        c.execute(
+                            """
+                            SELECT mid, result, slack_message_id, prop, vsingameid
+                            FROM temp.picks
+                            WHERE LOWER(TRIM(expert_name)) = LOWER(TRIM(%s))
+                              AND prop IS TRUE
+                              AND (vsingameid = %s OR vsingameid LIKE 'ZACH_%%' OR vsingameid LIKE 'NIGEL_%%')
+                              AND LOWER(COALESCE(pick_text, '')) LIKE %s
+                              AND COALESCE(pick_text, '') LIKE %s
+                            ORDER BY (score_openai IS NOT NULL OR score_claude IS NOT NULL) DESC,
+                                     (slack_message_id IS NOT NULL) DESC,
+                                     created_at ASC
+                            LIMIT 1
+                            """,
+                            (expert, gameid, f"%{lead_kw}%", f"%{line_tok}%"),
+                        )
+                        alt_row = c.fetchone()
                 if alt_row:
                     alt_mid, alt_result, alt_slack_id, alt_prop, alt_vsingameid = alt_row
                     print(f"[vsin] Found existing pick with alt mid={alt_mid} -> migrating to canonical mid={mid} (vsingameid={gameid})")
@@ -2218,11 +2242,12 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
                         """
                         UPDATE temp.picks
                         SET mid = %s,
-                            vsingameid = COALESCE(NULLIF(vsingameid, ''), %s),
+                            vsingameid = %s,
+                            pick_text = %s,
                             sport = COALESCE(sport, %s)
                         WHERE mid = %s
                         """,
-                        (mid, gameid, sport, alt_mid),
+                        (mid, gameid or alt_vsingameid, strip_markdown_links(pick_text), sport, alt_mid),
                     )
                     db_row = (mid, alt_result, alt_slack_id, alt_prop)
 
@@ -2568,6 +2593,22 @@ def deduplicate_temp_picks(cursor):
                 # Group all Pikkit / DK Differential / Goldmine / Propawinnabaego props by (game, player, stat, direction)
                 # regardless of volatile slip count or percentage suffixes in pick_text!
                 by_expert_pick[("sys_prop", f"{sd_id}|{p_name}|{p_stat}|{p_dir}")].append(row)
+            elif row[17] and sd_id:
+                # For human expert player props on a known game (e.g. Zachary Cohen blog vs ProPicks format),
+                # group by (expert, sports_data_id, 2-word player prefix, OVER/UNDER, line) so blog and ProPicks
+                # wordings merge cleanly into the canonical ProPicks mid.
+                lead_toks = re.sub(r"[^a-zA-Z0-9 ]", " ", raw_text or "").split()
+                p_lead = " ".join(lead_toks[:2]).lower() if len(lead_toks) >= 2 else (p_name or (raw_text or "").lower())
+                m_ou = re.search(r"\b(OVER|UNDER)\s+(\d+(?:\.\d+)?)\b", raw_text or "", re.IGNORECASE)
+                if len(p_lead) >= 4 and m_ou:
+                    ou_dir = m_ou.group(1).upper()
+                    ou_line = m_ou.group(2)
+                    by_expert_pick[(exp_clean, f"prop|{sd_id}|{p_lead}|{ou_dir}|{ou_line}")].append(row)
+                else:
+                    clean_txt = re.sub(r'\[(.*?)\]\(/propicks/game/\?[^)]+\)', r'\1', raw_text or "")
+                    clean_txt = re.sub(r'\(/propicks/game/\?[^)]+\)', '', clean_txt)
+                    clean_txt = re.sub(r'\[DK Diff:[^\]]*\]', '', clean_txt, flags=re.IGNORECASE).strip().lower()
+                    by_expert_pick[(exp_clean, clean_txt)].append(row)
             else:
                 clean_txt = re.sub(r'\[(.*?)\]\(/propicks/game/\?[^)]+\)', r'\1', raw_text or "")
                 clean_txt = re.sub(r'\(/propicks/game/\?[^)]+\)', '', clean_txt)
@@ -2621,13 +2662,15 @@ def deduplicate_temp_picks(cursor):
             # 5. Has sports_data_id
             def score_row(r):
                 vs_id = (r[2] or "").strip()
-                canon_mid = pick_mid(vs_id, r[3], r[4]) if vs_id else None
+                p_txt = (r[4] or "").strip()
+                canon_mid = pick_mid(vs_id, r[3], p_txt) if vs_id else None
                 is_canonical = 1 if (canon_mid and r[0] == canon_mid) else 0
-                has_vs = 1 if vs_id else 0
+                is_propicks_fmt = 1 if (re.search(r"\([A-Za-z0-9 .'\-]+\)\s+(?:OVER|UNDER)\s+\d", p_txt) and "[" in p_txt) else 0
+                has_vs = 1 if (vs_id and not vs_id.startswith(("ZACH_", "NIGEL_"))) else 0
                 ai_field_count = sum(1 for val in list(r[6:15]) + list(r[19:28]) if val is not None)
                 has_result = 1 if r[16] is not None else 0
                 has_sd = 1 if r[1] is not None else 0
-                return (-is_canonical, -has_vs, -ai_field_count, -has_result, -has_sd, r[0])
+                return (-is_propicks_fmt, -is_canonical, -has_vs, -ai_field_count, -has_result, -has_sd, r[0])
 
             group.sort(key=score_row)
             best_row = list(group[0])
@@ -2668,7 +2711,7 @@ def deduplicate_temp_picks(cursor):
             "dk differential", "goldmine props", "propawinnabaego", "pikkit fade",
             "drchao", "jonathan davis", "jd",
         }
-        NON_VSIN_SOURCES = {"dk_diff", "pikkit_fade", "chao", "jd", "user_ai", "nhl_niche", "nba_live"}
+        NON_VSIN_SOURCES = {"dk_diff", "pikkit_fade", "chao", "jd", "user_ai", "nhl_niche", "nba_live", "vsin_blog"}
         cursor.execute("SELECT mid FROM temp.picks WHERE mid IS NOT NULL")
         existing_mids = {r[0] for r in cursor.fetchall()}
         cursor.execute(

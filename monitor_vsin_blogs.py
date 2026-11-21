@@ -670,41 +670,50 @@ def upsert_blog_pick_and_score_ai(
 
     with conn.cursor() as cur:
         # Check if expert already has a matching pick (either from this blog or from ProPicks)
-        cur.execute("SELECT mid, score_openai, score_claude, score_gemini, average_score, ai_summary FROM temp.picks WHERE vsingameid = %s LIMIT 1", (vsingameid,))
+        cur.execute(
+            "SELECT mid, score_openai, score_claude, score_gemini, average_score, ai_summary, pick_text "
+            "FROM temp.picks WHERE vsingameid = %s LIMIT 1",
+            (vsingameid,),
+        )
         row = cur.fetchone()
         if not row and sd_id:
-            # Check ProPicks duplicate for same expert + game + player/team prefix
+            # Check ProPicks duplicate for same expert + game + player/team prefix.
+            # Prefer rows that already have AI scores and oldest created_at so we never
+            # latch onto a transient un-scored duplicate row.
             lead_tok = re.sub(r"[^a-zA-Z0-9 ]", " ", core_play).split()
             lead_kw = " ".join(lead_tok[:2]).lower() if len(lead_tok) >= 2 else (lead_tok[0].lower() if lead_tok else "")
             if len(lead_kw) >= 4:
                 cur.execute(
                     """
-                    SELECT mid, score_openai, score_claude, score_gemini, average_score, ai_summary
+                    SELECT mid, score_openai, score_claude, score_gemini, average_score, ai_summary, pick_text
                     FROM temp.picks
                     WHERE sports_data_id = %s
                       AND LOWER(TRIM(expert_name)) = LOWER(%s)
                       AND prop IS NOT DISTINCT FROM %s
                       AND LOWER(COALESCE(pick_text, '')) LIKE %s
-                    ORDER BY created_at DESC LIMIT 1
+                    ORDER BY (score_openai IS NOT NULL OR score_claude IS NOT NULL OR score_gemini IS NOT NULL) DESC,
+                             created_at ASC
+                    LIMIT 1
                     """,
                     (sd_id, expert_name, is_prop, f"%{lead_kw}%"),
                 )
                 row = cur.fetchone()
 
         mid = int(row[0]) if row else gen_mid
+        preserved_pick_text = (row[6] or pick_text) if row else pick_text
         if not dry_run:
             cur.execute(
                 """
                 INSERT INTO temp.picks (
                     mid, vsingameid, sport, expert_name, pick_text, prop, prop_source, sports_data_id
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, 'vsin', %s)
+                VALUES (%s, %s, %s, %s, %s, %s, 'vsin_blog', %s)
                 ON CONFLICT (mid) DO UPDATE SET
                     sports_data_id = COALESCE(EXCLUDED.sports_data_id, temp.picks.sports_data_id),
                     sport = COALESCE(temp.picks.sport, EXCLUDED.sport),
                     modified_at = NOW()
                 """,
-                (mid, vsingameid, sport_code, expert_name, pick_text, is_prop, sd_id),
+                (mid, vsingameid, sport_code, expert_name, preserved_pick_text, is_prop, sd_id),
             )
 
         game_row = None
@@ -753,7 +762,9 @@ def upsert_blog_pick_and_score_ai(
                 cmd.extend(["--sports-data-id", str(sd_id)])
             subprocess.run(cmd, cwd=str(REPO_DIR), timeout=1200, check=False)
             with conn.cursor() as cur:
-                cur.execute("UPDATE temp.picks SET pick_text = %s WHERE mid = %s", (pick_text, mid))
+                # Restore the row's original pick_text (e.g. canonical ProPicks text) so we never
+                # clobber a ProPicks pick_text with blog formatting and trigger a dedup loop.
+                cur.execute("UPDATE temp.picks SET pick_text = %s WHERE mid = %s", (preserved_pick_text, mid))
 
     with conn.cursor() as cur:
         cur.execute(
@@ -946,16 +957,19 @@ def run_zach_cohen_nba_blog(
             if (today_date - pub_dt).days > 1 and not force:
                 continue
 
-            content_hash = hashlib.md5(html.encode("utf-8", errors="ignore")).hexdigest()
-            prev_art = z_state.get("processed_articles", {}).get(url, {})
-            if prev_art.get("content_hash") == content_hash and not force:
-                print(f"[vsin_blogs:zach] Already processed latest revision of {url}")
-                continue
-
             slate_date_str = pub_dt.isoformat()
             md_text, picks = parse_zach_nba_article(html, expected_date=slate_date_str)
             if not picks:
                 print(f"[vsin_blogs:zach] Verified author/content on {url} — 0 official picks extracted.")
+                continue
+
+            # Hash the parsed article markdown + extracted picks (NOT raw WordPress HTML, which has
+            # volatile ad/script tokens that change on every request).
+            stable_payload = md_text + "\n" + json.dumps([p.get("pick_text") for p in picks], sort_keys=True)
+            content_hash = hashlib.md5(stable_payload.encode("utf-8", errors="ignore")).hexdigest()
+            prev_art = z_state.get("processed_articles", {}).get(url, {})
+            if prev_art.get("content_hash") == content_hash and not force:
+                print(f"[vsin_blogs:zach] Already processed latest revision of {url}")
                 continue
 
             # Save markdown so #propawinnabaego & human readers have Zach's situational NBA notes
@@ -1059,15 +1073,16 @@ def run_nigel_seeley_soccer_blog(
         print(f"[vsin_blogs:nigel] Latest Nigel article ({pub_dt}) is >6 days old; skipping.")
         return 0
 
-    content_hash = hashlib.md5(html.encode("utf-8", errors="ignore")).hexdigest()
-    prev_art = s_state.get("processed_articles", {}).get(url, {})
-    if prev_art.get("content_hash") == content_hash and not force:
-        print(f"[vsin_blogs:nigel] Already processed Nigel Seeley's latest post: {url}")
-        return 0
-
     md_text, picks = parse_nigel_soccer_article(html)
     if not picks:
         print(f"[vsin_blogs:nigel] Verified {url} — 0 official EPL picks extracted.")
+        return 0
+
+    stable_payload = md_text + "\n" + json.dumps([p.get("pick_text") for p in picks], sort_keys=True)
+    content_hash = hashlib.md5(stable_payload.encode("utf-8", errors="ignore")).hexdigest()
+    prev_art = s_state.get("processed_articles", {}).get(url, {})
+    if prev_art.get("content_hash") == content_hash and not force:
+        print(f"[vsin_blogs:nigel] Already processed Nigel Seeley's latest post: {url}")
         return 0
 
     out_md = REPO_DIR / "todays_splits" / "nigel_soccer_picks.md"
