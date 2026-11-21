@@ -86,7 +86,6 @@ MARKET_SPECS = [
             ("dk", "DK", "tickets_dk", "cash_dk", False),
             ("circa", "Circa", "tickets_circa", "cash_circa", False),
             ("pikkit", "Pikkit", "tickets_pk", "cash_pk", True),
-            ("mgm", "MGM", "tickets_mgm", "cash_mgm", False),
             ("jc", "Syndicate 2", "tickets_jc", "cash_jc", True),
             ("sbd", "SBD", "tickets_sbd", "cash_sbd", False),
             ("pp", "PlayerProps", "tickets_pp", "cash_pp", False),
@@ -104,7 +103,6 @@ MARKET_SPECS = [
             ("dk", "DK", "tickets_dk_ml", "cash_dk_ml", False),
             ("circa", "Circa", "tickets_circa_ml", "cash_circa_ml", False),
             ("pikkit", "Pikkit", "tickets_pk_ml", "cash_pk_ml", True),
-            ("mgm", "MGM", "tickets_mgm_ml", "cash_mgm_ml", False),
             ("jc", "Syndicate 2", "tickets_jc_ml", "cash_jc_ml", True),
             ("sbd", "SBD", "tickets_sbd_ml", "cash_sbd_ml", False),
             ("pp", "PlayerProps", "tickets_pp_ml", "cash_pp_ml", False),
@@ -123,7 +121,6 @@ MARKET_SPECS = [
             ("dk", "DK", "tickets_dk_t", "cash_dk_t", False),
             ("circa", "Circa", "tickets_circa_t", "cash_circa_t", False),
             ("pikkit", "Pikkit", "tickets_pk_t", "cash_pk_t", False),
-            ("mgm", "MGM", "tickets_mgm_t", "cash_mgm_t", False),
             ("jc", "Syndicate 2", "tickets_jc_t", "cash_jc_t", False),
             ("sbd", "SBD", "tickets_sbd_t", "cash_sbd_t", False),
             ("pp", "PlayerProps", "tickets_pp_t", "cash_pp_t", False),
@@ -2297,7 +2294,7 @@ def build_market(raw, spec):
             ):
                 continue
         # Eliminate placeholder 0%/0% on spreads and totals (means no split data yet).
-        if key in ("dk", "circa", "mgm", "covers", "sbd", "pp") and spec.get("key") in ("spread", "total"):
+        if key in ("dk", "circa", "covers", "sbd", "pp") and spec.get("key") in ("spread", "total"):
             if tickets == 0 and cash == 0:
                 continue
         gap = compute_gap(
@@ -2588,11 +2585,22 @@ def build_market(raw, spec):
             p_col, tp_col = picks_field_map.get(market_key, ("picks_covers", "top10_picks_covers"))
             p_raw = raw.get(p_col)
             tp_raw = raw.get(tp_col)
-            picks_sfx = f", {int(p_raw):,} picks" if p_raw else ""
+            picks_parts = []
+            if p_raw:
+                picks_parts.append(f"{int(p_raw):,} reg")
             if tp_raw:
-                picks_sfx += f" / {int(tp_raw):,} Top10"
-            s["hover_title"] = f"{s_lbl}: {s.get('tickets_label')} public / {s.get('cash_label')} Top 10% (Gap {s.get('gap_label')}{picks_sfx})"
+                picks_parts.append(f"{int(tp_raw):,} Top10")
+            picks_joined = " / ".join(picks_parts)
+            picks_sfx = f", {picks_joined} picks" if picks_joined else ""
+            s["table_label"] = "Covers (Reg vs Top 10%)"
+            s["picks_note"] = f"{picks_joined} picks" if picks_joined else ""
+            s["hover_title"] = (
+                f"{s_lbl} (Top 10% − Regular): {s.get('tickets_label')} Regular / "
+                f"{s.get('cash_label')} Top 10% (Top10−Reg {s.get('gap_label')}{picks_sfx})"
+            )
         else:
+            s["table_label"] = s_lbl
+            s["picks_note"] = ""
             s["hover_title"] = f"{s_lbl}: {s.get('tickets_label')} tix / {s.get('cash_label')} cash (Gap {s.get('gap_label')})"
 
         r_tix = s.get("right_tix")
@@ -2601,11 +2609,12 @@ def build_market(raw, spec):
         if r_tix is None or r_cash is None or gap_val is None:
             s["has_scale_pair"] = False
             s["eff_score"] = -1.0 - idx_s * 0.01
+            unit_sfx = "Reg" if s_key == "covers" else "tix"
             if r_tix is not None:
                 if r_tix >= 50.0:
-                    s["tix_only_label"] = f"{int(round(r_tix))}% {right_side_short} tix"
+                    s["tix_only_label"] = f"{int(round(r_tix))}% {right_side_short} {unit_sfx}"
                 else:
-                    s["tix_only_label"] = f"{int(round(100.0 - r_tix))}% {left_side_short} tix"
+                    s["tix_only_label"] = f"{int(round(100.0 - r_tix))}% {left_side_short} {unit_sfx}"
             else:
                 s["tix_only_label"] = ""
             continue
@@ -8053,6 +8062,9 @@ def sanitize_board_row_for_public(row):
             new_lbl = PUBLIC_SOURCE_MAP.get(orig_lbl, orig_lbl)
             src["label"] = new_lbl
             src["bar_label"] = public_short_bar_map.get(new_lbl, new_lbl)
+            if src.get("table_label"):
+                src["table_label"] = sanitize_public_book_text(src["table_label"])
+            src["picks_note"] = ""
             if src.get("cas_short_pct"):
                 src["cas_full_str"] = f"{src['bar_label']} {src['cas_short_pct']}"
             if src.get("hover_title"):

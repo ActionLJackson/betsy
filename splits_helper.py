@@ -3,7 +3,7 @@ import re
 from datetime import date as date_type, datetime
 from thefuzz import fuzz
 
-from dk_splits_db import ensure_dk_line_columns, ensure_sbd_split_columns, ensure_pp_split_columns
+from dk_splits_db import ensure_dk_line_columns, ensure_sbd_split_columns, ensure_pp_split_columns, ensure_covers_columns
 
 TEAM_MAPPINGS = {
     "MLB": {
@@ -198,6 +198,10 @@ CONTEXT_COLUMNS = (
     "line_spread_dk", "line_total_dk", "line_moneyline_dk",
     "tickets_sbd", "cash_sbd", "tickets_sbd_ml", "cash_sbd_ml", "tickets_sbd_t", "cash_sbd_t",
     "tickets_pp", "cash_pp", "tickets_pp_ml", "cash_pp_ml", "tickets_pp_t", "cash_pp_t",
+    "tickets_covers", "top10_covers", "tickets_covers_ml", "top10_covers_ml", "tickets_covers_t", "top10_covers_t",
+    "picks_covers", "picks_covers_ml", "picks_covers_t",
+    "top10_picks_covers", "top10_picks_covers_ml", "top10_picks_covers_t",
+    "is_neutral_site",
     "status", "status_updated_at", "home_score", "away_score", "is_final",
 )
 
@@ -229,6 +233,7 @@ def find_game_in_db(c, gameid, date_str, sport_code, pick_text, sports_data_id=N
     ensure_dk_line_columns(c)
     ensure_sbd_split_columns(c)
     ensure_pp_split_columns(c)
+    ensure_covers_columns(c)
     query_cols = ", ".join(CONTEXT_COLUMNS)
 
     # 0. Direct lookup by sports_data_id if provided or linked in temp.picks
