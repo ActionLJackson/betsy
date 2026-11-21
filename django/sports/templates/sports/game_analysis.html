@@ -402,6 +402,7 @@
             text-align: center;
         }
         #similar-games-top-n,
+        #similar-games-years,
         #similar-games-market,
         #similar-games-pick,
         #game-question-input {
@@ -947,6 +948,15 @@
                         </select>
                     </label>
                     <label style="font-size: 0.78rem; color: #94a3b8; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;">
+                        Years Back:
+                        <select id="similar-games-years" style="background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 6px; padding: 4px 8px; font-weight: 800; font-size: 0.78rem;" onchange="loadSimilarHistoricalGames(false)">
+                            <option value="1" selected>1 Yr (Full Signals)</option>
+                            <option value="2">2 Yrs (DK/Circa/Covers/PK)</option>
+                            <option value="3">3 Yrs (DK/Circa/Covers/PK)</option>
+                            <option value="all">All Yrs (DK/Circa/Covers/PK)</option>
+                        </select>
+                    </label>
+                    <label style="font-size: 0.78rem; color: #94a3b8; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;">
                         Bet Type:
                         <select id="similar-games-market" style="background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 6px; padding: 4px 8px; font-weight: 800; font-size: 0.78rem;" onchange="loadSimilarHistoricalGames(false)">
                             <option value="spread" {% if snapshot.market == 'spread' %}selected{% endif %}>Spread</option>
@@ -1003,12 +1013,14 @@
                                 <th>Historical Matchup</th>
                                 <th>Final</th>
                                 <th title="Closing line oriented to the evaluated wager perspective.">Line</th>
-                                <th title="Summed Cash% - Tickets% gap across active split sources.">Tot Gap</th>
-                                <th title="Average Cash% - Tickets% gap per source.">Avg/Src</th>
-                                <th title="Circa Sports sharp Cash% - Tickets% gap.">Circa Gap</th>
-                                <th title="Average public retail ticket % and DraftKings gap.">Retail / DK</th>
+                                <th title="Summed Cash% - Tickets% gap across active era sources.">Tot Gap</th>
+                                <th title="Average Cash% - Tickets% gap per active source.">Avg/Src</th>
+                                <th title="DraftKings oriented Cash% - Tickets% gap (+ = Home/Over, - = Road/Under).">DK</th>
+                                <th title="Circa Sports sharp oriented Cash% - Tickets% gap.">Circa</th>
+                                <th title="Covers Top 10% Leaderboard vs Normal Public consensus gap.">Covers</th>
+                                <th title="Pikkit verified bet-slip Cash% - Tickets% gap.">Pikkit</th>
                                 <th title="Total USD handle tracked on Pikkit.">PK Vol</th>
-                                <th title="Oriented Pikkit line movement % and Reverse Line Movement flag.">LM / RLM</th>
+                                <th id="similar-games-lm-th" title="Oriented Pikkit line movement % and Reverse Line Movement flag (1-Year mode only; excluded in Multi-Year mode).">LM / RLM</th>
                                 <th title="Matched qualitative handicap &amp; market structure factors.">Main Factors</th>
                                 <th id="similar-games-margin-th" style="text-align: right;" title="Cover margin on the target wager perspective: Green = Win, Red = Loss, brighter glow = larger margin.">Cover Margin</th>
                             </tr>
@@ -1466,9 +1478,11 @@
         const banner = document.getElementById('similar-games-angle-banner');
         const tbody = document.getElementById('similar-games-tbody');
         const marginTh = document.getElementById('similar-games-margin-th');
+        const lmTh = document.getElementById('similar-games-lm-th');
         const findBtn = document.getElementById('btn-find-similar-games');
         const sendAiBtn = document.getElementById('btn-prompt-similar-ai');
         const topNEl = document.getElementById('similar-games-top-n');
+        const yearsEl = document.getElementById('similar-games-years');
         const mktEl = document.getElementById('similar-games-market');
         const pickEl = document.getElementById('similar-games-pick');
 
@@ -1481,6 +1495,7 @@
         }
 
         const topN = topNEl ? topNEl.value : '10';
+        const yearsVal = yearsEl ? yearsEl.value : '1';
         const mkt = mktEl ? mktEl.value : '{{ snapshot.market|default:"spread" }}';
         let pickSide = pickEl ? pickEl.value : '{{ snapshot.pick|default:"" }}';
         if (mkt === 'total' && pickSide !== 'over' && pickSide !== 'under') {
@@ -1528,6 +1543,7 @@
                 },
                 body: JSON.stringify({
                     n: topN,
+                    years: yearsVal,
                     market: mkt,
                     pick: pickSide,
                     handicap_text: hcapText
@@ -1544,10 +1560,17 @@
             if (loadingEl) loadingEl.style.display = 'none';
             if (loadedWrap) loadedWrap.style.display = 'block';
 
+            const isMultiYear = Boolean(data.is_multi_year);
+            if (lmTh) {
+                lmTh.style.display = isMultiYear ? 'none' : '';
+            }
+
             const glowScale = data.margin_glow_scale || 14.0;
             if (marginTh && data.perspective_label) {
                 marginTh.textContent = `Cover Margin (${data.perspective_label})`;
             }
+
+            const gapCol = (v) => (v !== null && v !== undefined && Number(v) > 0) ? '#fcd34d' : ((v !== null && v !== undefined && Number(v) < 0) ? '#6ee7b7' : '#94a3b8');
 
             if (banner) {
                 const ps = data.perspective_summary || {};
@@ -1568,9 +1591,13 @@
                            `${isBest ? '🏆 Top Angle: ' : ''}${a.label} — <strong>${a.record} (${a.win_pct}%)</strong></span>`;
                 }).join(' ');
 
+                const eraBadge = isMultiYear
+                    ? `<span style="background: rgba(245, 158, 11, 0.16); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.45); padding: 2px 8px; border-radius: 5px; font-weight: 800;">🕰️ ${data.years_label || 'Multi-Year'} Core Mode: DK • Circa • Covers • Pikkit only (excludes MGM/SBD/PP &amp; PK Line Move)</span>`
+                    : `<span style="background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4); padding: 2px 8px; border-radius: 5px; font-weight: 800;">⚡ 1-Year Modern Mode: Full 7-Source Splits + Pikkit Line Move/RLM</span>`;
+
                 const postNote = data.has_post_handicap_adjustment
-                    ? `<span style="color: #d8b4fe; font-weight: 700;">✨ Distance blends Quantitative Factors (80%) + AI Handicap Concepts (20%)</span>`
-                    : `<span style="color: #94a3b8;">Distance computed from Quantitative Market Factors (run AI models to blend qualitative handicap concepts)</span>`;
+                    ? `<span style="color: #d8b4fe; font-weight: 700;">✨ Distance blends Quantitative Factors (82%) + AI Handicap Concepts (18%)</span>`
+                    : `<span style="color: #94a3b8;">Distance computed from Era-Matched Quantitative Factors</span>`;
 
                 banner.innerHTML = `
                     <div style="display: flex; flex-direction: column; gap: 8px;">
@@ -1586,7 +1613,8 @@
                         <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
                             ${anglesHtml}
                         </div>
-                        <div style="font-size: 0.75rem;">
+                        <div style="font-size: 0.75rem; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+                            ${eraBadge}
                             ${postNote}
                         </div>
                     </div>
@@ -1602,7 +1630,7 @@
                     const cpTags = (cp.factor_tags && cp.factor_tags.length)
                         ? cp.factor_tags.map(t => `<span class="sim-factor-chip">${t}</span>`).join('')
                         : `<span style="color:#64748b;font-size:0.72rem;">Baseline</span>`;
-                    const cpGapCol = cp.total_gap > 0 ? '#fcd34d' : (cp.total_gap < 0 ? '#6ee7b7' : '#cbd5e1');
+                    const cpLmCell = isMultiYear ? '' : `<td style="color: #e2e8f0;">${cp.lm_label || '—'}</td>`;
                     const targetTr = document.createElement('tr');
                     targetTr.className = 'sim-target-row';
                     targetTr.innerHTML = `
@@ -1611,12 +1639,14 @@
                         <td style="font-weight: 800; color: #f8fafc;">${cp.matchup || ''} <small style="color:#7dd3fc;">(Current Game)</small></td>
                         <td style="color: #94a3b8; font-weight: 700;">Pending</td>
                         <td style="font-weight: 800; color: #f8fafc;">${cp.line_focus_label || '—'}</td>
-                        <td style="font-weight: 800; color: ${cpGapCol};">${cp.total_gap_label || '—'}</td>
+                        <td style="font-weight: 800; color: ${gapCol(cp.total_gap)};">${cp.total_gap_label || '—'}</td>
                         <td style="color: #e2e8f0; font-weight: 700;">${cp.avg_gap_label || '—'}</td>
-                        <td style="color: #fde68a; font-weight: 700;">${cp.circa_gap_label || '—'}</td>
-                        <td style="color: #cbd5e1;">${cp.retail_label || '—'}</td>
+                        <td style="font-weight: 700; color: ${gapCol(cp.dk_gap)};">${cp.dk_gap_label || '—'}</td>
+                        <td style="font-weight: 700; color: ${gapCol(cp.circa_gap)};">${cp.circa_gap_label || '—'}</td>
+                        <td style="font-weight: 700; color: ${gapCol(cp.covers_gap)};">${cp.covers_gap_label || '—'}</td>
+                        <td style="font-weight: 700; color: ${gapCol(cp.pk_gap)};">${cp.pk_gap_label || '—'}</td>
                         <td style="color: #93c5fd; font-weight: 700;">${cp.volume_label || '—'}</td>
-                        <td style="color: #e2e8f0;">${cp.lm_label || '—'}</td>
+                        ${cpLmCell}
                         <td>${cpTags}</td>
                         <td style="text-align: right; color: #7dd3fc; font-weight: 800; font-size: 0.76rem;">${data.perspective_label || 'Target'}</td>
                     `;
@@ -1637,10 +1667,9 @@
                     const factorChips = (g.factor_tags && g.factor_tags.length)
                         ? g.factor_tags.map(t => `<span class="sim-factor-chip">${t}</span>`).join('')
                         : `<span style="color:#64748b;font-size:0.72rem;">Quant</span>`;
-                    const gapColor = g.total_gap > 0 ? '#fcd34d' : (g.total_gap < 0 ? '#6ee7b7' : '#cbd5e1');
-                    const circaColor = (g.circa_gap !== null && g.circa_gap > 0) ? '#fcd34d' : ((g.circa_gap !== null && g.circa_gap < 0) ? '#6ee7b7' : '#94a3b8');
                     const marginBadge = buildCoverMarginGlowBadge(g.cover_margin, g.cover_margin_label, g.cover_status, glowScale);
                     const distVal = typeof g.distance === 'number' ? g.distance.toFixed(3) : g.distance;
+                    const lmCell = isMultiYear ? '' : `<td style="color: #cbd5e1;">${g.lm_label}</td>`;
 
                     tr.innerHTML = `
                         <td style="font-weight: 800; color: #f8fafc;">#${g.post_rank}${shiftBadge}</td>
@@ -1651,13 +1680,15 @@
                         </td>
                         <td style="font-weight: 800; color: #f8fafc;">${g.score_label}</td>
                         <td style="font-weight: 700; color: #e2e8f0;">${g.line_focus_label}</td>
-                        <td style="font-weight: 800; color: ${gapColor};">${g.total_gap_label}</td>
+                        <td style="font-weight: 800; color: ${gapCol(g.total_gap)};">${g.total_gap_label}</td>
                         <td style="color: #cbd5e1;">${g.avg_gap_label}</td>
-                        <td style="font-weight: 700; color: ${circaColor};">${g.circa_gap_label}</td>
-                        <td style="color: #cbd5e1;">${g.retail_label}</td>
+                        <td style="font-weight: 700; color: ${gapCol(g.dk_gap)};">${g.dk_gap_label}</td>
+                        <td style="font-weight: 700; color: ${gapCol(g.circa_gap)};">${g.circa_gap_label}</td>
+                        <td style="font-weight: 700; color: ${gapCol(g.covers_gap)};">${g.covers_gap_label}</td>
+                        <td style="font-weight: 700; color: ${gapCol(g.pk_gap)};">${g.pk_gap_label}</td>
                         <td style="color: #93c5fd;">${g.volume_label}</td>
-                        <td style="color: #cbd5e1;">${g.lm_label}</td>
-                        <td style="white-space: normal; min-width: 120px;">${factorChips}</td>
+                        ${lmCell}
+                        <td style="white-space: normal; min-width: 115px;">${factorChips}</td>
                         <td style="text-align: right;">${marginBadge}</td>
                     `;
                     tbody.appendChild(tr);
@@ -1666,7 +1697,7 @@
 
             if (sendToAi && data.games && data.games.length > 0) {
                 const topSummaryLines = data.games.slice(0, 10).map((g) =>
-                    `#${g.post_rank} (dist ${Number(g.distance).toFixed(3)}, ${g.date}) ${g.matchup} [${g.score_label}]: Line ${g.line_focus_label}, TotGap ${g.total_gap_label}, Circa ${g.circa_gap_label}, Vol ${g.volume_label}, LM ${g.lm_label} -> ${g.cover_status} (${g.cover_margin_label})`
+                    `#${g.post_rank} (dist ${Number(g.distance).toFixed(3)}, ${g.date}) ${g.matchup} [${g.score_label}]: Line ${g.line_focus_label}, DK ${g.dk_gap_label}, Circa ${g.circa_gap_label}, Covers ${g.covers_gap_label}, PK ${g.pk_gap_label}, Vol ${g.volume_label}${isMultiYear ? '' : ', LM ' + g.lm_label} -> ${g.cover_status} (${g.cover_margin_label})`
                 ).join('; ');
                 const aiPrompt = (
                     `Here are the Top ${data.games.length} nearest historical ${data.sport} analogs to {{ game.away_team }} @ {{ game.home_team }} ordered by feature distance ` +

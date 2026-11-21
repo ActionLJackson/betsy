@@ -7499,6 +7499,20 @@ def find_similar_historical_games_api(request, sports_data_id):
     if focus_market not in ("spread", "moneyline", "total"):
         focus_market = "spread"
 
+    raw_years = str(_param("years", "1")).strip().lower()
+    if raw_years in ("all", "0", "max"):
+        years_param = "all"
+        years_int = None
+        years_label = "All Years (2023+)"
+    else:
+        try:
+            years_int = max(1, min(10, int(raw_years)))
+        except (TypeError, ValueError):
+            years_int = 1
+        years_param = str(years_int)
+        years_label = "Last 1 Year" if years_int == 1 else f"Last {years_int} Years"
+
+    is_multi_year = years_param != "1"
     requested_pick = str(_param("pick", "")).strip().lower()
     extra_handicap_text = str(_param("handicap_text", "")).strip()
 
@@ -7509,7 +7523,7 @@ def find_similar_historical_games_api(request, sports_data_id):
     target_norm = normalize_board_row(target_raw)
     sport = (target_norm.get("sport_prefix") or target_raw.get("sport") or "").strip().upper()
 
-    def _extract_quant_vector(row_dict, mkt_key, flipped=False):
+    def _extract_quant_vector(row_dict, mkt_key, flipped=False, multi_year=False):
         def _f(k):
             v = row_dict.get(k)
             try:
@@ -7520,62 +7534,101 @@ def find_similar_historical_games_api(request, sports_data_id):
         if mkt_key == "moneyline":
             suffix = "_ml"
             lm_col = "lm_ml_change_pk"
-            line_col = "line_moneyline_dk"
         elif mkt_key == "total":
             suffix = "_t"
             lm_col = "lm_total_change_pk"
-            line_col = "line_total_dk"
         else:
             suffix = ""
             lm_col = "lm_spread_change_pk"
-            line_col = "line_spread_dk"
 
-        books = ("circa", "dk", "pk", "mgm", "sbd", "pp")
+        # Source specs matching board.py canonical orientation (+gap = Home / Over sharp, -gap = Road / Under sharp):
+        # For spread & ML: pikkit is stored as Home %; dk, circa, covers, mgm, sbd, pp are stored as Away %.
+        # For total: all sources are stored as Over %.
+        core_sources = (
+            ("dk", f"tickets_dk{suffix}", f"cash_dk{suffix}", False),
+            ("circa", f"tickets_circa{suffix}", f"cash_circa{suffix}", False),
+            ("covers", f"tickets_covers{suffix}", f"top10_covers{suffix}", False),
+            ("pk", f"tickets_pk{suffix}", f"cash_pk{suffix}", True),
+        )
+        modern_extra_sources = (
+            ("mgm", f"tickets_mgm{suffix}", f"cash_mgm{suffix}", False),
+            ("sbd", f"tickets_sbd{suffix}", f"cash_sbd{suffix}", False),
+            ("pp", f"tickets_pp{suffix}", f"cash_pp{suffix}", False),
+        )
+        active_sources = core_sources if multi_year else (core_sources + modern_extra_sources)
+
         book_gaps = {}
-        retail_tix_vals = []
+        home_or_over_tix = []
         total_gap = 0.0
         src_count = 0
-        for b in books:
-            t_val = _f(f"tickets_{b}{suffix}")
-            c_val = _f(f"cash_{b}{suffix}")
-            if t_val is not None and c_val is not None and not (t_val == 0 and c_val == 0):
-                if flipped and mkt_key != "total":
-                    t_val = 100.0 - t_val
-                    c_val = 100.0 - c_val
-                g = c_val - t_val
-                book_gaps[b] = g
-                total_gap += g
-                src_count += 1
-                if b != "circa":
-                    retail_tix_vals.append(t_val)
+        for b_key, t_col, c_col, is_home_pct in active_sources:
+            t_raw = _f(t_col)
+            c_raw = _f(c_col)
+            if t_raw is None or c_raw is None:
+                continue
+            if t_raw < 0 or t_raw > 100 or c_raw < 0 or c_raw > 100:
+                continue
+            if mkt_key in ("spread", "total") and b_key != "pk" and t_raw == 0 and c_raw == 0:
+                continue
+
+            if mkt_key == "total":
+                # Over %
+                t_oriented = t_raw
+                c_oriented = c_raw
+            else:
+                # Convert to Home % so +gap = Home sharp, -gap = Road sharp (matching board.py)
+                t_oriented = t_raw if is_home_pct else (100.0 - t_raw)
+                c_oriented = c_raw if is_home_pct else (100.0 - c_raw)
+                if flipped:
+                    t_oriented = 100.0 - t_oriented
+                    c_oriented = 100.0 - c_oriented
+
+            g = c_oriented - t_oriented
+            book_gaps[b_key] = g
+            total_gap += g
+            src_count += 1
+            if b_key != "circa":
+                home_or_over_tix.append(t_oriented)
+
         avg_gap = (total_gap / src_count) if src_count > 0 else 0.0
-        retail_avg = (sum(retail_tix_vals) / len(retail_tix_vals)) if retail_tix_vals else 50.0
-        vol = _f("total_wagered_pk") or 0.0
-        log_vol = math.log10(max(vol, 100.0))
-        lm_pct = _f(lm_col) or 0.0
-        if flipped and mkt_key != "total":
+        retail_avg = (sum(home_or_over_tix) / len(home_or_over_tix)) if home_or_over_tix else 50.0
+        raw_vol = _f("total_wagered_pk")
+        has_vol = raw_vol is not None and raw_vol > 0
+        vol = raw_vol if has_vol else 0.0
+        log_vol = math.log10(max(vol, 100.0)) if has_vol else None
+
+        raw_lm = None if multi_year else _f(lm_col)
+        has_lm = raw_lm is not None
+        lm_pct = raw_lm if has_lm else 0.0
+        if has_lm and flipped and mkt_key != "total":
             lm_pct = -lm_pct
 
         sp_line = _f("line_spread_dk")
         if sp_line is None:
-            sp_line = _f("close_spread_pk") or _f("close") or 0.0
+            sp_line = _f("close_spread_pk")
+        if sp_line is None:
+            sp_line = _f("close") or 0.0
         if flipped:
             sp_line = -sp_line
 
         tot_line = _f("line_total_dk")
         if tot_line is None:
-            tot_line = _f("close_total_pk") or _f("close_t") or _f("total") or 0.0
+            tot_line = _f("close_total_pk")
+        if tot_line is None:
+            tot_line = _f("close_t") or _f("total") or 0.0
 
         ml_line = _f("line_moneyline_dk")
         if ml_line is None:
-            ml_line = _f("close_ml_pk") or _f("close_ml") or 0.0
+            ml_line = _f("close_ml_pk")
+        if ml_line is None:
+            ml_line = _f("close_ml") or 0.0
         if flipped and ml_line:
             ml_line = -ml_line
 
         line_val = tot_line if mkt_key == "total" else (ml_line if mkt_key == "moneyline" else sp_line)
 
         is_rlm = False
-        if abs(lm_pct) >= 1.5 and retail_tix_vals:
+        if not multi_year and has_lm and abs(lm_pct) >= 1.5 and home_or_over_tix:
             if retail_avg >= 60.0 and lm_pct < 0:
                 is_rlm = True
             elif retail_avg <= 40.0 and lm_pct > 0:
@@ -7586,11 +7639,15 @@ def find_similar_historical_games_api(request, sports_data_id):
             "avg_gap": avg_gap,
             "src_count": src_count,
             "book_gaps": book_gaps,
-            "circa_gap": book_gaps.get("circa"),
             "dk_gap": book_gaps.get("dk"),
+            "circa_gap": book_gaps.get("circa"),
+            "covers_gap": book_gaps.get("covers"),
+            "pk_gap": book_gaps.get("pk"),
             "retail_avg": retail_avg,
+            "has_vol": has_vol,
             "vol": vol,
             "log_vol": log_vol,
+            "has_lm": has_lm,
             "lm_pct": lm_pct,
             "is_rlm": is_rlm,
             "line_val": line_val or 0.0,
@@ -7599,7 +7656,7 @@ def find_similar_historical_games_api(request, sports_data_id):
             "ml_line": ml_line,
         }
 
-    target_vec = _extract_quant_vector(target_raw, focus_market, flipped=False)
+    target_vec = _extract_quant_vector(target_raw, focus_market, flipped=False, multi_year=is_multi_year)
 
     # Determine target wager perspective (`home`/`away` for spread & ML, `over`/`under` for total)
     if focus_market == "total":
@@ -7659,10 +7716,12 @@ def find_similar_historical_games_api(request, sports_data_id):
 
     # Synthesize readable factor pills for target game
     target_factor_pills = []
-    if target_vec["is_rlm"]:
+    if not is_multi_year and target_vec["is_rlm"]:
         target_factor_pills.append("RLM")
     if target_vec["circa_gap"] is not None and abs(target_vec["circa_gap"]) >= 18:
         target_factor_pills.append("Circa Sharp")
+    if target_vec["covers_gap"] is not None and abs(target_vec["covers_gap"]) >= 10:
+        target_factor_pills.append("Covers Top10")
     if target_vec["retail_avg"] >= 65 or target_vec["retail_avg"] <= 35:
         target_factor_pills.append("Heavy Public")
     if target_vec["vol"] >= 100000:
@@ -7671,11 +7730,18 @@ def find_similar_historical_games_api(request, sports_data_id):
         if kw in _HANDICAP_CONCEPT_KEYWORDS and kw not in ("tickets", "handle", "public", "sharp") and len(target_factor_pills) < 5:
             target_factor_pills.append(kw)
 
-    # Query settled historical games in the same sport
+    # Query settled historical games in the same sport within the chosen lookback window
     hist_rows = []
     try:
+        date_filter_sql = ""
+        sql_params = [sport, sports_data_id]
+        if years_int is not None:
+            date_filter_sql = "AND d.date >= NOW() - (%s * INTERVAL '1 year')"
+            sql_params.append(years_int)
+        row_limit = 22000 if is_multi_year else 8000
+
         with connection.cursor() as cur:
-            cur.execute("""
+            cur.execute(f"""
                 SELECT
                     d.id,
                     d.date,
@@ -7692,6 +7758,10 @@ def find_similar_historical_games_api(request, sports_data_id):
                     d.close_spread_pk,
                     d.close_ml_pk,
                     d.close_total_pk,
+                    d.close,
+                    d.close_ml,
+                    d.close_t,
+                    d.total,
                     d.total_wagered_pk,
                     d.num_bets_pk,
                     d.lm_spread_change_pk,
@@ -7699,18 +7769,21 @@ def find_similar_historical_games_api(request, sports_data_id):
                     d.lm_total_change_pk,
                     d.tickets_circa, d.cash_circa,
                     d.tickets_dk, d.cash_dk,
+                    d.tickets_covers, d.top10_covers,
                     d.tickets_pk, d.cash_pk,
                     d.tickets_mgm, d.cash_mgm,
                     d.tickets_sbd, d.cash_sbd,
                     d.tickets_pp, d.cash_pp,
                     d.tickets_circa_ml, d.cash_circa_ml,
                     d.tickets_dk_ml, d.cash_dk_ml,
+                    d.tickets_covers_ml, d.top10_covers_ml,
                     d.tickets_pk_ml, d.cash_pk_ml,
                     d.tickets_mgm_ml, d.cash_mgm_ml,
                     d.tickets_sbd_ml, d.cash_sbd_ml,
                     d.tickets_pp_ml, d.cash_pp_ml,
                     d.tickets_circa_t, d.cash_circa_t,
                     d.tickets_dk_t, d.cash_dk_t,
+                    d.tickets_covers_t, d.top10_covers_t,
                     d.tickets_pk_t, d.cash_pk_t,
                     d.tickets_mgm_t, d.cash_mgm_t,
                     d.tickets_sbd_t, d.cash_sbd_t,
@@ -7718,31 +7791,37 @@ def find_similar_historical_games_api(request, sports_data_id):
                 FROM sports.data d
                 WHERE UPPER(TRIM(d.sport)) = %s
                   AND d.id != %s
-                  AND d.is_final IS TRUE
+                  AND (d.is_final IS TRUE OR (d.home_score IS NOT NULL AND d.away_score IS NOT NULL AND d.date < NOW() - INTERVAL '1 day'))
                   AND d.home_score IS NOT NULL
                   AND d.away_score IS NOT NULL
+                  {date_filter_sql}
                   AND (
                       d.tickets_dk IS NOT NULL
                       OR d.tickets_circa IS NOT NULL
+                      OR d.tickets_covers IS NOT NULL
                       OR d.tickets_pk IS NOT NULL
                       OR d.tickets_dk_t IS NOT NULL
+                      OR d.tickets_covers_t IS NOT NULL
+                      OR d.tickets_pk_t IS NOT NULL
                       OR d.tickets_dk_ml IS NOT NULL
+                      OR d.tickets_covers_ml IS NOT NULL
+                      OR d.tickets_pk_ml IS NOT NULL
                   )
                 ORDER BY d.date DESC
-                LIMIT 1600
-            """, [sport, sports_data_id])
+                LIMIT {row_limit}
+            """, sql_params)
             cols = [c[0] for c in cur.description]
             for r in cur.fetchall():
                 hist_rows.append(dict(zip(cols, r)))
     except Exception as exc:
         return JsonResponse({"ok": False, "error": str(exc)}, status=500)
 
-    # Fetch stored handicap texts for candidate historical games
+    # Fetch stored handicap texts only when current game has handicap prose to compare against
     hist_ids = [r["id"] for r in hist_rows]
     hist_text_map = {}
-    if hist_ids:
+    if hist_ids and has_current_handicap:
         try:
-            for s in GameAnalysisSnapshot.objects.filter(sports_data_id__in=hist_ids[:600]).values(
+            for s in GameAnalysisSnapshot.objects.filter(sports_data_id__in=hist_ids[:1200]).values(
                 "sports_data_id", "ai_summary", "super_grok_fable_summary_text"
             ):
                 gid = s["sports_data_id"]
@@ -7758,8 +7837,8 @@ def find_similar_historical_games_api(request, sports_data_id):
                     FROM temp.picks
                     WHERE sports_data_id = ANY(%s)
                       AND (ai_summary IS NOT NULL OR prediction_claude_text IS NOT NULL)
-                    LIMIT 600
-                """, [hist_ids[:600]])
+                    LIMIT 1500
+                """, [hist_ids[:2500]])
                 for gid, txt in cur.fetchall():
                     if gid and txt and txt.strip():
                         hist_text_map[gid] = f"{hist_text_map.get(gid, '')} {txt.strip()}".strip()
@@ -7778,61 +7857,77 @@ def find_similar_historical_games_api(request, sports_data_id):
     best_by_game_id = {}
 
     for hrow in hist_rows:
-        h_text = hist_text_map.get(hrow["id"], "")
-        base_h_kw = _extract_handicap_features_from_text(h_text)
+        h_text = hist_text_map.get(hrow["id"], "") if has_current_handicap else ""
+        base_h_kw = _extract_handicap_features_from_text(h_text) if h_text else set()
 
         for flipped in orientations:
-            hvec = _extract_quant_vector(hrow, focus_market, flipped=flipped)
+            hvec = _extract_quant_vector(hrow, focus_market, flipped=flipped, multi_year=is_multi_year)
             if hvec["src_count"] == 0:
                 continue
             if focus_market == "total" and not hvec["tot_line"]:
                 continue
 
-            # Standardized factor deltas (0 = identical)
-            gap_diff = abs(target_vec["total_gap"] - hvec["total_gap"]) / 55.0
-            same_sign = (target_vec["total_gap"] * hvec["total_gap"]) >= 0 or (
-                abs(target_vec["total_gap"]) < 6 and abs(hvec["total_gap"]) < 6
+            # Standardized factor deltas (0 = identical), comparing ONLY features available in the selected era!
+            avg_diff = abs(target_vec["avg_gap"] - hvec["avg_gap"]) / 16.0
+            same_sign = (target_vec["avg_gap"] * hvec["avg_gap"]) >= 0 or (
+                abs(target_vec["avg_gap"]) < 4.0 and abs(hvec["avg_gap"]) < 4.0
             )
             if not same_sign:
-                gap_diff += 0.45
+                avg_diff += 0.42
 
-            avg_diff = abs(target_vec["avg_gap"] - hvec["avg_gap"]) / 16.0
-
-            if target_vec["circa_gap"] is not None and hvec["circa_gap"] is not None:
-                circa_diff = abs(target_vec["circa_gap"] - hvec["circa_gap"]) / 28.0
-            elif target_vec["circa_gap"] is not None or hvec["circa_gap"] is not None:
-                known_c = target_vec["circa_gap"] if target_vec["circa_gap"] is not None else hvec["circa_gap"]
-                ref_g = hvec["avg_gap"] if target_vec["circa_gap"] is not None else target_vec["avg_gap"]
-                circa_diff = abs(known_c - ref_g) / 28.0 + 0.12
+            # Pairwise shared book diffs across available sources (DK, Circa, Covers, Pikkit; + MGM/SBD/PP in 1Y mode)
+            shared_books = set(target_vec["book_gaps"].keys()) & set(hvec["book_gaps"].keys())
+            if shared_books:
+                b_diffs = [abs(target_vec["book_gaps"][b] - hvec["book_gaps"][b]) / 24.0 for b in shared_books]
+                pairwise_book_diff = sum(b_diffs) / len(b_diffs)
+                # Slight bonus when more of the core sources overlap instead of just 1 source
+                coverage_adj = max(0.0, (min(len(target_vec["book_gaps"]), 3) - len(shared_books)) * 0.06)
+                pairwise_book_diff += coverage_adj
             else:
-                circa_diff = avg_diff
+                pairwise_book_diff = avg_diff + 0.15
+
+            # Scale-normalized Total Gap diff (adjusted if historical row had fewer active sources in 2023/2024)
+            eff_src_scale = max(1, min(target_vec["src_count"], hvec["src_count"]))
+            t_scaled_tot = target_vec["avg_gap"] * eff_src_scale
+            h_scaled_tot = hvec["avg_gap"] * eff_src_scale
+            tot_gap_diff = abs(t_scaled_tot - h_scaled_tot) / (18.0 * eff_src_scale)
 
             retail_diff = abs(target_vec["retail_avg"] - hvec["retail_avg"]) / 24.0
-            lm_diff = abs(target_vec["lm_pct"] - hvec["lm_pct"]) / 14.0 + (
-                0.0 if target_vec["is_rlm"] == hvec["is_rlm"] else 0.30
-            )
-            vol_diff = abs(target_vec["log_vol"] - hvec["log_vol"]) / 1.45
 
             if focus_market == "total":
                 line_diff = abs(target_vec["tot_line"] - hvec["tot_line"]) / max(line_scale, 1.0)
             else:
                 line_diff = abs(target_vec["sp_line"] - hvec["sp_line"]) / max(line_scale, 1.0)
 
-            pre_dist = math.sqrt(
-                0.25 * (gap_diff ** 2)
-                + 0.18 * (avg_diff ** 2)
-                + 0.18 * (circa_diff ** 2)
-                + 0.10 * (retail_diff ** 2)
-                + 0.12 * (lm_diff ** 2)
-                + 0.08 * (vol_diff ** 2)
-                + 0.09 * (line_diff ** 2)
-            )
+            # Build weighted Euclidean distance strictly over features that exist for that era & game
+            dist_terms = [
+                (0.28, pairwise_book_diff),
+                (0.24, avg_diff),
+                (0.16, tot_gap_diff),
+                (0.12, retail_diff),
+                (0.12, line_diff),
+            ]
+            if target_vec["log_vol"] is not None and hvec["log_vol"] is not None:
+                vol_diff = abs(target_vec["log_vol"] - hvec["log_vol"]) / 1.45
+                dist_terms.append((0.10, vol_diff))
+
+            # Only include Pikkit Line Movement / RLM in 1-Year Mode (and when both rows actually recorded LM)
+            if not is_multi_year and target_vec["has_lm"] and hvec["has_lm"]:
+                lm_diff = abs(target_vec["lm_pct"] - hvec["lm_pct"]) / 14.0 + (
+                    0.0 if target_vec["is_rlm"] == hvec["is_rlm"] else 0.30
+                )
+                dist_terms.append((0.14, lm_diff))
+
+            w_sum = sum(w for w, _ in dist_terms)
+            pre_dist = math.sqrt(sum((w / w_sum) * (val ** 2) for w, val in dist_terms))
 
             h_kw = set(base_h_kw)
-            if hvec["is_rlm"]:
+            if not is_multi_year and hvec["is_rlm"]:
                 h_kw.update({"rlm", "reverse line", "public", "sharp"})
             if abs(hvec["circa_gap"] or 0) >= 18:
                 h_kw.update({"circa", "divergence", "sharp"})
+            if abs(hvec["covers_gap"] or 0) >= 10:
+                h_kw.update({"consensus"})
             if hvec["retail_avg"] >= 65 or hvec["retail_avg"] <= 35:
                 h_kw.update({"public", "consensus", "tickets"})
             if hvec["vol"] >= 100000:
@@ -7849,7 +7944,7 @@ def find_similar_historical_games_api(request, sports_data_id):
                 concept_cov = len(overlap) / max(1, min(len(current_kw_set), 12))
                 text_match = min(1.0, 0.5 * jaccard + 0.5 * concept_cov)
                 text_dist = max(0.0, 1.0 - text_match)
-                post_dist = 0.80 * pre_dist + 0.20 * text_dist
+                post_dist = 0.82 * pre_dist + 0.18 * text_dist
                 shared_concepts = [
                     c for c in sorted(overlap)
                     if c not in ("tickets", "handle", "public", "sharp")
@@ -7859,10 +7954,12 @@ def find_similar_historical_games_api(request, sports_data_id):
                 shared_concepts = []
 
             factor_tags = []
-            if hvec["is_rlm"]:
+            if not is_multi_year and hvec["is_rlm"]:
                 factor_tags.append("RLM")
             if hvec["circa_gap"] is not None and abs(hvec["circa_gap"]) >= 18:
                 factor_tags.append("Circa Sharp")
+            if hvec["covers_gap"] is not None and abs(hvec["covers_gap"]) >= 10:
+                factor_tags.append("Covers Top10")
             if hvec["retail_avg"] >= 65 or hvec["retail_avg"] <= 35:
                 factor_tags.append("Heavy Public")
             for sc in shared_concepts:
@@ -7944,9 +8041,12 @@ def find_similar_historical_games_api(request, sports_data_id):
             dt_obj = hrow.get("date")
             date_str = dt_obj.strftime("%Y-%m-%d") if dt_obj else ""
 
+            dk_lbl = f"{hvec['dk_gap']:+.0f}%" if hvec["dk_gap"] is not None else "—"
             circa_lbl = f"{hvec['circa_gap']:+.0f}%" if hvec["circa_gap"] is not None else "—"
-            dk_part = f" ({hvec['dk_gap']:+.0f}% DK)" if hvec["dk_gap"] is not None else ""
-            retail_lbl = f"{hvec['retail_avg']:.0f}% Tix{dk_part}"
+            covers_lbl = f"{hvec['covers_gap']:+.0f}%" if hvec["covers_gap"] is not None else "—"
+            pk_lbl = f"{hvec['pk_gap']:+.0f}%" if hvec["pk_gap"] is not None else "—"
+            lm_lbl = (f"{hvec['lm_pct']:+.1f}%{' (RLM)' if hvec['is_rlm'] else ''}") if (not is_multi_year and hvec["has_lm"]) else "—"
+            vol_lbl = f"${hvec['vol']:,.0f}" if hvec["vol"] >= 1000 else ("—" if not hvec["has_vol"] else f"${hvec['vol']:.0f}")
 
             cand_entry = {
                 "id": hrow["id"],
@@ -7964,12 +8064,17 @@ def find_similar_historical_games_api(request, sports_data_id):
                 "total_gap_label": f"{hvec['total_gap']:+.0f}%",
                 "avg_gap": round(hvec["avg_gap"], 1),
                 "avg_gap_label": f"{hvec['avg_gap']:+.1f}%",
+                "dk_gap": round(hvec["dk_gap"], 1) if hvec["dk_gap"] is not None else None,
+                "dk_gap_label": dk_lbl,
                 "circa_gap": round(hvec["circa_gap"], 1) if hvec["circa_gap"] is not None else None,
                 "circa_gap_label": circa_lbl,
+                "covers_gap": round(hvec["covers_gap"], 1) if hvec["covers_gap"] is not None else None,
+                "covers_gap_label": covers_lbl,
+                "pk_gap": round(hvec["pk_gap"], 1) if hvec["pk_gap"] is not None else None,
+                "pk_gap_label": pk_lbl,
                 "retail_avg": round(hvec["retail_avg"], 1),
-                "retail_label": retail_lbl,
-                "volume_label": f"${hvec['vol']:,.0f}" if hvec["vol"] >= 1000 else ("$0" if not hvec["vol"] else f"${hvec['vol']:.0f}"),
-                "lm_label": f"{hvec['lm_pct']:+.1f}%{' (RLM)' if hvec['is_rlm'] else ''}",
+                "volume_label": vol_lbl,
+                "lm_label": lm_lbl,
                 "pre_distance": round(pre_dist, 3),
                 "distance": round(post_dist, 3),
                 "pre_similarity_pct": pre_sim,
@@ -8109,19 +8214,26 @@ def find_similar_historical_games_api(request, sports_data_id):
 
     persp_rec_str = f"{persp_wins}-{persp_losses}" + (f"-{persp_pushes}" if persp_pushes else "")
     headline_summary = (
-        f"Top {len(top_games)} nearest {sport} analogs for {perspective_label}: "
+        f"Top {len(top_games)} nearest {sport} analogs ({years_label}, {len(scored_candidates):,} candidates) for {perspective_label}: "
         f"{persp_rec_str} ({persp_win_pct}%) with {avg_cover_margin:+.1f} avg cover margin."
     )
 
+    t_dk_lbl = f"{target_vec['dk_gap']:+.0f}%" if target_vec["dk_gap"] is not None else "—"
     t_circa_lbl = f"{target_vec['circa_gap']:+.0f}%" if target_vec["circa_gap"] is not None else "—"
-    t_dk_part = f" ({target_vec['dk_gap']:+.0f}% DK)" if target_vec["dk_gap"] is not None else ""
-    t_retail_lbl = f"{target_vec['retail_avg']:.0f}% Tix{t_dk_part}"
+    t_covers_lbl = f"{target_vec['covers_gap']:+.0f}%" if target_vec["covers_gap"] is not None else "—"
+    t_pk_lbl = f"{target_vec['pk_gap']:+.0f}%" if target_vec["pk_gap"] is not None else "—"
+    t_lm_lbl = (f"{target_vec['lm_pct']:+.1f}%{' (RLM)' if target_vec['is_rlm'] else ''}") if (not is_multi_year and target_vec["has_lm"]) else "—"
+    t_vol_lbl = f"${target_vec['vol']:,.0f}" if target_vec["vol"] >= 1000 else ("—" if not target_vec["has_vol"] else f"${target_vec['vol']:.0f}")
 
     return JsonResponse({
         "ok": True,
         "sport": sport,
         "focus_market": focus_market,
         "focus_pick": focus_pick,
+        "years": years_param,
+        "years_label": years_label,
+        "is_multi_year": is_multi_year,
+        "candidate_pool_size": len(scored_candidates),
         "perspective_label": perspective_label,
         "margin_glow_scale": margin_glow_scale,
         "top_n": len(top_games),
@@ -8142,10 +8254,16 @@ def find_similar_historical_games_api(request, sports_data_id):
             "total_gap_label": f"{target_vec['total_gap']:+.0f}%",
             "avg_gap": round(target_vec["avg_gap"], 1),
             "avg_gap_label": f"{target_vec['avg_gap']:+.1f}%",
+            "dk_gap": round(target_vec["dk_gap"], 1) if target_vec["dk_gap"] is not None else None,
+            "dk_gap_label": t_dk_lbl,
+            "circa_gap": round(target_vec["circa_gap"], 1) if target_vec["circa_gap"] is not None else None,
             "circa_gap_label": t_circa_lbl,
-            "retail_label": t_retail_lbl,
-            "volume_label": f"${target_vec['vol']:,.0f}" if target_vec["vol"] >= 1000 else "$0",
-            "lm_label": f"{target_vec['lm_pct']:+.1f}%{' (RLM)' if target_vec['is_rlm'] else ''}",
+            "covers_gap": round(target_vec["covers_gap"], 1) if target_vec["covers_gap"] is not None else None,
+            "covers_gap_label": t_covers_lbl,
+            "pk_gap": round(target_vec["pk_gap"], 1) if target_vec["pk_gap"] is not None else None,
+            "pk_gap_label": t_pk_lbl,
+            "volume_label": t_vol_lbl,
+            "lm_label": t_lm_lbl,
             "factor_tags": target_factor_pills,
             "data_lean": current_data_lean,
         },
