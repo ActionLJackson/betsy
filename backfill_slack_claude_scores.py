@@ -1,6 +1,7 @@
 import os
 import sys
 import re
+import time
 import hashlib
 import gzip
 import json
@@ -78,6 +79,9 @@ def get_slack_client(channel_id="C0AKB9QPHJ8"):
             return client
         except SlackApiError as e:
             err = e.response.get("error") if hasattr(e, "response") else str(e)
+            if err == "ratelimited":
+                print(f"[backfill] Slack token {name} is currently ratelimited; using without burning extra probes.")
+                return client
             if err in ("missing_scope", "not_in_channel", "invalid_auth", "token_revoked", "account_inactive"):
                 continue
             continue
@@ -173,6 +177,19 @@ def backfill_claude_scores(channel_id="C0AKB9QPHJ8", dry_run=False, limit=100, o
             print(f"[backfill] --use-cache specified but {cache_file} does not exist. Fetching live from Slack API...")
 
     if not loaded_from_cache:
+        prior_cache_map = {}
+        prior_cache_list = []
+        if os.path.exists(cache_file):
+            try:
+                with gzip.open(cache_file, "rt", encoding="utf-8") as gf:
+                    prior_cache_list = json.load(gf) or []
+                for it in prior_cache_list:
+                    mts = (it.get("msg") or {}).get("ts")
+                    if mts:
+                        prior_cache_map[mts] = it
+            except Exception:
+                pass
+
         client = get_slack_client(channel_id=channel_id)
         print(f"[backfill] Fetching messages from channel {channel_id} (limit={limit if limit else 'all'})...")
         raw_messages = []
@@ -201,25 +218,53 @@ def backfill_claude_scores(channel_id="C0AKB9QPHJ8", dry_run=False, limit=100, o
                 print(f"[backfill] Slack API error: {err}")
                 break
 
-        print(f"[backfill] Scanned {len(raw_messages)} channel messages total. Fetching thread replies for cache...")
-        cached_items = []
-        for msg in raw_messages:
-            ts_str = msg.get("ts")
-            reply_count = msg.get("reply_count", 0)
-            replies = []
-            if ts_str and reply_count > 0:
-                try:
-                    replies = client.conversations_replies(channel=channel_id, ts=ts_str).get("messages", [])
-                except SlackApiError:
-                    pass
-            cached_items.append({"msg": msg, "replies": replies})
+        if not raw_messages and prior_cache_list:
+            print(f"[backfill] Live fetch returned 0 messages; preserving and reusing {len(prior_cache_list)} cached items from {cache_file}.")
+            cached_items = prior_cache_list
+        else:
+            print(f"[backfill] Scanned {len(raw_messages)} channel messages total. Fetching updated thread replies for cache...")
+            cached_items = []
+            live_reply_calls = 0
+            rate_limited_replies = False
+            for msg in raw_messages:
+                ts_str = msg.get("ts")
+                reply_count = int(msg.get("reply_count", 0) or 0)
+                latest_reply = msg.get("latest_reply")
+                prior_item = prior_cache_map.get(ts_str)
+                prior_msg = (prior_item or {}).get("msg") or {}
+                prior_replies = (prior_item or {}).get("replies") or []
 
-        try:
-            with gzip.open(cache_file, "wt", encoding="utf-8") as gf:
-                json.dump(cached_items, gf, indent=2)
-            print(f"[backfill] Saved {len(cached_items)} message items to cache file {cache_file}")
-        except Exception as exc:
-            print(f"[backfill] Failed to write cache file {cache_file}: {exc}")
+                replies = []
+                if ts_str and reply_count > 0:
+                    # Reuse cached thread replies when reply_count and latest_reply haven't changed
+                    if (
+                        prior_replies
+                        and int(prior_msg.get("reply_count", 0) or 0) == reply_count
+                        and prior_msg.get("latest_reply") == latest_reply
+                    ):
+                        replies = prior_replies
+                    elif not rate_limited_replies and live_reply_calls < 12:
+                        try:
+                            if live_reply_calls > 0:
+                                time.sleep(1.2)
+                            replies = client.conversations_replies(channel=channel_id, ts=ts_str).get("messages", [])
+                            live_reply_calls += 1
+                        except SlackApiError as rep_err:
+                            err_code = rep_err.response.get("error") if hasattr(rep_err, "response") else ""
+                            if err_code == "ratelimited":
+                                rate_limited_replies = True
+                            replies = prior_replies
+                    else:
+                        replies = prior_replies
+                cached_items.append({"msg": msg, "replies": replies})
+
+            if cached_items:
+                try:
+                    with gzip.open(cache_file, "wt", encoding="utf-8") as gf:
+                        json.dump(cached_items, gf, indent=2)
+                    print(f"[backfill] Saved {len(cached_items)} message items ({live_reply_calls} live thread fetches) to {cache_file}")
+                except Exception as exc:
+                    print(f"[backfill] Failed to write cache file {cache_file}: {exc}")
 
     if limit and len(cached_items) > limit:
         cached_items = cached_items[:limit]

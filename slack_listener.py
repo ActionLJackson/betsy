@@ -385,16 +385,40 @@ def remove_active_chat_thread(channel: str, thread_ts: str) -> None:
                 pass
 
 
+_READ_REPLIES_COOLDOWN_UNTIL = 0.0
+
+
+def _extract_retry_after(err, default_sec: float = 32.0) -> float:
+    try:
+        resp = getattr(err, "response", None)
+        headers = getattr(resp, "headers", None) or {}
+        ra = headers.get("Retry-After") or headers.get("retry-after")
+        if ra is not None:
+            return max(5.0, float(ra) + 2.0)
+    except Exception:
+        pass
+    return default_sec
+
+
 def fetch_slack_thread_messages(channel: str, thread_ts: str, limit: int = 25) -> list:
+    global _READ_REPLIES_COOLDOWN_UNTIL
+    now = time.time()
     for client in (read_web_client, gemini_web_client, web_client):
         if not client:
+            continue
+        if client is read_web_client and now < _READ_REPLIES_COOLDOWN_UNTIL:
             continue
         try:
             res = client.conversations_replies(channel=channel, ts=thread_ts, limit=limit)
             msgs = res.get("messages", [])
             if msgs is not None:
                 return msgs
-        except Exception:
+        except Exception as exc:
+            err_code = getattr(exc, "response", {}).get("error") if hasattr(exc, "response") else ""
+            if err_code == "ratelimited" and client is read_web_client:
+                wait_s = _extract_retry_after(exc, 32.0)
+                _READ_REPLIES_COOLDOWN_UNTIL = time.time() + wait_s
+                print(f"[slack-replies] Rate-limited on conversations.replies; cooling down {wait_s:.0f}s.")
             continue
     return []
 
@@ -1807,45 +1831,48 @@ def dispatch_incoming_message_event(event: dict, source: str = "socket") -> None
 
 def poll_slack_channels_loop() -> None:
     """
-    Lightweight background poller using `read_web_client` (`betsy3`, which has `channels:history`
-    and `groups:history`) + `gemini_web_client` (for `@Gemini` 1:1 DMs).
-    Catches:
-      1. `@openAI` / `@betsy2` / `@Gemini` mentions across private & public channels even when
-         Slack Socket Mode cannot deliver cross-app mentions or plain-text `@openAI` tags.
-      2. Unmentioned multi-turn thread follow-ups inside active `@Gemini` and `@openAI` threads!
+    Rate-limit-safe background poller using `read_web_client` (`betsy3`, which has
+    `channels:history` and `groups:history`) + `gemini_web_client` (for `@Gemini` 1:1 DMs).
+    Stays strictly under Slack's ~15 req/min custom-app tier limit (~10-11 history calls/min
+    total, 0 bursts) and honors HTTP 429 `Retry-After` headers immediately so `betsy3`
+    never gets pinned in a `ratelimited` penalty window.
     """
-    primary_channels = [
+    hot_channels = [
         "CJ6HJ8GAD",    # #betsy
+        "C0CHGFTG9AN",  # #goldmine-props
         "C0AKB9QPHJ8",  # #ai-service-plays
         "C02L4QT5GGZ",  # #betsy-knn
-        "CJCTM9SBA",    # #general
     ]
-    secondary_channels = [
+    warm_channels = [
+        "CJCTM9SBA",    # #general
         "C0BSJDBTV1D",  # #cbb
         "C0BSXP38762",  # #nba
         "C0BSZNJKPR8",  # #nfl
         "C0BTU2YQQ3A",  # #hockey
         "C0C2JCDNTLK",  # #betsy-live
-        "C0CHGFTG9AN",  # #goldmine-props
         "C0C5KRJ2SGK",  # #player-props
         "C0BTU54LMME",  # #sicsports
         "C04CE1FSSHE",  # #worldcup
     ]
 
-    boot_watermark = time.time() - 30.0
+    boot_watermark = time.time() - 90.0
     last_top_ts: dict[str, float] = {}
     last_reply_ts: dict[str, float] = {}
     unavailable_channels: set[str] = set()
     cached_gemini_ims: list[str] = []
     last_im_refresh = 0.0
-    sec_idx = 0
+    history_cooldown_until = 0.0
+    hot_idx = 0
+    warm_idx = 0
+    tick_num = 0
 
-    print("[slack-poller] Started background multi-turn @Gemini / @OpenAI channel & thread poller.")
+    print("[slack-poller] Started rate-limit-safe multi-turn @Gemini / @OpenAI channel & thread poller.")
     while True:
+        tick_num += 1
         try:
             now = time.time()
-            # Refresh @Gemini 1:1 IM channels every 120s
-            if now - last_im_refresh > 120.0:
+            # Refresh @Gemini 1:1 IM channels every 300s (separate gemini2 token)
+            if now - last_im_refresh > 300.0:
                 last_im_refresh = now
                 try:
                     ims = gemini_web_client.conversations_list(types="im", limit=50).get("channels", [])
@@ -1856,39 +1883,60 @@ def poll_slack_channels_loop() -> None:
                 except Exception:
                     pass
 
-            # Build this tick's channel batch: all primary + active-thread channels + 3 rotating secondary channels
             with _CHAT_EVENT_LOCK:
-                recent_active_entries = [
-                    dict(v) for v in ACTIVE_CHAT_THREADS.values()
-                    if now - float(v.get("updated_at") or 0) < 14400
-                ]
-            active_cids = [
+                recent_active_entries = sorted(
+                    [
+                        dict(v) for v in ACTIVE_CHAT_THREADS.values()
+                        if now - float(v.get("updated_at") or 0) < 14400
+                    ],
+                    key=lambda e: float(e.get("updated_at") or 0),
+                    reverse=True,
+                )
+
+            # Promote channels with chat activity in the last 60m into the hot rotation
+            very_recent_cids = [
                 e["channel"] for e in recent_active_entries
-                if e.get("channel") and not str(e["channel"]).startswith("D")
+                if e.get("channel")
+                and not str(e["channel"]).startswith("D")
+                and now - float(e.get("updated_at") or 0) < 3600
+            ]
+            eff_hot = []
+            for cid in very_recent_cids + hot_channels:
+                if cid and cid not in eff_hot and cid not in unavailable_channels:
+                    eff_hot.append(cid)
+            eff_warm = [
+                cid for cid in warm_channels
+                if cid not in unavailable_channels and cid not in eff_hot
             ]
 
+            # Build tiny 1-2 channel batch per 8s tick (~11 calls/min < 15/min Slack limit)
             batch_cids: list[str] = []
-            for cid in primary_channels + active_cids:
-                if cid and cid not in batch_cids and cid not in unavailable_channels:
-                    batch_cids.append(cid)
-
-            avail_sec = [c for c in secondary_channels if c not in unavailable_channels and c not in batch_cids]
-            if avail_sec:
-                for _ in range(min(3, len(avail_sec))):
-                    batch_cids.append(avail_sec[sec_idx % len(avail_sec)])
-                    sec_idx = (sec_idx + 1) % max(1, len(avail_sec))
+            if now >= history_cooldown_until:
+                if eff_hot:
+                    batch_cids.append(eff_hot[hot_idx % len(eff_hot)])
+                    hot_idx = (hot_idx + 1) % len(eff_hot)
+                if eff_warm and (tick_num % 2 == 0):
+                    batch_cids.append(eff_warm[warm_idx % len(eff_warm)])
+                    warm_idx = (warm_idx + 1) % len(eff_warm)
 
             checked_threads_this_tick: set[str] = set()
 
             for cid in batch_cids:
+                if time.time() < history_cooldown_until:
+                    break
                 top_wm = last_top_ts.get(cid, boot_watermark)
                 rep_wm = last_reply_ts.get(cid, boot_watermark)
                 new_top_wm = top_wm
                 new_rep_wm = rep_wm
                 try:
-                    hist = read_web_client.conversations_history(channel=cid, limit=20).get("messages", [])
+                    hist = read_web_client.conversations_history(channel=cid, limit=15).get("messages", [])
                 except Exception as ch_err:
                     err_code = getattr(ch_err, "response", {}).get("error") if hasattr(ch_err, "response") else ""
+                    if err_code == "ratelimited":
+                        wait_s = _extract_retry_after(ch_err, 35.0)
+                        history_cooldown_until = time.time() + wait_s
+                        print(f"[slack-poller] Rate-limited on conversations.history ({cid}); backing off {wait_s:.0f}s.")
+                        break
                     if err_code in ("channel_not_found", "not_in_channel", "is_archived"):
                         unavailable_channels.add(cid)
                     continue
@@ -1917,7 +1965,7 @@ def poll_slack_channels_loop() -> None:
                             parent_ts = m.get("ts")
                             if parent_ts:
                                 checked_threads_this_tick.add(f"{cid}:{parent_ts}")
-                                reps = fetch_slack_thread_messages(channel=cid, thread_ts=parent_ts, limit=20)
+                                reps = fetch_slack_thread_messages(channel=cid, thread_ts=parent_ts, limit=15)
                                 for rm in reps[1:]:
                                     try:
                                         rm_ts = float(rm.get("ts") or 0)
@@ -1932,8 +1980,15 @@ def poll_slack_channels_loop() -> None:
                 last_top_ts[cid] = new_top_wm
                 last_reply_ts[cid] = new_rep_wm
 
-            # Directly poll active multi-turn threads in case parent scrolled beyond limit=20
-            for entry in recent_active_entries:
+            # Fast-path: directly poll up to 2 recently active multi-turn threads (updated within 45m)
+            # Uses conversations.replies (separate Slack rate-limit bucket from conversations.history)
+            live_threads = [
+                e for e in recent_active_entries
+                if now - float(e.get("updated_at") or 0) < 2700
+            ][:2]
+            for entry in live_threads:
+                if time.time() < _READ_REPLIES_COOLDOWN_UNTIL:
+                    break
                 t_cid = entry.get("channel")
                 t_ts = entry.get("thread_ts")
                 t_key = f"{t_cid}:{t_ts}"
@@ -1941,7 +1996,7 @@ def poll_slack_channels_loop() -> None:
                     continue
                 t_wm = last_reply_ts.get(t_key, max(boot_watermark, float(entry.get("updated_at") or boot_watermark) - 5.0))
                 new_t_wm = t_wm
-                reps = fetch_slack_thread_messages(channel=t_cid, thread_ts=t_ts, limit=15)
+                reps = fetch_slack_thread_messages(channel=t_cid, thread_ts=t_ts, limit=12)
                 for rm in reps[1:]:
                     try:
                         rm_ts = float(rm.get("ts") or 0)
@@ -1956,37 +2011,40 @@ def poll_slack_channels_loop() -> None:
                         dispatch_incoming_message_event(rev, source="poller-active-thread")
                 last_reply_ts[t_key] = new_t_wm
 
-            # Poll @Gemini 1:1 DMs
-            for im_id in cached_gemini_ims:
-                if im_id in unavailable_channels:
-                    continue
-                im_wm = last_top_ts.get(im_id, boot_watermark)
-                new_im_wm = im_wm
-                try:
-                    im_hist = gemini_web_client.conversations_history(channel=im_id, limit=8).get("messages", [])
-                except Exception as im_err:
-                    err_code = getattr(im_err, "response", {}).get("error") if hasattr(im_err, "response") else ""
-                    if err_code in ("channel_not_found", "not_in_channel"):
-                        unavailable_channels.add(im_id)
-                    continue
-                for m in reversed(im_hist):
-                    try:
-                        m_ts = float(m.get("ts") or 0)
-                    except (TypeError, ValueError):
+            # Poll @Gemini 1:1 DMs every other tick (16s) via gemini2's independent token
+            if tick_num % 2 == 0:
+                for im_id in cached_gemini_ims:
+                    if im_id in unavailable_channels:
                         continue
-                    if m_ts > new_im_wm:
-                        new_im_wm = m_ts
-                        if not m.get("bot_id") and not m.get("subtype"):
-                            ev = dict(m)
-                            ev["channel"] = im_id
-                            ev["channel_type"] = "im"
-                            dispatch_incoming_message_event(ev, source="poller-im")
-                last_top_ts[im_id] = new_im_wm
+                    im_wm = last_top_ts.get(im_id, boot_watermark)
+                    new_im_wm = im_wm
+                    try:
+                        im_hist = gemini_web_client.conversations_history(channel=im_id, limit=6).get("messages", [])
+                    except Exception as im_err:
+                        err_code = getattr(im_err, "response", {}).get("error") if hasattr(im_err, "response") else ""
+                        if err_code == "ratelimited":
+                            break
+                        if err_code in ("channel_not_found", "not_in_channel"):
+                            unavailable_channels.add(im_id)
+                        continue
+                    for m in reversed(im_hist):
+                        try:
+                            m_ts = float(m.get("ts") or 0)
+                        except (TypeError, ValueError):
+                            continue
+                        if m_ts > new_im_wm:
+                            new_im_wm = m_ts
+                            if not m.get("bot_id") and not m.get("subtype"):
+                                ev = dict(m)
+                                ev["channel"] = im_id
+                                ev["channel_type"] = "im"
+                                dispatch_incoming_message_event(ev, source="poller-im")
+                    last_top_ts[im_id] = new_im_wm
 
         except Exception as loop_err:
             print(f"[slack-poller] Loop warning: {loop_err}")
 
-        time.sleep(4.0)
+        time.sleep(8.0)
 
 
 def process_event(client, req):
@@ -2017,12 +2075,20 @@ def process_event(client, req):
     action = actions[0]
     action_id = action.get("action_id", "")
     value_str = action.get("value", "")
-    
-    try:
-        value_data = json.loads(value_str)
-    except Exception as e:
-        print(f"Failed to parse action value JSON: {e}")
-        return
+
+    if not value_str:
+        # Pure link/URL buttons in Block Kit send block_actions with empty value
+        if action.get("url") and not any(
+            k in action_id for k in ("clone_to_sport", "send_to_", "send_chao_health_grades")
+        ):
+            return
+        value_data = {}
+    else:
+        try:
+            value_data = json.loads(value_str)
+        except Exception as e:
+            print(f"Failed to parse action value JSON for action_id={action_id!r}: {e}")
+            return
 
     channel_id = payload.get("container", {}).get("channel_id")
     message_ts = payload.get("container", {}).get("message_ts") or payload.get("message", {}).get("ts")

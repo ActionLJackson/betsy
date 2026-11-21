@@ -31,6 +31,7 @@ import psycopg2
 from curl_cffi import requests as cffi_requests
 from dotenv import load_dotenv
 
+from kickoff_cutoff import is_kicked_off_py
 from update_game_start_times import (
     DB_DSN,
     get_sofascore_session,
