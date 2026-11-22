@@ -225,6 +225,75 @@ def _safe_int(v: Any) -> Optional[int]:
         return None
 
 
+def _pick_best_split_pair(
+    outcomes: List[Dict[str, Any]],
+    side_a: str,
+    side_b: str,
+    side_c: Optional[str] = None,
+) -> Tuple[Optional[int], Optional[int]]:
+    """
+    Selects the best pre-game (`is_live=False`, `is_alt_market=False`, `period='event'`) outcome pair
+    from Action Network's outcome array, avoiding `is_live=True` `0%/0%` entries that often appear first.
+    Returns `(side_a_tickets_pct, side_a_cash_pct)` normalized 2-way (`side_a` vs `side_b`).
+    Allows `tickets` % to be returned even when `money` % is `0/0` (or vice versa).
+    """
+    if not outcomes:
+        return None, None
+
+    pre_outs = [
+        o for o in outcomes
+        if isinstance(o, dict)
+        and not o.get("is_live")
+        and not o.get("is_alt_market")
+        and str(o.get("period") or "event").lower() == "event"
+    ]
+    if not pre_outs:
+        return None, None
+
+    a_list = [o for o in pre_outs if str(o.get("side") or "").lower() == side_a]
+    b_list = [o for o in pre_outs if str(o.get("side") or "").lower() == side_b]
+    c_list = [o for o in pre_outs if side_c and str(o.get("side") or "").lower() == side_c]
+    if not a_list or not b_list:
+        return None, None
+
+    best_score = -1
+    best_pair: Optional[Tuple[Optional[int], Optional[int]]] = None
+
+    for ao in a_list:
+        a_val = _safe_float(ao.get("value"))
+        a_t = _safe_pct(ao, "tickets")
+        a_c = _safe_pct(ao, "money")
+        for bo in b_list:
+            b_val = _safe_float(bo.get("value"))
+            # For spread/total, match complementary/identical absolute line values when multiple lines exist
+            if a_val is not None and b_val is not None and abs(abs(a_val) - abs(b_val)) > 0.01:
+                continue
+            b_t = _safe_pct(bo, "tickets")
+            b_c = _safe_pct(bo, "money")
+            d_t = _safe_pct(c_list[0], "tickets") if c_list else 0
+            d_c = _safe_pct(c_list[0], "money") if c_list else 0
+
+            tot_t = (a_t or 0) + (b_t or 0) + (d_t or 0)
+            tot_c = (a_c or 0) + (b_c or 0) + (d_c or 0)
+
+            res_t: Optional[int] = None
+            res_c: Optional[int] = None
+            if a_t is not None and b_t is not None and tot_t >= 90 and (a_t + b_t) > 0:
+                res_t = int(round(100.0 * a_t / (a_t + b_t)))
+            if a_c is not None and b_c is not None and tot_c >= 90 and (a_c + b_c) > 0:
+                res_c = int(round(100.0 * a_c / (a_c + b_c)))
+
+            if res_t is None and res_c is None:
+                continue
+
+            score = (100 if res_t is not None else 0) + (100 if res_c is not None else 0) + tot_t + tot_c
+            if score > best_score:
+                best_score = score
+                best_pair = (res_t, res_c)
+
+    return best_pair if best_pair is not None else (None, None)
+
+
 def extract_action_splits_and_lines(game: Dict[str, Any], sport: str) -> Dict[str, Any]:
     """
     Extracts pre-game Action Network splits (from consensus book `15`, fallback `30`)
@@ -235,6 +304,7 @@ def extract_action_splits_and_lines(game: Dict[str, Any], sport: str) -> Dict[st
       - `gap_a`: `tickets_a - cash_a`
       - `tickets_a_ml`, `cash_a_ml`: Away % (Moneyline; 2-way normalized excluding Draw for 3-way Soccer ML)
       - `tickets_a_t`, `cash_a_t`: Over % (Total)
+      - `num_bets`: Total tracked bets on the game (`game['num_bets']`)
       - `home_spread`, `away_spread`, `home_spread_juice`, `away_spread_juice`
       - `total_line`, `over_juice`
       - `home_ml`, `away_ml`
@@ -247,6 +317,7 @@ def extract_action_splits_and_lines(game: Dict[str, Any], sport: str) -> Dict[st
         "cash_a_ml": None,
         "tickets_a_t": None,
         "cash_a_t": None,
+        "num_bets": _safe_int(game.get("num_bets")),
         "home_spread": None,
         "away_spread": None,
         "home_spread_juice": None,
@@ -261,98 +332,54 @@ def extract_action_splits_and_lines(game: Dict[str, Any], sport: str) -> Dict[st
         return out
 
     # 1. Extract public tickets % and cash (money) % from book 15 (fallback 30)
-    split_event = None
     for b_id in ("15", "30"):
         ev_cand = (markets.get(b_id) or {}).get("event")
-        if isinstance(ev_cand, dict) and ev_cand:
-            split_event = ev_cand
-            break
+        if not isinstance(ev_cand, dict) or not ev_cand:
+            continue
 
-    if split_event:
-        # A. Spread
-        sp_outs = split_event.get("spread") or []
-        away_sp_o = next((o for o in sp_outs if str(o.get("side")).lower() == "away"), None)
-        home_sp_o = next((o for o in sp_outs if str(o.get("side")).lower() == "home"), None)
-        if away_sp_o and home_sp_o:
-            a_t, h_t = _safe_pct(away_sp_o, "tickets"), _safe_pct(home_sp_o, "tickets")
-            a_c, h_c = _safe_pct(away_sp_o, "money"), _safe_pct(home_sp_o, "money")
-            if a_t is not None and h_t is not None and (a_t + h_t) >= 90:
-                if a_c is not None and h_c is not None and (a_c + h_c) >= 90:
-                    if (a_t + h_t) != 100 and (a_t + h_t) > 0:
-                        a_t = int(round(100.0 * a_t / (a_t + h_t)))
-                    if (a_c + h_c) != 100 and (a_c + h_c) > 0:
-                        a_c = int(round(100.0 * a_c / (a_c + h_c)))
-                    out["tickets_a"] = a_t
-                    out["cash_a"] = a_c
-                    out["gap_a"] = a_t - a_c
+        if out["tickets_a"] is None and out["cash_a"] is None:
+            a_t, a_c = _pick_best_split_pair(ev_cand.get("spread") or [], "away", "home")
+            out["tickets_a"] = a_t
+            out["cash_a"] = a_c
+            if a_t is not None and a_c is not None:
+                out["gap_a"] = a_t - a_c
 
-        # B. Moneyline (handles both 2-way US sports/Tennis and 3-way Soccer with Draw)
-        ml_outs = split_event.get("moneyline") or []
-        away_ml_o = next((o for o in ml_outs if str(o.get("side")).lower() == "away"), None)
-        home_ml_o = next((o for o in ml_outs if str(o.get("side")).lower() == "home"), None)
-        draw_ml_o = next((o for o in ml_outs if str(o.get("side")).lower() == "draw"), None)
-        if away_ml_o and home_ml_o:
-            a_t, h_t = _safe_pct(away_ml_o, "tickets"), _safe_pct(home_ml_o, "tickets")
-            a_c, h_c = _safe_pct(away_ml_o, "money"), _safe_pct(home_ml_o, "money")
-            d_t = _safe_pct(draw_ml_o, "tickets") if draw_ml_o else 0
-            d_c = _safe_pct(draw_ml_o, "money") if draw_ml_o else 0
-            tot_t = (a_t or 0) + (h_t or 0) + (d_t or 0)
-            tot_c = (a_c or 0) + (h_c or 0) + (d_c or 0)
-            if (
-                a_t is not None
-                and h_t is not None
-                and a_c is not None
-                and h_c is not None
-                and tot_t >= 90
-                and tot_c >= 90
-                and (a_t + h_t) > 0
-                and (a_c + h_c) > 0
-            ):
-                # Normalize 2-way (Away vs Home) so Home% = 100 - Away% holds cleanly on board
-                a_2way_t = int(round(100.0 * a_t / (a_t + h_t)))
-                a_2way_c = int(round(100.0 * a_c / (a_c + h_c)))
-                out["tickets_a_ml"] = a_2way_t
-                out["cash_a_ml"] = a_2way_c
+        if out["tickets_a_ml"] is None and out["cash_a_ml"] is None:
+            ml_t, ml_c = _pick_best_split_pair(ev_cand.get("moneyline") or [], "away", "home", side_c="draw")
+            out["tickets_a_ml"] = ml_t
+            out["cash_a_ml"] = ml_c
 
-        # C. Total (Over %)
-        tot_outs = split_event.get("total") or []
-        over_o = next((o for o in tot_outs if str(o.get("side")).lower() == "over"), None)
-        under_o = next((o for o in tot_outs if str(o.get("side")).lower() == "under"), None)
-        if over_o and under_o:
-            o_t, u_t = _safe_pct(over_o, "tickets"), _safe_pct(under_o, "tickets")
-            o_c, u_c = _safe_pct(over_o, "money"), _safe_pct(under_o, "money")
-            if o_t is not None and u_t is not None and (o_t + u_t) >= 90:
-                if o_c is not None and u_c is not None and (o_c + u_c) >= 90:
-                    if (o_t + u_t) != 100 and (o_t + u_t) > 0:
-                        o_t = int(round(100.0 * o_t / (o_t + u_t)))
-                    if (o_c + u_c) != 100 and (o_c + u_c) > 0:
-                        o_c = int(round(100.0 * o_c / (o_c + u_c)))
-                    out["tickets_a_t"] = o_t
-                    out["cash_a_t"] = o_c
+        if out["tickets_a_t"] is None and out["cash_a_t"] is None:
+            o_t, o_c = _pick_best_split_pair(ev_cand.get("total") or [], "over", "under")
+            out["tickets_a_t"] = o_t
+            out["cash_a_t"] = o_c
 
-    # 2. Extract pre-game lines & juice from preferred book order (DK 68 -> Consensus 15 -> MGM 75 -> FD 69)
+    # 2. Extract pre-game (`is_live=False`) lines & juice from preferred book order (DK 68 -> Consensus 15 -> MGM 75 -> FD 69)
     for b_id in LINE_BOOK_PRIORITY:
         ev = (markets.get(b_id) or {}).get("event")
         if not isinstance(ev, dict):
             continue
         if out["home_spread"] is None and ev.get("spread"):
-            h_sp = next((o for o in ev["spread"] if str(o.get("side")).lower() == "home"), None)
-            a_sp = next((o for o in ev["spread"] if str(o.get("side")).lower() == "away"), None)
-            if h_sp and _safe_float(h_sp.get("value")) is not None:
+            pre_sp = [o for o in ev["spread"] if not o.get("is_live") and not o.get("is_alt_market")]
+            h_sp = next((o for o in pre_sp if str(o.get("side")).lower() == "home" and _safe_float(o.get("value")) is not None), None)
+            a_sp = next((o for o in pre_sp if str(o.get("side")).lower() == "away" and _safe_float(o.get("value")) is not None), None)
+            if h_sp:
                 out["home_spread"] = _safe_float(h_sp.get("value"))
                 out["home_spread_juice"] = _safe_int(h_sp.get("odds"))
                 if a_sp:
                     out["away_spread"] = _safe_float(a_sp.get("value"))
                     out["away_spread_juice"] = _safe_int(a_sp.get("odds"))
         if out["total_line"] is None and ev.get("total"):
-            ov = next((o for o in ev["total"] if str(o.get("side")).lower() == "over"), None)
-            if ov and _safe_float(ov.get("value")) is not None:
+            pre_tot = [o for o in ev["total"] if not o.get("is_live") and not o.get("is_alt_market")]
+            ov = next((o for o in pre_tot if str(o.get("side")).lower() == "over" and _safe_float(o.get("value")) is not None), None)
+            if ov:
                 out["total_line"] = _safe_float(ov.get("value"))
                 out["over_juice"] = _safe_int(ov.get("odds"))
         if out["home_ml"] is None and ev.get("moneyline"):
-            h_m = next((o for o in ev["moneyline"] if str(o.get("side")).lower() == "home"), None)
-            a_m = next((o for o in ev["moneyline"] if str(o.get("side")).lower() == "away"), None)
-            if h_m and _safe_float(h_m.get("odds")) is not None:
+            pre_ml = [o for o in ev["moneyline"] if not o.get("is_live") and not o.get("is_alt_market")]
+            h_m = next((o for o in pre_ml if str(o.get("side")).lower() == "home" and _safe_float(o.get("odds")) is not None), None)
+            a_m = next((o for o in pre_ml if str(o.get("side")).lower() == "away" and _safe_float(o.get("odds")) is not None), None)
+            if h_m:
                 out["home_ml"] = _safe_float(h_m.get("odds"))
                 if a_m:
                     out["away_ml"] = _safe_float(a_m.get("odds"))
@@ -674,17 +701,19 @@ def fetch_action_scoreboard(
     if extra_params:
         params.update(extra_params)
 
-    url = f"https://api.actionnetwork.com/web/v2/scoreboard/{league_slug}"
-    try:
-        resp = session.get(url, params=params, headers=HEADERS, timeout=15)
-        if resp.status_code != 200:
-            return []
-        payload = resp.json()
-        games = payload.get("games") if isinstance(payload, dict) else None
-        return games if isinstance(games, list) else []
-    except Exception as exc:
-        print(f"[update_action_network] Warning fetching {league_slug} ({target_date}): {exc}")
-        return []
+    for ep_prefix in ("scoreboard/publicbetting", "scoreboard"):
+        url = f"https://api.actionnetwork.com/web/v2/{ep_prefix}/{league_slug}"
+        try:
+            resp = session.get(url, params=params, headers=HEADERS, timeout=15)
+            if resp.status_code != 200:
+                continue
+            payload = resp.json()
+            games = payload.get("games") if isinstance(payload, dict) else None
+            if isinstance(games, list):
+                return games
+        except Exception as exc:
+            print(f"[update_action_network] Warning fetching {ep_prefix}/{league_slug} ({target_date}): {exc}")
+    return []
 
 
 def dates_for_sport(sport: str, base_date: dt.date, days: int) -> List[Optional[dt.date]]:
@@ -831,16 +860,20 @@ def run_action_network_pipeline(
             # Orient splits & lines to DB row (flipping Away <-> Home if DB row is inverted)
             tix_sp = parsed_mkt["tickets_a"]
             cash_sp = parsed_mkt["cash_a"]
-            if is_inverted and tix_sp is not None and cash_sp is not None:
-                tix_sp = 100 - tix_sp
-                cash_sp = 100 - cash_sp
+            if is_inverted:
+                if tix_sp is not None:
+                    tix_sp = 100 - tix_sp
+                if cash_sp is not None:
+                    cash_sp = 100 - cash_sp
             gap_sp = (tix_sp - cash_sp) if (tix_sp is not None and cash_sp is not None) else None
 
             tix_ml = parsed_mkt["tickets_a_ml"]
             cash_ml = parsed_mkt["cash_a_ml"]
-            if is_inverted and tix_ml is not None and cash_ml is not None:
-                tix_ml = 100 - tix_ml
-                cash_ml = 100 - cash_ml
+            if is_inverted:
+                if tix_ml is not None:
+                    tix_ml = 100 - tix_ml
+                if cash_ml is not None:
+                    cash_ml = 100 - cash_ml
 
             tix_tot = parsed_mkt["tickets_a_t"]
             cash_tot = parsed_mkt["cash_a_t"]
@@ -955,6 +988,7 @@ def run_action_network_pipeline(
                             "game_date": str(eff_dt),
                             "away_team": existing["away_team"],
                             "home_team": existing["home_team"],
+                            "num_bets": parsed_mkt.get("num_bets"),
                             "tickets_a": tix_sp,
                             "cash_a": cash_sp,
                             "gap_a": gap_sp,
