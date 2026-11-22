@@ -966,10 +966,15 @@ _SCHEDULER_LOCK_FD = None
 
 
 def is_vsin_paused():
-    val = os.getenv("VSIN_PAUSED") or os.getenv("VSIN_PICKS_PAUSED")
-    if val in ("1", "true", "yes"):
-        return True
-    return False
+    try:
+        repo_root = Path(settings.BASE_DIR).resolve().parent
+        if str(repo_root) not in sys.path:
+            sys.path.insert(0, str(repo_root))
+        from vsin_captcha_guard import read_vsin_paused_flag
+        return read_vsin_paused_flag(repo_dir=repo_root, extra_env_keys=("VSIN_PICKS_PAUSED",))
+    except Exception:
+        val = os.getenv("VSIN_PAUSED") or os.getenv("VSIN_PICKS_PAUSED")
+        return str(val or "").strip().lower() in ("1", "true", "yes")
 
 
 def is_vsin_picks_active_hours(now_dt=None):

@@ -381,19 +381,90 @@ def is_vsin_captcha_tripped(probe_chrome: bool = False, host: str = "127.0.0.1",
 
     return bool(state)
 
+
+def read_vsin_paused_flag(
+    repo_dir: Path | None = None,
+    extra_env_keys: tuple[str, ...] = (),
+) -> bool:
+    """
+    Read VSIN_PAUSED live from .env.local / .env so flipping VSIN_PAUSED=1 -> 0
+    takes effect immediately across long-running Gunicorn workers and subprocesses
+    without waiting for a restart to clear stale inherited os.environ values.
+    """
+    for k in extra_env_keys:
+        if str(os.getenv(k) or "").strip().lower() in ("1", "true", "yes"):
+            return True
+
+    root = Path(repo_dir) if repo_dir else REPO_DIR
+    for fname in (".env.local", ".env"):
+        p = root / fname
+        if not p.is_file():
+            continue
+        try:
+            for raw_line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                if k.strip() == "VSIN_PAUSED":
+                    val = v.strip().strip('"').strip("'").lower()
+                    if val in ("1", "true", "yes"):
+                        return True
+                    if val in ("0", "false", "no"):
+                        return False
+        except Exception:
+            continue
+
+    return str(os.getenv("VSIN_PAUSED") or "").strip().lower() in ("1", "true", "yes")
+
+
+def set_vsin_paused_flag(paused: bool, repo_dir: Path | None = None) -> dict:
+    """Flip VSIN_PAUSED to 0 or 1 in .env and .env.local (plus current os.environ)."""
+    root = Path(repo_dir) if repo_dir else REPO_DIR
+    new_val = "1" if paused else "0"
+    updated_files = []
+    for fname in (".env", ".env.local"):
+        p = root / fname
+        if not p.is_file():
+            continue
+        lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
+        found = False
+        new_lines = []
+        for ln in lines:
+            if re.match(r"^\s*VSIN_PAUSED\s*=", ln):
+                new_lines.append(f"VSIN_PAUSED={new_val}")
+                found = True
+            else:
+                new_lines.append(ln)
+        if not found:
+            new_lines.append(f"VSIN_PAUSED={new_val}")
+        p.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+        updated_files.append(fname)
+    os.environ["VSIN_PAUSED"] = new_val
+    return {"vsin_paused": bool(paused), "env_value": new_val, "updated_files": updated_files}
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Inspect or clear the VSiN CAPTCHA tripwire.")
-    parser.add_argument("--status", action="store_true", help="Show current tripwire status.")
+    parser = argparse.ArgumentParser(description="Inspect or clear the VSiN CAPTCHA tripwire, or toggle VSIN_PAUSED.")
+    parser.add_argument("--status", action="store_true", help="Show current tripwire and VSIN_PAUSED status.")
     parser.add_argument("--clear", action="store_true", help="Manually clear the VSiN CAPTCHA tripwire.")
     parser.add_argument("--probe-chrome", action="store_true", help="Passively inspect open Chrome 9222 tabs.")
+    parser.add_argument("--set-vsin-paused", choices=("0", "1"), help="Set VSIN_PAUSED=0 or VSIN_PAUSED=1 in .env and .env.local.")
     args = parser.parse_args()
+
+    if args.set_vsin_paused is not None:
+        res = set_vsin_paused_flag(paused=(args.set_vsin_paused == "1"))
+        print(f"✅ Set VSIN_PAUSED={res['env_value']} in {', '.join(res['updated_files']) or 'os.environ'}.")
+        return 0
 
     if args.clear:
         clear_vsin_captcha_guard(reason="Manually cleared via CLI (--clear)", notify_slack=True)
         return 0
 
+    paused_now = read_vsin_paused_flag()
     tripped = is_vsin_captcha_tripped(probe_chrome=args.probe_chrome, caller="vsin_captcha_guard_cli")
     state = get_tripwire_state()
+    print(f"VSIN_PAUSED={'1 (PAUSED)' if paused_now else '0 (ACTIVE)'}")
     if tripped and state:
         print(f"🛑 VSiN CAPTCHA Tripwire is ACTIVE:\n{json.dumps(state, indent=2)}")
         return 1

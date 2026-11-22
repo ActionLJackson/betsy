@@ -295,12 +295,40 @@
             <span class="ops-chip ok">📍 Your IP: <code>{{ security.client_ip }}</code></span>
             {% if studio.ok %}
                 <span class="ops-chip ok">🖥️ Mac Studio: Connected ({{ studio.playwright_ports|length }}/6 Playwright Ports)</span>
+                {% if studio.vsin_paused %}
+                    <span class="ops-chip err">⏸️ VSIN_PAUSED=1 (Paused)</span>
+                {% else %}
+                    <span class="ops-chip ok">🟢 VSIN_PAUSED=0 (Active)</span>
+                {% endif %}
+                {% if studio.vsin_tripwire_active %}
+                    <span class="ops-chip warn" title="{{ studio.vsin_tripwire_reason }}">🛑 VSiN Cloudflare Tripwire Active</span>
+                {% endif %}
             {% else %}
                 <span class="ops-chip warn">⚠️ Mac Studio Tunnel Connecting…</span>
             {% endif %}
             <span class="ops-chip">🔑 Active Sessions: {{ security.total_active_sessions|default:security.active_sessions|length }}</span>
         </div>
         <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            {% if studio.ok %}
+                {% if studio.vsin_paused %}
+                    <form method="post" style="margin: 0;">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="force_vsin_unpause">
+                        <button type="submit" class="btn-ops" style="background: rgba(16, 185, 129, 0.25); border-color: #10b981; color: #a7f3d0; font-weight: 700;">▶️ Force VSIN_PAUSED=0 &amp; Refresh DK/Circa</button>
+                    </form>
+                {% else %}
+                    <form method="post" style="margin: 0;">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="refresh_dk_circa_now">
+                        <button type="submit" class="btn-ops" style="background: rgba(56, 189, 248, 0.2); border-color: #38bdf8; color: #e0f2fe; font-weight: 700;">🔄 Refresh DK &amp; Circa Now</button>
+                    </form>
+                    <form method="post" style="margin: 0;" onsubmit="return confirm('Set VSIN_PAUSED=1 on Mac Studio? VSiN scrapers (DK, Circa, VSiN picks) will pause until resumed.');">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="set_vsin_paused">
+                        <button type="submit" class="btn-ops">⏸️ Pause VSiN (VSIN_PAUSED=1)</button>
+                    </form>
+                {% endif %}
+            {% endif %}
             <form method="post" style="margin: 0;" onsubmit="return confirm('Sign out ALL sessions across EVERY user except the current browser session you are using right now?');">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="revoke_all_sessions">

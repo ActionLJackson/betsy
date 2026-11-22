@@ -37,6 +37,7 @@ from vsin_captcha_guard import (
     inspect_open_vsin_tabs_passively,
     is_vsin_captcha_html,
     is_vsin_captcha_tripped,
+    read_vsin_paused_flag,
     trip_vsin_captcha_guard,
 )
 
@@ -44,12 +45,7 @@ DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 
 
 def is_vsin_paused():
-    val = (
-        os.getenv("VSIN_PAUSED")
-        or os.getenv("VSIN_SPLITS_PAUSED")
-        or os.getenv("SKIP_DK_CIRCA_SCRAPING")
-    )
-    if str(val or "").strip().lower() in ("1", "true", "yes"):
+    if read_vsin_paused_flag(extra_env_keys=("VSIN_SPLITS_PAUSED", "SKIP_DK_CIRCA_SCRAPING")):
         return True
     if is_vsin_captcha_tripped(probe_chrome=True, caller="update_dk_circa_browser.py"):
         return True

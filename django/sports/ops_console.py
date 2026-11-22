@@ -183,6 +183,94 @@ def _fetch_from_studio_tunnel(params: dict, timeout: float = 4.5) -> dict | None
         return {"ok": False, "tunnel_error": str(exc)}
 
 
+def _post_to_studio_tunnel(params: dict, body: dict | None = None, timeout: float = 6.0) -> dict | None:
+    ts_str = str(int(time.time()))
+    sig = _make_node_sig(ts_str)
+    qs = urllib.parse.urlencode(params)
+    url = f"http://127.0.0.1:{STUDIO_TUNNEL_PORT}/betsy/api/ops/studio-node/?{qs}"
+    payload = json.dumps(body or {}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        method="POST",
+        headers={
+            "X-Betsy-Ops-Ts": ts_str,
+            "X-Betsy-Ops-Sig": sig,
+            "Host": "127.0.0.1",
+            "Content-Type": "application/json",
+            "User-Agent": "betsy-ops-proxy/1.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        return {"ok": False, "tunnel_error": str(exc)}
+
+
+def _get_local_vsin_control_state() -> dict:
+    repo = _repo_dir()
+    if str(repo) not in sys.path:
+        sys.path.insert(0, str(repo))
+    paused = False
+    tripwire_active = False
+    tripwire_reason = ""
+    try:
+        from vsin_captcha_guard import get_tripwire_state, read_vsin_paused_flag
+        paused = read_vsin_paused_flag(repo_dir=repo)
+        tw = get_tripwire_state()
+        if tw:
+            tripwire_active = True
+            tripwire_reason = str(tw.get("reason") or "CAPTCHA challenge detected")
+    except Exception:
+        paused = str(os.getenv("VSIN_PAUSED") or "").strip().lower() in ("1", "true", "yes")
+    return {
+        "vsin_paused": paused,
+        "vsin_env_value": "1" if paused else "0",
+        "vsin_tripwire_active": tripwire_active,
+        "vsin_tripwire_reason": tripwire_reason,
+    }
+
+
+def _apply_local_vsin_control(paused: bool, trigger_refresh: bool = False) -> dict:
+    repo = _repo_dir()
+    if str(repo) not in sys.path:
+        sys.path.insert(0, str(repo))
+    from vsin_captcha_guard import set_vsin_paused_flag
+
+    res = set_vsin_paused_flag(paused=paused, repo_dir=repo)
+    refresh_pid = None
+    refresh_error = ""
+    if trigger_refresh and not paused:
+        script = repo / "update_dk_circa_browser.py"
+        if script.is_file():
+            venv_py = repo / ".venv" / "bin" / "python"
+            py_bin = str(venv_py) if venv_py.is_file() else sys.executable
+            log_path = repo / "update_dk_circa_browser.log"
+            child_env = os.environ.copy()
+            child_env["VSIN_PAUSED"] = "0"
+            try:
+                log_fh = open(log_path, "a", encoding="utf-8")
+                proc = subprocess.Popen(
+                    [py_bin, str(script)],
+                    cwd=str(repo),
+                    env=child_env,
+                    stdout=log_fh,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
+                refresh_pid = proc.pid
+            except Exception as exc:
+                refresh_error = str(exc)
+    return {
+        "ok": True,
+        **res,
+        "refresh_started": bool(refresh_pid),
+        "refresh_pid": refresh_pid,
+        "refresh_error": refresh_error,
+    }
+
+
 def _format_age(mtime: float | None) -> str:
     if not mtime:
         return "—"
@@ -283,6 +371,8 @@ def _collect_local_studio_status() -> dict:
             "mtime": mtime or 0,
         })
 
+    vsin_ctrl = _get_local_vsin_control_state()
+
     return {
         "ok": True,
         "host": os.uname().nodename,
@@ -290,6 +380,7 @@ def _collect_local_studio_status() -> dict:
         "playwright_ports": pw_ports,
         "agents": agents,
         "scraper_logs": scraper_logs,
+        **vsin_ctrl,
     }
 
 
@@ -539,6 +630,15 @@ def ops_studio_node_api(request):
         deleted_cnt, _ = qs.delete()
         return JsonResponse({"ok": True, "revoked": deleted_cnt})
 
+    if mode == "set_vsin_paused" and request.method == "POST":
+        try:
+            body = json.loads(request.body.decode("utf-8") or "{}")
+        except Exception:
+            body = {}
+        paused = bool(body.get("paused", False))
+        trigger_refresh = bool(body.get("trigger_refresh", False))
+        return JsonResponse(_apply_local_vsin_control(paused=paused, trigger_refresh=trigger_refresh))
+
     if mode == "log":
         log_key = (request.GET.get("log") or "web_stdout").strip()
         lines = int(request.GET.get("lines") or 250)
@@ -726,6 +826,31 @@ def ops_dashboard(request):
                     if s.session_key != current_key:
                         s.delete()
                 messages.success(request, f"Revoked session {target_prefix}…")
+            return redirect("ops_dashboard")
+        elif action in ("force_vsin_unpause", "refresh_dk_circa_now", "set_vsin_paused") and is_admin_user(request.user):
+            want_paused = (action == "set_vsin_paused")
+            want_refresh = action in ("force_vsin_unpause", "refresh_dk_circa_now")
+            if _is_mac_studio():
+                res = _apply_local_vsin_control(paused=want_paused, trigger_refresh=want_refresh)
+            else:
+                res = _post_to_studio_tunnel(
+                    {"mode": "set_vsin_paused"},
+                    body={"paused": want_paused, "trigger_refresh": want_refresh},
+                    timeout=8.0,
+                )
+            if res and res.get("ok"):
+                if want_paused:
+                    messages.success(request, "⏸️ Set VSIN_PAUSED=1 on Mac Studio (.env & .env.local). VSiN scrapers are now paused.")
+                elif res.get("refresh_started"):
+                    messages.success(
+                        request,
+                        f"▶️ Set VSIN_PAUSED=0 on Mac Studio and started DK & Circa browser refresh (PID {res.get('refresh_pid')}). Tail 'DK & Circa Browser Splits' below to watch progress.",
+                    )
+                else:
+                    messages.success(request, "▶️ Set VSIN_PAUSED=0 on Mac Studio (.env & .env.local). VSiN scrapers are active.")
+            else:
+                err_txt = (res or {}).get("tunnel_error") or (res or {}).get("error") or "Mac Studio tunnel unreachable"
+                messages.error(request, f"Failed updating VSIN_PAUSED on Mac Studio: {err_txt}")
             return redirect("ops_dashboard")
 
     if _is_mac_studio():

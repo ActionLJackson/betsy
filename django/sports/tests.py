@@ -8017,6 +8017,50 @@ class BoardSourceFeedFreshnessTests(TestCase):
         self.assertIn("Circa", adm_vip_box)
 
 
+class VsinPauseControlTests(TestCase):
+    def test_live_dotenv_read_and_force_unpause_overrides_stale_os_environ(self):
+        import tempfile
+        from pathlib import Path
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from vsin_captcha_guard import read_vsin_paused_flag, set_vsin_paused_flag
+
+        orig_env = os.environ.get("VSIN_PAUSED")
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_p = Path(tmp)
+                (tmp_p / ".env").write_text("FOO=bar\nVSIN_PAUSED=1\n", encoding="utf-8")
+                (tmp_p / ".env.local").write_text("VSIN_PAUSED=1\n", encoding="utf-8")
+                os.environ["VSIN_PAUSED"] = "1"
+                self.assertTrue(read_vsin_paused_flag(repo_dir=tmp_p))
+
+                # Flip back to 0 — even if a worker had stale VSIN_PAUSED=1 in os.environ, live read returns False
+                res = set_vsin_paused_flag(paused=False, repo_dir=tmp_p)
+                self.assertFalse(res["vsin_paused"])
+                self.assertEqual(res["env_value"], "0")
+                self.assertIn("VSIN_PAUSED=0", (tmp_p / ".env").read_text(encoding="utf-8"))
+                self.assertIn("VSIN_PAUSED=0", (tmp_p / ".env.local").read_text(encoding="utf-8"))
+                os.environ["VSIN_PAUSED"] = "1"
+                self.assertFalse(read_vsin_paused_flag(repo_dir=tmp_p))
+        finally:
+            if orig_env is None:
+                os.environ.pop("VSIN_PAUSED", None)
+            else:
+                os.environ["VSIN_PAUSED"] = orig_env
+
+    @patch("sports.ops_console._is_mac_studio", return_value=True)
+    @patch("sports.ops_console._apply_local_vsin_control", return_value={"ok": True, "vsin_paused": False, "env_value": "0", "refresh_started": True, "refresh_pid": 4242})
+    def test_ops_dashboard_force_vsin_unpause_post(self, mock_apply, _mock_mac):
+        from .models import UserProfile
+        adm_u = User.objects.create_superuser(username="ops_vsin_admin", email="ops@example.com", password="pw")
+        UserProfile.objects.update_or_create(user=adm_u, defaults={"role": "ADMIN"})
+        self.client.force_login(adm_u)
+
+        resp = self.client.post(reverse("ops_dashboard"), {"action": "force_vsin_unpause"})
+        self.assertEqual(resp.status_code, 302)
+        mock_apply.assert_called_once_with(paused=False, trigger_refresh=True)
+
+
+
 
 
 
