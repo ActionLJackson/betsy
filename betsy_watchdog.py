@@ -45,7 +45,12 @@ MONITOR_LOGS = [
     "pikkit_refresh_event.log",
     "update_game_start_times.log",
     "update_dk_circa_splits.log",
+    "update_dk_circa_browser.log",
+    "update_covers.log",
+    "update_playerprops_splits.log",
     "monitor_sbd_all.log",
+    "monitor_jd.log",
+    "monitor_chao.log",
     "update_sicscore_gametime.log",
     "update_live_scores.log",
     "betsy-autopull.log",
@@ -704,8 +709,10 @@ def get_cron_and_log_metrics():
                 errors = []
                 # Only alert on log file errors if the log was updated within the last 30 minutes
                 if age_min <= 30.0:
-                    with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                        lines = f.readlines()[-60:]
+                    with open(path, "rb") as fb:
+                        fb.seek(max(0, size - 24576))
+                        tail_text = fb.read().replace(b"\x00", b"").decode("utf-8", errors="ignore")
+                        lines = tail_text.splitlines()[-60:]
                         for line in lines:
                             stripped = line.strip()
                             if _is_log_bug_or_error_line(stripped):
@@ -1008,6 +1015,165 @@ def auto_heal_placeholder_start_times():
         print(f"[watchdog] Warning: Failed to trigger auto-heal for placeholder start times: {exc}", file=sys.stderr)
 
 
+def check_and_heal_jd_picks(pg, dry_run=False):
+    """
+    Verifies on the Primary cron host that Jonathan Davis's (JD) NHL picks (`monitor_jd.py`)
+    have not missed a new blog post or a mid-day / evening article revision when NHL games
+    are on today's board (`11:20 AM – 11:30 PM ET`).
+    If `todays_splits/jd_picks.md` is stale, contains an unfulfilled 'will be adding' stub,
+    or lags behind the live VSiN NHL article hash, automatically spawns `monitor_jd.py --force`.
+    """
+    if pg.get("status") != "ok" or pg.get("logical_subscriptions") or _is_web_replica_browser_disabled():
+        return None
+
+    try:
+        from zoneinfo import ZoneInfo
+        now_et = datetime.now(ZoneInfo("America/New_York"))
+    except Exception:
+        return None
+
+    if not (11 <= now_et.hour <= 23):
+        return None
+    if now_et.hour == 11 and now_et.minute < 20:
+        return None
+
+    # Check if there are NHL games scheduled today
+    nhl_today_count = 0
+    jd_today_picks = 0
+    try:
+        import psycopg2
+        conn = psycopg2.connect(
+            dbname=os.getenv("POSTGRES_DB", "sports"),
+            user=os.getenv("POSTGRES_USER", "postgres"),
+            host=os.getenv("POSTGRES_HOST", "localhost"),
+            port=int(os.getenv("POSTGRES_PORT", 5432)),
+            connect_timeout=4,
+        )
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT COUNT(*) FROM sports.data WHERE UPPER(sport) = 'NHL' AND date::date = %s",
+                (now_et.date(),),
+            )
+            nhl_today_count = int((cur.fetchone() or [0])[0])
+            if nhl_today_count > 0:
+                cur.execute(
+                    """
+                    SELECT COUNT(*)
+                    FROM temp.picks p
+                    LEFT JOIN sports.data d ON d.id = p.sports_data_id
+                    WHERE (p.expert_name = 'Jonathan Davis' OR p.sport = 'JD')
+                      AND (d.date::date = %s OR p.created_at::date = %s)
+                    """,
+                    (now_et.date(), now_et.date()),
+                )
+                jd_today_picks = int((cur.fetchone() or [0])[0])
+        conn.close()
+    except Exception:
+        return None
+
+    if nhl_today_count == 0:
+        return None
+
+    state = load_state()
+    now_ts = time.time()
+    last_heal_ts = float(state.get("last_jd_auto_heal_ts") or 0.0)
+    last_probe_ts = float(state.get("last_jd_live_probe_ts") or 0.0)
+
+    jd_md_path = os.path.join(REPO_DIR, "todays_splits", "jd_picks.md")
+    jd_state_path = os.path.join(REPO_DIR, "sent_jd_pick_alerts.json")
+    saved_hash = None
+    saved_url = None
+    if os.path.isfile(jd_state_path):
+        try:
+            jd_st = json.load(open(jd_state_path, "r", encoding="utf-8"))
+            meta = jd_st.get("last_article_meta") or {}
+            saved_hash = meta.get("content_hash")
+            saved_url = meta.get("url")
+        except Exception:
+            pass
+
+    stale_reason = None
+    if not os.path.isfile(jd_md_path):
+        if now_et.hour >= 13:
+            stale_reason = f"todays_splits/jd_picks.md is missing ({nhl_today_count} NHL games today)"
+    else:
+        md_txt = ""
+        try:
+            md_txt = open(jd_md_path, "r", encoding="utf-8", errors="ignore").read()
+        except Exception:
+            pass
+        md_age_hours = (now_ts - os.path.getmtime(jd_md_path)) / 3600.0
+        has_stub_note = any(
+            phrase in md_txt.lower()
+            for phrase in ("will be adding", "adding the evening games", "check back later")
+        )
+        if now_et.hour >= 14 and jd_today_picks == 0:
+            stale_reason = f"0 JD NHL picks in temp.picks by {now_et.strftime('%I:%M %p ET')} ({nhl_today_count} NHL games on slate)"
+        elif now_et.hour >= 15 and has_stub_note and md_age_hours >= 2.0:
+            stale_reason = "jd_picks.md still holds JD's early partial-slate stub ('will be adding evening games')"
+
+    # Every 15 minutes during active NHL hours, verify live VSiN NHL article hash matches saved_hash
+    if not stale_reason and (now_ts - last_probe_ts) >= 900:
+        state["last_jd_live_probe_ts"] = now_ts
+        save_state(state)
+        try:
+            import monitor_jd
+            live_art = monitor_jd.fetch_latest_jd_article_http(include_commentary=True)
+            if live_art and live_art.get("content_hash"):
+                if live_art.get("url") != saved_url or live_art.get("content_hash") != saved_hash:
+                    first_unseen = state.setdefault("jd_unseen_hash_since", {})
+                    h_key = f"{live_art.get('url')}|{live_art.get('content_hash')}"
+                    seen_ts = float(first_unseen.get(h_key) or 0.0)
+                    if seen_ts == 0.0:
+                        state["jd_unseen_hash_since"] = {h_key: now_ts}
+                        save_state(state)
+                    elif (now_ts - seen_ts) >= 900:
+                        stale_reason = (
+                            f"live JD VSiN article was updated ({live_art.get('modified_time') or live_art.get('url')}) "
+                            f"but not yet ingested after 15m"
+                        )
+                else:
+                    if state.get("jd_unseen_hash_since"):
+                        state["jd_unseen_hash_since"] = {}
+                        save_state(state)
+        except Exception:
+            pass
+
+    if not stale_reason:
+        return None
+
+    # Auto-heal via monitor_jd.py --force (cooldown 15 min & pgrep dedup)
+    healed_spawned = False
+    if not dry_run and (now_ts - last_heal_ts) >= 900:
+        already_running = subprocess.run(
+            ["pgrep", "-f", "monitor_jd.py"], capture_output=True, text=True
+        ).returncode == 0
+        if not already_running:
+            jd_script = os.path.join(REPO_DIR, "monitor_jd.py")
+            jd_log = os.path.join(REPO_DIR, "monitor_jd.log")
+            if os.path.isfile(jd_script):
+                with open(jd_log, "a", encoding="utf-8") as lf:
+                    subprocess.Popen(
+                        [sys.executable, "-u", jd_script, "--force"],
+                        cwd=REPO_DIR,
+                        stdout=lf,
+                        stderr=subprocess.STDOUT,
+                        start_new_session=True,
+                    )
+                state["last_jd_auto_heal_ts"] = now_ts
+                save_state(state)
+                healed_spawned = True
+
+    action_sfx = "Auto-healing spawned (`monitor_jd.py --force`)." if healed_spawned else "Auto-heal active/queued."
+    return {
+        "key": f"cron:jd_stale:{now_et.strftime('%Y-%m-%d')}",
+        "level": "warning",
+        "category": "cron",
+        "message": f"⚠️ JD NHL MONITOR DRIFT: {stale_reason}. {action_sfx}",
+        "healed": healed_spawned,
+    }
+
+
 TENNIS_SPORTS = ("TEN", "TENNIS", "ATP", "WTA")
 # How long a tennis game may sit on a 00:00:00 placeholder (while update_game_start_times.py
 # keeps retrying every watchdog pass) before we conclude no known source has its start time.
@@ -1223,6 +1389,11 @@ def run_watchdog(cron_mode=True, dry_run=False):
         if upgrade_in_progress
         else evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=chrome_status)
     )
+
+    if not upgrade_in_progress:
+        jd_heal_warn = check_and_heal_jd_picks(pg, dry_run=dry_run)
+        if jd_heal_warn:
+            warnings.append(jd_heal_warn)
 
     dispatched = []
     if cron_mode and not upgrade_in_progress:

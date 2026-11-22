@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""
+""":"
+_jd_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+if [ -x "$_jd_dir/.venv/bin/python" ]; then
+    "$_jd_dir/.venv/bin/python" "$_jd_dir/monitor_jd.py" "$@"
+else
+    python3 "$_jd_dir/monitor_jd.py" "$@"
+fi
+return $? 2>/dev/null || exit $?
 monitor_jd.py
 
 Monitors Jonathan Davis's (JD) VSiN NHL Picks & Props — exact same architecture as
@@ -459,6 +466,135 @@ def extract_jd_units(pick_text: str, extra_meta: dict | None = None, default: fl
     if u_parsed is not None:
         return u_parsed
     return default
+
+
+def extract_picks_from_html(html: str, include_commentary: bool = True) -> str:
+    """
+    Extracts JD's structured `_Matchup:_`, `_Commentary:_`, and `*PICKS:*` markdown directly
+    from raw WordPress article HTML via BeautifulSoup (works without Chrome/Playwright).
+    """
+    from bs4 import BeautifulSoup
+
+    if not html:
+        return ""
+    soup = BeautifulSoup(html, "html.parser")
+    elements = soup.select(
+        ".td-post-content h2, .td-post-content h3, .td-post-content h4, .td-post-content p, .td-post-content li"
+    )
+    if not elements:
+        elements = soup.find_all("p")
+
+    content_output: list[str] = []
+    for el in elements:
+        text = _clean_html_entities(el.get_text("\n", strip=True) or "").strip()
+        if not text:
+            continue
+        lower_text = text.lower()
+        tag = (el.name or "p").lower()
+        if tag in ("h2", "h3", "h4"):
+            if " at " in lower_text or " vs" in lower_text:
+                content_output.append(f"_Matchup:_ {text}")
+            elif include_commentary and not text.startswith("VSiN"):
+                content_output.append(f"_Commentary:_ {text}")
+            continue
+
+        has_unit_marker = any(
+            parse_jd_unit_marker(sub_ln.strip())[0] is not None
+            for sub_ln in text.splitlines()
+            if sub_ln.strip()
+        )
+        is_pick_item = (
+            tag == "li"
+            or "predictions and best bets" in lower_text
+            or "predictions & best bets" in lower_text
+            or "expert picks" in lower_text
+            or lower_text.startswith("best bets")
+            or has_unit_marker
+        )
+        if is_pick_item:
+            content_output.append(f"*PICKS:* {text}")
+        elif include_commentary:
+            if (len(text) > 35 or " at " in lower_text or " vs" in lower_text) and not text.startswith("VSiN"):
+                content_output.append(f"_Commentary:_ {text}")
+    return "\n\n".join(content_output)
+
+
+def fetch_latest_jd_article_http(include_commentary: bool = True) -> dict | None:
+    """
+    Fast, cookie-aware HTTP fetcher for `https://vsin.com/nhl/` + JD's latest picks article.
+    Returns `{"url": str, "modified_time": str, "picks_md": str, "content_hash": str}` or None
+    if plain HTTP is challenged/unavailable (so caller can fall back to Playwright/Selenium).
+    """
+    import pickle
+    import requests
+    from bs4 import BeautifulSoup
+    from vsin_captcha_guard import enforce_vsin_rate_limit, is_vsin_captcha_tripped
+
+    if is_vsin_captcha_tripped():
+        print("🛑 [monitor_jd] VSiN CAPTCHA tripwire is active; skipping HTTP fetch.")
+        return None
+
+    sess = requests.Session()
+    sess.headers.update({
+        "User-Agent": (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        ),
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+    })
+    cookie_pkl = REPO_DIR / "vsin_cookies.pkl"
+    if cookie_pkl.is_file():
+        try:
+            for c in pickle.loads(cookie_pkl.read_bytes()):
+                if isinstance(c, dict) and c.get("name") and c.get("value"):
+                    sess.cookies.set(c["name"], c["value"], domain=c.get("domain", ".vsin.com"))
+        except Exception:
+            pass
+
+    try:
+        enforce_vsin_rate_limit(min_interval=10.0, caller="monitor_jd.py (http-list)")
+        r_idx = sess.get(TARGET_URL, timeout=20)
+        if r_idx.status_code != 200 or "td-main-content-wrap" not in r_idx.text:
+            return None
+        soup_idx = BeautifulSoup(r_idx.text, "html.parser")
+        latest_url = None
+        for a_el in soup_idx.select("h3.entry-title a, h3.td-module-title a"):
+            href = (a_el.get("href") or "").strip()
+            if not href or not href.startswith("https://vsin.com/nhl/") or href in ("https://vsin.com/nhl/", "https://vsin.com/nhl"):
+                continue
+            if "/page/" in href or "/category/" in href or "/tag/" in href:
+                continue
+            if any(ex in href for ex in ("vegas-odds", "betting-splits", "injury-report", "power-ratings", "games")):
+                continue
+            txt = (a_el.get_text(" ", strip=True) or "").lower()
+            ttl = (a_el.get("title") or "").lower()
+            if any(kw in txt or kw in ttl or kw in href.lower() for kw in ("pick", "prediction", "best bet", "preview")):
+                latest_url = href
+                break
+        if not latest_url:
+            return None
+
+        enforce_vsin_rate_limit(min_interval=10.0, caller="monitor_jd.py (http-article)")
+        r_art = sess.get(latest_url, timeout=20)
+        if r_art.status_code != 200 or "td-post-content" not in r_art.text:
+            return None
+        soup_art = BeautifulSoup(r_art.text, "html.parser")
+        mod_el = soup_art.select_one("meta[property='article:modified_time']") or soup_art.select_one("meta[property='article:published_time']")
+        mod_time = (mod_el.get("content") or "").strip() if mod_el else ""
+        picks_md = extract_picks_from_html(r_art.text, include_commentary=include_commentary)
+        if not picks_md:
+            return None
+        c_hash = hashlib.md5(picks_md.encode("utf-8", errors="ignore")).hexdigest()
+        return {
+            "url": latest_url,
+            "modified_time": mod_time,
+            "picks_md": picks_md,
+            "content_hash": c_hash,
+        }
+    except Exception as http_exc:
+        print(f"[monitor_jd] HTTP fetch note (will fall back to browser if needed): {http_exc}")
+        return None
 
 
 def extract_picks(driver, include_commentary=True):
@@ -2832,6 +2968,62 @@ def main():
         with open(args.last_blog, "r", encoding="utf-8") as f:
             last_url = f.read().strip()
 
+    state_meta = load_state().get("last_article_meta") or {}
+    prev_hash = state_meta.get("content_hash") if state_meta.get("url") == last_url else None
+
+    # 1. Primary HTTP + Revision-Aware Scraper: detects BOTH brand-new JD blog URLs AND
+    #    mid-day / evening edits on the SAME URL (e.g. when JD posts 1 early game the night
+    #    before and adds the evening NHL slate the next afternoon).
+    http_art = fetch_latest_jd_article_http(include_commentary=args.commentary)
+    if http_art and http_art.get("url") and http_art.get("picks_md"):
+        current_url = http_art["url"]
+        new_hash = http_art["content_hash"]
+        mod_time = http_art.get("modified_time") or ""
+        url_or_revision_changed = (current_url != last_url) or (new_hash != prev_hash)
+        if url_or_revision_changed or args.force:
+            reason = "forced run" if (args.force and not url_or_revision_changed) else (
+                "new blog URL" if current_url != last_url else f"updated article revision (modified={mod_time or 'changed'})"
+            )
+            print(f"🏒 [monitor_jd] Processing JD blog ({reason}): {current_url}")
+            todays_jd_path = REPO_DIR / "todays_splits" / "jd_picks.md"
+            todays_jd_path.parent.mkdir(parents=True, exist_ok=True)
+            todays_jd_path.write_text(http_art["picks_md"], encoding="utf-8")
+
+            if not args.skip_pikkit and not args.dry_run:
+                subprocess.run(
+                    [sys.executable, str(REPO_DIR / "pikkit_get_league.py"), "--sport", "nhl", "--refresh-events", "--force"],
+                    cwd=str(REPO_DIR),
+                    check=False,
+                )
+
+            processed_cnt = run_jd_monitor(
+                md_path=todays_jd_path,
+                target_date=args.date,
+                channel=args.channel,
+                providers=args.providers,
+                force_reanalyze=args.force_reanalyze,
+                force_post=args.force_post,
+                dry_run=args.dry_run,
+            )
+            if not args.dry_run:
+                with open(args.last_blog, "w", encoding="utf-8") as f:
+                    f.write(current_url)
+                st_now = load_state()
+                st_now["last_article_meta"] = {
+                    "url": current_url,
+                    "modified_time": mod_time,
+                    "content_hash": new_hash,
+                    "pick_count": processed_cnt,
+                    "checked_at": datetime.now(ZoneInfo("America/New_York")).isoformat(),
+                }
+                save_state(st_now)
+        else:
+            st_now = load_state()
+            st_now.setdefault("last_article_meta", {})["checked_at"] = datetime.now(ZoneInfo("America/New_York")).isoformat()
+            save_state(st_now)
+            refresh_jd_live_grading_summary(target_date=args.date, channel=args.channel, dry_run=args.dry_run)
+        return
+
     from playwright_mcp_driver import connect_playwright_mcp
 
     driver = None
@@ -2859,7 +3051,7 @@ def main():
     try:
         jd_handle = get_or_open_jd_tab(driver)
         current_url = get_latest_blog_url(driver)
-        if current_url and (current_url != last_url or args.force):
+        if current_url:
             from vsin_captcha_guard import (
                 check_driver_for_vsin_captcha,
                 enforce_vsin_rate_limit,
@@ -2869,24 +3061,25 @@ def main():
                 print("🛑 [monitor_jd] VSiN CAPTCHA tripwire is active; aborting article load.")
                 return
             enforce_vsin_rate_limit(min_interval=10.0, caller="monitor_jd.py (article)")
-            print(f"New blog detected: {current_url}")
             driver.get(current_url)
             if check_driver_for_vsin_captcha(driver, caller="monitor_jd.py", context_url=current_url):
                 return
             picks_data = extract_picks(driver, args.commentary)
-            if picks_data:
+            new_hash = hashlib.md5((picks_data or "").encode("utf-8", errors="ignore")).hexdigest() if picks_data else ""
+            if picks_data and (current_url != last_url or new_hash != prev_hash or args.force):
+                print(f"🏒 [monitor_jd] New or updated JD blog detected: {current_url}")
                 todays_jd_path = REPO_DIR / "todays_splits" / "jd_picks.md"
                 todays_jd_path.parent.mkdir(parents=True, exist_ok=True)
                 todays_jd_path.write_text(picks_data, encoding="utf-8")
 
-                if not args.skip_pikkit:
+                if not args.skip_pikkit and not args.dry_run:
                     subprocess.run(
                         [sys.executable, str(REPO_DIR / "pikkit_get_league.py"), "--sport", "nhl", "--refresh-events", "--force"],
                         cwd=str(REPO_DIR),
                         check=False,
                     )
 
-                run_jd_monitor(
+                processed_cnt = run_jd_monitor(
                     md_path=todays_jd_path,
                     target_date=args.date,
                     channel=args.channel,
@@ -2896,10 +3089,21 @@ def main():
                     dry_run=args.dry_run,
                 )
 
-                with open(args.last_blog, "w", encoding="utf-8") as f:
-                    f.write(current_url)
+                if not args.dry_run:
+                    with open(args.last_blog, "w", encoding="utf-8") as f:
+                        f.write(current_url)
+                    st_now = load_state()
+                    st_now["last_article_meta"] = {
+                        "url": current_url,
+                        "modified_time": "",
+                        "content_hash": new_hash,
+                        "pick_count": processed_cnt,
+                        "checked_at": datetime.now(ZoneInfo("America/New_York")).isoformat(),
+                    }
+                    save_state(st_now)
+            else:
+                refresh_jd_live_grading_summary(target_date=args.date, channel=args.channel, dry_run=args.dry_run)
         else:
-            # Always run immediate grading check on existing slate picks
             refresh_jd_live_grading_summary(target_date=args.date, channel=args.channel, dry_run=args.dry_run)
     finally:
         close_jd_tab(driver, jd_handle)
