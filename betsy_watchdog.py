@@ -1007,6 +1007,7 @@ def auto_heal_placeholder_start_times():
                 subprocess.Popen(
                     [sys.executable, script_path],
                     cwd=REPO_DIR,
+                    stdin=subprocess.DEVNULL,
                     stdout=log_f,
                     stderr=subprocess.STDOUT,
                     start_new_session=True,
@@ -1021,10 +1022,20 @@ def check_and_heal_jd_picks(pg, dry_run=False):
     have not missed a new blog post or a mid-day / evening article revision when NHL games
     are on today's board (`11:20 AM – 11:30 PM ET`).
     If `todays_splits/jd_picks.md` is stale, contains an unfulfilled 'will be adding' stub,
-    or lags behind the live VSiN NHL article hash, automatically spawns `monitor_jd.py --force`.
+    or lags behind the live VSiN NHL article hash, automatically spawns `monitor_jd.py --force`
+    (unless the VSiN CAPTCHA tripwire is active, in which case it surfaces the block cleanly).
     """
     if pg.get("status") != "ok" or pg.get("logical_subscriptions") or _is_web_replica_browser_disabled():
         return None
+
+    captcha_tripped = False
+    captcha_state = None
+    try:
+        from vsin_captcha_guard import get_tripwire_state, is_vsin_captcha_tripped
+        captcha_tripped = is_vsin_captcha_tripped(probe_chrome=False)
+        captcha_state = get_tripwire_state() if captcha_tripped else None
+    except Exception:
+        pass
 
     try:
         from zoneinfo import ZoneInfo
@@ -1113,7 +1124,7 @@ def check_and_heal_jd_picks(pg, dry_run=False):
             stale_reason = "jd_picks.md still holds JD's early partial-slate stub ('will be adding evening games')"
 
     # Every 15 minutes during active NHL hours, verify live VSiN NHL article hash matches saved_hash
-    if not stale_reason and (now_ts - last_probe_ts) >= 900:
+    if not stale_reason and not captcha_tripped and (now_ts - last_probe_ts) >= 900:
         state["last_jd_live_probe_ts"] = now_ts
         save_state(state)
         try:
@@ -1139,6 +1150,18 @@ def check_and_heal_jd_picks(pg, dry_run=False):
         except Exception:
             pass
 
+    if captcha_tripped:
+        cap_url = (captcha_state or {}).get("url") or "vsin.com"
+        cap_caller = (captcha_state or {}).get("caller") or "VSiN scraper"
+        jd_note = f" (JD slate also pending update: {stale_reason})" if stale_reason else ""
+        return {
+            "key": "vsin:captcha_tripped",
+            "level": "critical",
+            "category": "chrome",
+            "message": f"🛑 VSIN CAPTCHA TRIPWIRE ACTIVE: Triggered by `{cap_caller}` on `{cap_url}`{jd_note}. Complete human check in headed Mac Studio browser so VSiN & JD monitors auto-resume.",
+            "healed": False,
+        }
+
     if not stale_reason:
         return None
 
@@ -1156,6 +1179,7 @@ def check_and_heal_jd_picks(pg, dry_run=False):
                     subprocess.Popen(
                         [sys.executable, "-u", jd_script, "--force"],
                         cwd=REPO_DIR,
+                        stdin=subprocess.DEVNULL,
                         stdout=lf,
                         stderr=subprocess.STDOUT,
                         start_new_session=True,
