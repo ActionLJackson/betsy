@@ -5999,6 +5999,115 @@ class BoardLayoutAndFilterTests(SimpleTestCase):
         icons = [icon for _, _, icon, _ in entries]
         self.assertEqual(len(icons), len(set(icons)), f"Duplicate sport icons found: {icons}")
 
+    def test_sport_card_code_normalization_and_start_state_classification(self):
+        from datetime import datetime
+        from sports.views import _classify_game_start_state, _normalize_sport_card_code
+
+        self.assertEqual(_normalize_sport_card_code("CFB - Saturday, November 7th"), "CFB")
+        self.assertEqual(_normalize_sport_card_code("WNBA"), "WNBA")
+        self.assertEqual(_normalize_sport_card_code("WNB"), "WNBA")
+        self.assertEqual(_normalize_sport_card_code("SOCCER"), "SOC")
+        self.assertEqual(_normalize_sport_card_code("TENNIS"), "TEN")
+        self.assertEqual(_normalize_sport_card_code("XFB"), "CFL")
+        self.assertEqual(_normalize_sport_card_code("EURO"), "EUR")
+        self.assertEqual(_normalize_sport_card_code("NCAAB"), "CBB")
+        self.assertEqual(_normalize_sport_card_code("MMA"), "UFC")
+
+        now_est = datetime(2026, 11, 21, 22, 30, 0)
+        # Future unstarted game
+        self.assertEqual(
+            _classify_game_start_state(datetime(2026, 11, 21, 23, 0, 0), "upcoming", False, True, None, None, None, now_est),
+            (True, False, False),
+        )
+        # Unconfirmed midnight placeholder on today -> still unstarted
+        self.assertEqual(
+            _classify_game_start_state(datetime(2026, 11, 21, 0, 0, 0), "upcoming", False, False, None, None, None, now_est),
+            (True, False, False),
+        )
+        # Unconfirmed midnight placeholder on yesterday -> no longer unstarted
+        self.assertEqual(
+            _classify_game_start_state(datetime(2026, 11, 20, 0, 0, 0), "upcoming", False, False, None, None, None, now_est),
+            (False, False, False),
+        )
+        # Past-kickoff game without live status -> no longer unstarted
+        self.assertEqual(
+            _classify_game_start_state(datetime(2026, 11, 21, 21, 0, 0), "upcoming", False, True, None, None, None, now_est),
+            (False, False, False),
+        )
+        # Live in-progress game
+        self.assertEqual(
+            _classify_game_start_state(datetime(2026, 11, 21, 21, 0, 0), "inprogress", False, True, "Q3 5:12", 72, 68, now_est),
+            (False, True, False),
+        )
+        # Final game
+        self.assertEqual(
+            _classify_game_start_state(datetime(2026, 11, 21, 19, 0, 0), "finished", True, True, None, 102, 98, now_est),
+            (False, False, True),
+        )
+
+    def test_board_sport_cards_omit_zero_unstarted_and_render_corner_counts(self):
+        from collections import Counter
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from django.test import RequestFactory
+        from sports.views import _render_board
+
+        rf = RequestFactory()
+        fake_user = SimpleNamespace(
+            is_authenticated=True,
+            is_staff=True,
+            is_superuser=True,
+            username="tester",
+        )
+
+        # Case 1: Only CFB, CBB, and SOC have games left to start
+        req = rf.get("/betsy/")
+        req.user = fake_user
+        with (
+            patch("sports.views.transaction.atomic", side_effect=lambda *a, **kw: nullcontext()),
+            patch("sports.views.is_free_user", return_value=False),
+            patch("sports.views.is_public_paid_request", return_value=False),
+            patch("sports.views.fetch_board_rows", return_value=[]),
+            patch("sports.views.load_consensus", return_value=({}, {}, "")),
+            patch("sports.views.attach_consensus", return_value=None),
+            patch("sports.views._fetch_sport_card_counts", return_value=Counter({"ALL": 9, "CFB": 3, "CBB": 1, "SOC": 5})),
+        ):
+            resp = _render_board(req, is_historical=False, is_live_board=False)
+
+        html = resp.content.decode("utf-8")
+        self.assertIn('data-sport="ALL"', html)
+        self.assertIn('data-sport="CFB"', html)
+        self.assertIn('data-sport="CBB"', html)
+        self.assertIn('data-sport="SOC"', html)
+        self.assertIn('class="sport-card-count"', html)
+        self.assertIn('>9<', html)
+        self.assertIn('>3<', html)
+        self.assertIn('>1<', html)
+        self.assertIn('>5<', html)
+        for absent in ("NFL", "CFL", "NBA", "EUR", "WNBA", "MLB", "NHL", "TEN", "UFC"):
+            self.assertNotIn(f'data-sport="{absent}"', html)
+
+        # Case 2: Zero unstarted games across all sports -> only ALL remains, with no corner badge
+        req_zero = rf.get("/betsy/")
+        req_zero.user = fake_user
+        with (
+            patch("sports.views.transaction.atomic", side_effect=lambda *a, **kw: nullcontext()),
+            patch("sports.views.is_free_user", return_value=False),
+            patch("sports.views.is_public_paid_request", return_value=False),
+            patch("sports.views.fetch_board_rows", return_value=[]),
+            patch("sports.views.load_consensus", return_value=({}, {}, "")),
+            patch("sports.views.attach_consensus", return_value=None),
+            patch("sports.views._fetch_sport_card_counts", return_value=Counter()),
+        ):
+            resp_zero = _render_board(req_zero, is_historical=False, is_live_board=False)
+
+        html_zero = resp_zero.content.decode("utf-8")
+        self.assertIn('data-sport="ALL"', html_zero)
+        self.assertNotIn('class="sport-card-count"', html_zero)
+        for absent in ("NFL", "CFB", "CFL", "NBA", "CBB", "EUR", "WNBA", "MLB", "NHL", "SOC", "TEN", "UFC"):
+            self.assertNotIn(f'data-sport="{absent}"', html_zero)
+
 
 class DjangoSixFeatureUpgradeTests(TestCase):
     def test_csp_middleware_and_settings_configured(self):

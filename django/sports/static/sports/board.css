@@ -2910,15 +2910,16 @@ tr.game-row-target,
 .sport-deck-container {
     width: 100%;
     position: relative;
-    overflow: hidden;
+    overflow: visible;
 }
 
 .sport-deck {
     display: flex;
-    align-items: stretch;
-    gap: 0.55rem;
-    overflow-x: auto;
-    padding: 0.35rem 0.15rem 0.55rem;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.42rem;
+    overflow: visible;
+    padding: 0.35rem 0.25rem 0.2rem 0.1rem;
     scrollbar-width: thin;
     scrollbar-color: rgba(214, 221, 231, 0.2) transparent;
     -webkit-overflow-scrolling: touch;
@@ -2934,16 +2935,17 @@ tr.game-row-target,
 }
 
 .sport-card-btn {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.35rem;
-    min-width: 4.4rem;
-    padding: 0.55rem 0.45rem;
-    border-radius: 0.65rem;
-    border: 1.5px solid rgba(214, 221, 231, 0.13);
-    background: rgba(21, 26, 36, 0.88);
+    gap: 0.22rem;
+    min-width: 3.5rem;
+    padding: 0.42rem 0.44rem 0.32rem;
+    border-radius: 0.55rem;
+    border: 1.5px solid rgba(214, 221, 231, 0.14);
+    background: rgba(21, 26, 36, 0.9);
     color: var(--muted);
     cursor: pointer;
     transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
@@ -2969,9 +2971,14 @@ tr.game-row-target,
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
+    width: 20px;
+    height: 20px;
     transition: transform 0.18s ease;
+}
+
+.sport-card-icon-wrap svg.sport-svg {
+    width: 19px;
+    height: 19px;
 }
 
 .sport-card-btn:hover .sport-card-icon-wrap {
@@ -2983,15 +2990,45 @@ tr.game-row-target,
 }
 
 .sport-card-label {
-    font-size: 0.72rem;
+    font-size: 0.63rem;
     font-weight: 800;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.03em;
     text-transform: uppercase;
     line-height: 1;
+    white-space: nowrap;
 }
 
 .sport-card-btn.is-active .sport-card-label {
     color: #8ff0bd;
+}
+
+.sport-card-count {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: 999px;
+    font-size: 0.57rem;
+    font-weight: 850;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    background: #132544;
+    color: #93c5fd;
+    border: 1px solid rgba(96, 165, 250, 0.55);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+    pointer-events: none;
+}
+
+.sport-card-btn.is-active .sport-card-count {
+    background: #0b3325;
+    color: #a7f3d0;
+    border-color: rgba(47, 191, 113, 0.7);
 }
 
 /* ---------------- Row 3: Sort Deck & Refinements ---------------- */

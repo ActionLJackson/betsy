@@ -588,6 +588,208 @@ class BetsyLoginView(LoginView):
         return redirect_to
 
 
+def _normalize_sport_card_code(raw_sport) -> str:
+    sp = str(raw_sport or "").strip().upper()
+    if not sp:
+        return ""
+    sp3 = sp[:3]
+    if sp3 == "WNB" or sp == "WNBA":
+        return "WNBA"
+    if sp3 in ("NFL", "CFB", "CFL", "NBA", "CBB", "EUR", "MLB", "NHL", "SOC", "TEN", "UFC"):
+        return sp3
+    if sp in ("SOCCER", "MLS", "EPL", "UCL", "UEL", "LALIGA", "SERIEA", "BUNDESLIGA", "LIGUE1"):
+        return "SOC"
+    if sp in ("TENNIS", "ATP", "WTA"):
+        return "TEN"
+    if sp == "XFB":
+        return "CFL"
+    if sp in ("EURO", "EUROLEAGUE"):
+        return "EUR"
+    if sp in ("NCAAB", "NCAAM"):
+        return "CBB"
+    if sp in ("NCAAF", "NCAAFB"):
+        return "CFB"
+    if sp == "MMA":
+        return "UFC"
+    return sp
+
+
+def _classify_game_start_state(
+    dt_val,
+    status,
+    is_final,
+    start_time_confirmed,
+    live_clock,
+    away_score,
+    home_score,
+    now_est_naive: datetime,
+) -> Tuple[bool, bool, bool]:
+    """Return (is_unstarted, is_live, is_final_bool) matching board + mobile rules."""
+    from zoneinfo import ZoneInfo
+
+    eastern = ZoneInfo("America/New_York")
+    is_final_b = bool(is_final)
+    dt_naive = None
+    if isinstance(dt_val, str):
+        try:
+            dt_val = datetime.fromisoformat(dt_val[:19])
+        except Exception:
+            dt_val = None
+    if isinstance(dt_val, datetime):
+        dt_naive = dt_val.astimezone(eastern).replace(tzinfo=None) if dt_val.tzinfo else dt_val
+
+    has_scores = away_score is not None and home_score is not None
+    is_future = bool(isinstance(dt_naive, datetime) and dt_naive > now_est_naive + timedelta(minutes=5))
+    status_low = str(status or "").strip().lower()
+    is_live_b = (not is_final_b) and (
+        (has_scores and not is_future)
+        or status_low in ("inprogress", "in_progress", "halftime", "live")
+        or bool(live_clock)
+    )
+
+    if (
+        is_final_b
+        or is_live_b
+        or status_low in ("inprogress", "in_progress", "halftime", "live", "finished", "closed", "final")
+        or live_clock
+    ):
+        is_unstarted = False
+    elif isinstance(dt_naive, datetime):
+        if dt_naive.hour == 0 and dt_naive.minute == 0 and not start_time_confirmed:
+            is_unstarted = dt_naive.date() >= now_est_naive.date()
+        else:
+            is_unstarted = dt_naive > now_est_naive
+    else:
+        is_unstarted = True
+
+    return is_unstarted, is_live_b, is_final_b
+
+
+def _fetch_sport_card_counts(
+    selected_date=None,
+    board_dates=None,
+    start_date=None,
+    end_date=None,
+    is_historical: bool = False,
+    is_live_board: bool = False,
+    today_dt: Optional[date] = None,
+) -> Optional[Counter]:
+    """
+    Lightweight query returning per-sport game counts across ALL sports for the
+    active board date scope (unstarted counts on pre-game board, live counts on
+    live board, graded counts on historical board). Returns None if DB query fails.
+    """
+    from zoneinfo import ZoneInfo
+
+    eastern = ZoneInfo("America/New_York")
+    now_est_naive = datetime.now(eastern).replace(tzinfo=None)
+    today_ref = today_dt or now_est_naive.date()
+
+    board_visibility_clause = """
+        (
+            d.dk_id IS NOT NULL
+            OR d.pk_id IS NOT NULL
+            OR d.jc_id IS NOT NULL
+            OR d.tickets_dk IS NOT NULL
+            OR d.tickets_dk_t IS NOT NULL
+            OR d.tickets_dk_ml IS NOT NULL
+            OR d.tickets_pk IS NOT NULL
+            OR d.tickets_pk_t IS NOT NULL
+            OR d.tickets_pk_ml IS NOT NULL
+            OR d.tickets_jc IS NOT NULL
+            OR d.sharpmush_jc IS NOT NULL
+            OR d.tickets_covers IS NOT NULL
+            OR d.tickets_covers_t IS NOT NULL
+            OR d.tickets_covers_ml IS NOT NULL
+            OR d.action_id IS NOT NULL
+            OR d.tickets_a IS NOT NULL
+            OR d.tickets_a_t IS NOT NULL
+            OR d.tickets_a_ml IS NOT NULL
+            OR d.id IN (
+                SELECT sports_data_id FROM sports.health_grades_gametime
+                UNION
+                SELECT sports_data_id FROM sports.health_grades
+            )
+            OR d.date::date >= CURRENT_DATE
+        )
+        AND UPPER(d.sport) NOT IN ('BOX', 'BOXING', 'CBASE')
+    """
+
+    if is_historical and start_date and end_date:
+        date_clause = "d.date::date >= %s::date AND d.date::date <= %s::date"
+        params = [start_date, end_date]
+    elif board_dates:
+        date_strs = [d.isoformat() if hasattr(d, "isoformat") else str(d) for d in board_dates]
+        date_clause = "d.date::date = ANY(%s::date[])"
+        params = [date_strs]
+    else:
+        target_d = selected_date or today_ref
+        date_clause = "d.date::date = %s::date"
+        params = [target_d]
+
+    sql = f"""
+        SELECT
+            d.sport,
+            d.date,
+            d.status,
+            d.is_final,
+            d.start_time_confirmed,
+            d.live_clock,
+            d.away_score,
+            d.home_score
+        FROM sports.data d
+        WHERE {date_clause}
+          AND {board_visibility_clause}
+    """
+
+    try:
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute(sql, params)
+                db_rows = cursor.fetchall()
+    except DatabaseError:
+        return None
+
+    has_future_dates = False
+    if is_historical:
+        if start_date and start_date >= today_ref:
+            has_future_dates = True
+        elif board_dates:
+            for bd in board_dates:
+                bd_d = bd.date() if isinstance(bd, datetime) else bd
+                if (isinstance(bd_d, date) and bd_d >= today_ref) or (isinstance(bd_d, str) and bd_d >= today_ref.isoformat()):
+                    has_future_dates = True
+                    break
+
+    counts: Counter = Counter()
+    for sp_raw, dt_val, status, is_final, start_confirmed, live_clock, away_sc, home_sc in db_rows:
+        sp_code = _normalize_sport_card_code(sp_raw)
+        if not sp_code or sp_code in ("BOX", "BOXING", "CBASE"):
+            continue
+        is_unstarted, is_live_b, is_final_b = _classify_game_start_state(
+            dt_val=dt_val,
+            status=status,
+            is_final=is_final,
+            start_time_confirmed=start_confirmed,
+            live_clock=live_clock,
+            away_score=away_sc,
+            home_score=home_sc,
+            now_est_naive=now_est_naive,
+        )
+        if is_live_board:
+            include = is_live_b and not is_final_b
+        elif is_historical:
+            include = True if has_future_dates else is_final_b
+        else:
+            include = is_unstarted
+
+        if include:
+            counts[sp_code] += 1
+            counts["ALL"] += 1
+
+    return counts
+
+
 def _render_board(request, is_historical=False, is_beta=False, is_live_board=False):
     if is_free_user(request.user, request):
         return render(request, "sports/beta_access.html")
@@ -934,6 +1136,7 @@ def _render_board(request, is_historical=False, is_beta=False, is_live_board=Fal
     consensus_warning = ""
     search_query = (request.GET.get("q") or "").strip()
     summary_data = summarize_rows([])
+    sport_counts = None
     try:
         with transaction.atomic():
             effective_model = selected_ai_model if is_beta else "moe"
@@ -963,6 +1166,21 @@ def _render_board(request, is_historical=False, is_beta=False, is_live_board=Fal
                 rows = fetch_board_rows(sport=selected_sport, is_historical=is_historical, board_dates=board_dates, ai_model=effective_model)
             else:
                 rows = fetch_board_rows(selected_date, selected_sport, is_historical=is_historical, ai_model=effective_model)
+
+            effective_count_board_dates = (
+                [today_dt - timedelta(days=1), today_dt]
+                if (is_live_board and not raw_date)
+                else board_dates
+            )
+            sport_counts = _fetch_sport_card_counts(
+                selected_date=selected_date,
+                board_dates=effective_count_board_dates,
+                start_date=start_date,
+                end_date=end_date,
+                is_historical=is_historical,
+                is_live_board=is_live_board,
+                today_dt=today_dt,
+            )
 
             # Separate the 3 boards cleanly: Pre-Game vs Live In-Play vs Historical
             if is_live_board:
@@ -1126,12 +1344,32 @@ def _render_board(request, is_historical=False, is_beta=False, is_live_board=Fal
             or (code == "CFL" and norm_selected_sport in ("XFB", "CFL"))
             or (code == "EUR" and norm_selected_sport in ("EUR", "EURO", "EUROLEAGUE"))
         )
+        cnt = int(sport_counts.get(code, 0)) if sport_counts is not None else None
+        if sport_counts is not None and code != "ALL" and cnt == 0 and not is_active:
+            continue
+        badge_count = cnt if (cnt is not None and cnt > 0) else None
+        if badge_count is not None:
+            plural = "" if badge_count == 1 else "s"
+            if is_live_board:
+                badge_title = f"{badge_count} live game{plural}"
+            elif is_historical:
+                badge_title = f"{badge_count} game{plural}"
+            else:
+                badge_title = f"{badge_count} game{plural} left to start"
+            card_title = f"Filter {label} games ({badge_title})"
+        else:
+            badge_title = ""
+            card_title = f"Filter {label} games"
         sport_cards.append({
             "code": code,
             "label": label,
             "icon": icon,
             "icon_color": icon_color,
             "is_active": is_active,
+            "unstarted_count": cnt or 0,
+            "badge_count": badge_count,
+            "badge_title": badge_title,
+            "title": card_title,
         })
 
     # Date Quick Pills matching Screenshot 2 style

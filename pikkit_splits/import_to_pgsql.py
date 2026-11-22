@@ -993,9 +993,9 @@ def main():
                             close = COALESCE(close, NULLIF(%s, 0.0)),
                             total = COALESCE(total, NULLIF(%s, 0.0)),
                             close_ml = COALESCE(close_ml, NULLIF(%s, 0.0)),
-                            wager_sum = %s,
-                            raw_tix_sum = %s,
-                            ou_cash = ROUND(%s, 0)::int,
+                            wager_sum = COALESCE(wager_sum, %s),
+                            raw_tix_sum = COALESCE(raw_tix_sum, %s),
+                            ou_cash = COALESCE(ou_cash, ROUND(%s, 0)::int),
                             cover_t = %s,
                             cover = %s,
                             home_score = COALESCE(%s, home_score),
@@ -1007,6 +1007,10 @@ def main():
                     """
                     
                     pikkit_tennis_dt = csv_dt if (is_tennis and csv_has_time) else None
+                    away_tickets_pg = (100 - row_tickets_pk) if row_tickets_pk is not None else None
+                    away_cash_pg = (100 - row_cash_pk) if row_cash_pk is not None else None
+                    away_tickets_pg_ml = (100 - row_tickets_pk_ml) if row_tickets_pk_ml is not None else None
+                    away_cash_pg_ml = (100 - row_cash_pk_ml) if row_cash_pk_ml is not None else None
                     try:
                         cur.execute(query, (
                             pikkit_tennis_dt, pikkit_tennis_dt,
@@ -1015,10 +1019,10 @@ def main():
                             total_wagered_pk, num_bets_pk,
                             lm_total_change_pk, row_lm_spread_change_pk, row_lm_ml_change_pk,
                             row_close_spread_pk, close_total_pk, row_close_ml_pk,
-                            row_tickets_pk, tickets_pk_t, row_tickets_pk_ml,
-                            row_cash_pk, cash_pk_t, row_cash_pk_ml,
+                            away_tickets_pg, tickets_pk_t, away_tickets_pg_ml,
+                            away_cash_pg, cash_pk_t, away_cash_pg_ml,
                             row_close_spread_pk, close_total_pk, row_close_ml_pk,
-                            total_wagered_pk, num_bets_pk,
+                            round(total_wagered_pk) if total_wagered_pk is not None else None, num_bets_pk,
                             over_total_handle, cover_t, row_cover,
                             row_home_team_points, row_away_team_points,
                             row_home_reg_score, row_away_reg_score,
