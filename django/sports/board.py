@@ -8568,35 +8568,119 @@ PUBLIC_SOURCE_MAP = {
     "action": "Public Consensus 1",
     "Action": "Public Consensus 1",
     "Action Network": "Public Consensus 1",
+    "FanDuel": "Public Book 2",
+    "FD": "Public Book 2",
+    "SportsBettingDime": "Small Stakes Book 1",
+    "Bovada": "Offshore Book 1",
 }
 
 
 def sanitize_public_book_text(text):
     """
-    Replaces internal bookmaker names (PlayerProps, PP, DK, DraftKings, Pikkit, PK, Circa, MGM, SBD, Covers)
-    with their public-facing obfuscated labels (e.g., Recreational Public Book 2).
+    Replaces internal bookmaker names (PlayerProps, PP, DK, DraftKings, Pikkit, PK, Circa, MGM, SBD, Covers, FanDuel, Action)
+    with their anonymized source labels everywhere in UI strings.
     """
     if not text or not isinstance(text, str):
         return text
     res = text
     for orig, repl in (
         ("DraftKings", "Public Book 1"),
+        ("FanDuel", "Public Book 2"),
         ("BetMGM", "Public Book 3"),
+        ("SportsBettingDime", "Small Stakes Book 1"),
+        ("PlayerProps.ai", "Recreational Public Book 2"),
         ("PlayerProps", "Recreational Public Book 2"),
         ("Retail Sportsbook 2", "Recreational Public Book 2"),
         ("Pikkit", "Public Syndicate Data"),
+        ("Circa Sports", "Sharp Book 1"),
         ("Circa", "Sharp Book 1"),
         ("SBD", "Small Stakes Book 1"),
+        ("Covers.com", "Contest Consensus"),
         ("Covers", "Contest Consensus"),
         ("Action Network", "Public Consensus 1"),
         ("Action", "Public Consensus 1"),
+        ("Bovada", "Offshore Book 1"),
+        ("SofaScore", "Live Score Feed"),
     ):
         res = res.replace(orig, repl)
     res = re.sub(r'\bPP\b', 'Recreational Public Book 2', res)
     res = re.sub(r'(?<!\()\bPK\b(?!\))', 'Public Syndicate Data', res)
     res = re.sub(r'\bDK\b', 'Public Book 1', res)
+    res = re.sub(r'\bFD\b', 'Public Book 2', res)
     res = re.sub(r'\bMGM\b', 'Public Book 3', res)
     return res
+
+
+def scrub_book_names_on_row(row):
+    """
+    100% Book Scrub across all UI roles (including Admin & VIP):
+    Anonymizes sportsbook labels on bars, pattern notes, DT badges, Watchdog missing-feed
+    reasons, and tooltips while preserving VSiN picks, handle volume, and numeric health grades.
+    """
+    if not row:
+        return row
+
+    row["source_badges"] = [
+        PUBLIC_SOURCE_MAP.get(b, sanitize_public_book_text(b))
+        for b in (row.get("source_badges") or [])
+    ]
+    if row.get("missing_feed_reasons"):
+        row["missing_feed_reasons"] = [
+            sanitize_public_book_text(r) for r in row["missing_feed_reasons"]
+        ]
+
+    public_short_bar_map = {
+        "Public Book 1": "Pub 1",
+        "Public Book 2": "Pub 2",
+        "Sharp Book 1": "Sharp 1",
+        "Public Syndicate Data": "Syn 1",
+        "Public Book 3": "Pub 3",
+        "Small Stakes Book 1": "Stakes 1",
+        "Recreational Public Book 2": "Rec 2",
+        "Contest Consensus": "Contest",
+        "Public Consensus 1": "Act 1",
+    }
+    for market in row.get("markets", []):
+        if market.get("live_odds_book"):
+            market["live_odds_book"] = sanitize_public_book_text(market["live_odds_book"])
+        for src in market.get("sources", []):
+            orig_lbl = src.get("label", "")
+            new_lbl = PUBLIC_SOURCE_MAP.get(orig_lbl, sanitize_public_book_text(orig_lbl))
+            src["label"] = new_lbl
+            src["bar_label"] = public_short_bar_map.get(new_lbl, new_lbl)
+            if src.get("table_label"):
+                src["table_label"] = sanitize_public_book_text(src["table_label"])
+            if src.get("cas_short_pct"):
+                src["cas_full_str"] = f"{src['bar_label']} {src['cas_short_pct']}"
+            if src.get("hover_title"):
+                src["hover_title"] = sanitize_public_book_text(src["hover_title"])
+            if src.get("picks_note"):
+                src["picks_note"] = sanitize_public_book_text(src["picks_note"])
+            orig_key = src.get("key", "")
+            if orig_key in PUBLIC_SOURCE_MAP:
+                src["key"] = PUBLIC_SOURCE_MAP[orig_key]
+
+        for text_key in (
+            "sharp_reason",
+            "pattern_note",
+            "pattern_title",
+            "dt_leaf_title",
+            "dt_leaf_badge",
+            "combined_badge",
+            "lm_box_tooltip",
+            "lm_tooltip",
+            "lm_big_note",
+            "composite_tooltip",
+        ):
+            if market.get(text_key):
+                market[text_key] = sanitize_public_book_text(market[text_key])
+
+        for opt in market.get("pick_options", []):
+            for tk in ("composite_tooltip", "b_tooltip"):
+                if opt.get(tk):
+                    opt[tk] = sanitize_public_book_text(opt[tk])
+
+    return row
 
 
 def sanitize_board_row_for_public(row):
@@ -8704,47 +8788,15 @@ def sanitize_board_row_for_public(row):
         row["health_gap_label"] = f"Health Advantage ({team_str})" if team_str else "Health Advantage"
         row["health_gap_tooltip"] = f"Health Edge: {team_str} roster continuity advantage" if team_str else "Health Edge"
 
-    # 4. Sanitize all market sources and cards
-    public_short_bar_map = {
-        "Public Book 1": "Pub 1",
-        "Sharp Book 1": "Sharp 1",
-        "Public Syndicate Data": "Syn 1",
-        "Public Book 3": "Pub 3",
-        "Small Stakes Book 1": "Stakes 1",
-        "Recreational Public Book 2": "Rec 2",
-        "Contest Consensus": "Contest",
-        "Public Consensus 1": "Act 1",
-    }
+    # 4. Scrub all sportsbook names + hide VSiN icons/flags for public users
+    scrub_book_names_on_row(row)
     for market in row.get("markets", []):
         for src in market.get("sources", []):
-            orig_lbl = src.get("label", "")
-            new_lbl = PUBLIC_SOURCE_MAP.get(orig_lbl, orig_lbl)
-            src["label"] = new_lbl
-            src["bar_label"] = public_short_bar_map.get(new_lbl, new_lbl)
-            if src.get("table_label"):
-                src["table_label"] = sanitize_public_book_text(src["table_label"])
             src["picks_note"] = ""
-            if src.get("cas_short_pct"):
-                src["cas_full_str"] = f"{src['bar_label']} {src['cas_short_pct']}"
-            if src.get("hover_title"):
-                src["hover_title"] = sanitize_public_book_text(src["hover_title"])
-            orig_key = src.get("key", "")
-            if orig_key in PUBLIC_SOURCE_MAP:
-                src["key"] = PUBLIC_SOURCE_MAP[orig_key]
-
-        # Sanitize sharp reason, pattern note/title, and decision tree badges/titles
-        for text_key in ("sharp_reason", "pattern_note", "pattern_title", "dt_leaf_title", "dt_leaf_badge", "combined_badge", "lm_box_tooltip", "lm_tooltip", "composite_tooltip"):
-            if market.get(text_key):
-                market[text_key] = sanitize_public_book_text(market[text_key])
-
-        # Hide VSiN icons and consensus flags on buttons
         for opt in market.get("pick_options", []):
             if opt.get("icon_type") == "vsin":
                 opt["icon_type"] = None
             opt["is_vsin_consensus"] = False
-            if opt.get("composite_tooltip"):
-                opt["composite_tooltip"] = sanitize_public_book_text(opt["composite_tooltip"])
-
         market["vsin_ai_score"] = None
         if "VSiN" in market.get("consensus_label", ""):
             market["consensus_label"] = "Consensus"
@@ -9018,6 +9070,8 @@ def find_similar_pattern_cards(sports_data_id: int, market_key: str, top_n: int 
         attach_consensus([c_row], {}, {})
         if is_public_paid:
             sanitize_board_row_for_public(c_row)
+        else:
+            scrub_book_names_on_row(c_row)
         c_mkt = next((m for m in c_row["markets"] if m["key"] == mkt_key), c_row["markets"][0])
         c_mkt["show_pattern_note"] = True
 
@@ -9061,8 +9115,10 @@ def find_similar_pattern_cards(sports_data_id: int, market_key: str, top_n: int 
 
     if is_public_paid:
         sanitize_board_row_for_public(target_row)
-        target_market = next((m for m in target_row["markets"] if m["key"] == mkt_key), target_row["markets"][0])
-        target_market["show_pattern_note"] = True
+    else:
+        scrub_book_names_on_row(target_row)
+    target_market = next((m for m in target_row["markets"] if m["key"] == mkt_key), target_row["markets"][0])
+    target_market["show_pattern_note"] = True
 
     decided = cohort_wins + cohort_losses
     win_pct = round(100.0 * cohort_wins / decided, 1) if decided > 0 else None

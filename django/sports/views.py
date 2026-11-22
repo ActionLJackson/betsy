@@ -1315,9 +1315,11 @@ def _render_board(request, is_historical=False, is_beta=False, is_live_board=Fal
         }
 
     is_public_paid = is_public_paid_request(request)
+    from .board import sanitize_board_row_for_public, scrub_book_names_on_row
     if is_public_paid or is_free_user(request.user, request):
-        from .board import sanitize_board_row_for_public
         rows = [sanitize_board_row_for_public(r) for r in rows]
+    else:
+        rows = [scrub_book_names_on_row(r) for r in rows]
 
     # Sport metadata mapping for Screenshot 1 card buttons
     SPORT_META = [
@@ -6738,14 +6740,16 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         logger.warning("Failed building preview live telemetry for %s: %s", sports_data_id, lt_err)
 
     is_public_paid = is_public_paid_request(request)
+    from .board import sanitize_board_row_for_public, scrub_book_names_on_row
     if is_public_paid:
-        from .board import sanitize_board_row_for_public
         game = sanitize_board_row_for_public(copy.deepcopy(game))
-        selected_market = next(
-            (item for item in game.get("markets", []) if item.get("key") == market),
-            {},
-        )
         vsin_picks = []
+    else:
+        game = scrub_book_names_on_row(copy.deepcopy(game))
+    selected_market = next(
+        (item for item in game.get("markets", []) if item.get("key") == market),
+        {},
+    )
 
     context = {
         "is_public_paid": is_public_paid,
@@ -6960,14 +6964,16 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
     ) if snapshot and snapshot.id else []
 
     is_public_paid = is_public_paid_request(request)
+    from .board import sanitize_board_row_for_public, scrub_book_names_on_row
     if is_public_paid:
-        from .board import sanitize_board_row_for_public
         game = sanitize_board_row_for_public(copy.deepcopy(game))
-        selected_market = next(
-            (item for item in game.get("markets", []) if item.get("key") == snapshot.market),
-            {},
-        )
         vsin_picks = []
+    else:
+        game = scrub_book_names_on_row(copy.deepcopy(game))
+    selected_market = next(
+        (item for item in game.get("markets", []) if item.get("key") == snapshot.market),
+        {},
+    )
 
     snap_conv_id = getattr(snapshot, "conversation_id", "") or ""
     if not snap_conv_id:
@@ -7735,6 +7741,246 @@ def design_preview_lab(request):
     if not request.user.is_staff:
         return HttpResponseForbidden("Admin access required.")
     return render(request, "sports/design_preview_lab.html")
+
+
+@login_required
+def beta_record_view(request):
+    """
+    Admin-only Long-Term Beta Equity Stock Graph (`/betsy/beta-record/`).
+    Plots multi-color cumulative net units (-110) across:
+      1. 🩺 Dr. Chao Injury Edge (Blue)
+      2. ⚡ Selective VSiN Human Cappers: Cohen, JD, Somich, Fezzik, Seeley, Finocchiaro, Will Hill (Purple)
+      3. 🌳 Decision Trees (Post-Aug 2026, Emerald)
+      4. 💎 Curated Player Props (Amber)
+      5. 📉 Legacy Raw Thresholds (Stopped in Aug 2026, Dashed Slate)
+    Explicitly couched as 2026 Experimental Beta resetting to 0-0 in January 2027.
+    """
+    if (
+        not request.user.is_staff
+        or is_public_paid_request(request)
+        or is_free_user(request.user, request)
+        or (request.GET.get("preview") or "").strip().lower() in ("vip", "public", "free")
+    ):
+        return HttpResponseForbidden("Admin-only Beta Track Record.")
+
+    from .board import evaluate_decision_tree_game, normalize_board_row
+
+    unit_win = 100.0 / 110.0
+    daily_wl = {
+        "dr_chao": {},
+        "vsin": {},
+        "trees": {},
+        "props": {},
+        "raw_legacy": {},
+    }
+
+    def _add_wl(series_key: str, d_iso: str, w: int, l: int):
+        if not d_iso or (w == 0 and l == 0):
+            return
+        prev_w, prev_l = daily_wl[series_key].get(d_iso, (0, 0))
+        daily_wl[series_key][d_iso] = (prev_w + int(w), prev_l + int(l))
+
+    # 1. Query AI-filtered Dr. Chao, Selective VSiN Cappers, and Curated Props from temp.picks
+    selective_vsin = (
+        "jonathan davis", "jd", "zachary cohen", "zach cohen", "eric cohen",
+        "mike somich", "mike *somich", "steve fezzik", "nigel seeley",
+        "lou finocchiaro", "will hill",
+    )
+    try:
+        with transaction.atomic(), connection.cursor() as cur:
+            cur.execute(
+                """
+                SELECT TO_CHAR(COALESCE(d.date, p.created_at), 'YYYY-MM-DD') AS day_iso,
+                       CASE
+                           WHEN LOWER(p.expert_name) LIKE '%%chao%%' OR LOWER(p.expert_name) LIKE '%%sic%%' THEN 'dr_chao'
+                           WHEN p.prop IS TRUE THEN 'props'
+                           ELSE 'vsin'
+                       END AS bucket,
+                       COUNT(*) FILTER (
+                           WHERE (COALESCE(p.average_score, p.score_openai) >= 6.0 AND p.result IS TRUE)
+                              OR (COALESCE(p.average_score, p.score_openai) < 4.0 AND p.result IS FALSE)
+                       ) AS wins,
+                       COUNT(*) FILTER (
+                           WHERE (COALESCE(p.average_score, p.score_openai) >= 6.0 AND p.result IS FALSE)
+                              OR (COALESCE(p.average_score, p.score_openai) < 4.0 AND p.result IS TRUE)
+                       ) AS losses
+                FROM temp.picks p
+                LEFT JOIN sports.data d ON d.id = p.sports_data_id
+                WHERE p.result IS NOT NULL
+                  AND COALESCE(d.date, p.created_at) >= '2026-04-01'
+                  AND COALESCE(p.average_score, p.score_openai) IS NOT NULL
+                  AND (COALESCE(p.average_score, p.score_openai) >= 6.0 OR COALESCE(p.average_score, p.score_openai) < 4.0)
+                  AND (
+                      LOWER(p.expert_name) LIKE '%%chao%%'
+                      OR LOWER(p.expert_name) LIKE '%%sic%%'
+                      OR LOWER(p.expert_name) IN %s
+                      OR (p.prop IS TRUE AND COALESCE(p.average_score, p.score_openai) >= 6.8)
+                  )
+                GROUP BY 1, 2
+                ORDER BY 1, 2
+                """,
+                [selective_vsin],
+            )
+            for day_iso, bucket, w_cnt, l_cnt in cur.fetchall():
+                _add_wl(bucket, day_iso, w_cnt or 0, l_cnt or 0)
+    except Exception as exc:
+        logger.warning("beta_record_view temp.picks query skipped: %s", exc)
+
+    # 2. Query Golden Props alerts table if populated
+    try:
+        with transaction.atomic(), connection.cursor() as cur:
+            cur.execute(
+                """
+                SELECT TO_CHAR(created_at, 'YYYY-MM-DD') AS day_iso,
+                       COUNT(*) FILTER (WHERE UPPER(COALESCE(result, '')) = 'WIN') AS wins,
+                       COUNT(*) FILTER (WHERE UPPER(COALESCE(result, '')) = 'LOSS') AS losses
+                FROM goldmine_props_alerts
+                WHERE created_at >= '2026-07-01'
+                GROUP BY 1
+                ORDER BY 1
+                """
+            )
+            for day_iso, w_cnt, l_cnt in cur.fetchall():
+                _add_wl("props", day_iso, w_cnt or 0, l_cnt or 0)
+    except Exception:
+        pass
+
+    # 3. Query sports.data for Legacy Raw Gap >= 85 Thresholds (Apr 1 - Aug 15, 2026, stopped in August)
+    #    and Symmetrized Decision Trees (Aug 15, 2026 - Present)
+    try:
+        with transaction.atomic(), connection.cursor() as cur:
+            cur.execute(
+                """
+                SELECT TO_CHAR(date, 'YYYY-MM-DD') AS day_iso,
+                       COUNT(*) FILTER (
+                           WHERE (
+                               (COALESCE(tickets_circa - cash_circa, 0) + COALESCE(tickets_dk - cash_dk, 0) + COALESCE((100 - tickets_pk) - (100 - cash_pk), 0)) <= -85
+                               AND (away_score - home_score) > COALESCE(close_spread_pk, line_spread_dk, 0)
+                           ) OR (
+                               (COALESCE(tickets_circa - cash_circa, 0) + COALESCE(tickets_dk - cash_dk, 0) + COALESCE((100 - tickets_pk) - (100 - cash_pk), 0)) >= 85
+                               AND (home_score - away_score) > -COALESCE(close_spread_pk, line_spread_dk, 0)
+                           )
+                       ) AS wins,
+                       COUNT(*) FILTER (
+                           WHERE (
+                               (COALESCE(tickets_circa - cash_circa, 0) + COALESCE(tickets_dk - cash_dk, 0) + COALESCE((100 - tickets_pk) - (100 - cash_pk), 0)) <= -85
+                               AND (away_score - home_score) < COALESCE(close_spread_pk, line_spread_dk, 0)
+                           ) OR (
+                               (COALESCE(tickets_circa - cash_circa, 0) + COALESCE(tickets_dk - cash_dk, 0) + COALESCE((100 - tickets_pk) - (100 - cash_pk), 0)) >= 85
+                               AND (home_score - away_score) < -COALESCE(close_spread_pk, line_spread_dk, 0)
+                           )
+                       ) AS losses
+                FROM sports.data
+                WHERE is_final IS TRUE
+                  AND home_score IS NOT NULL AND away_score IS NOT NULL
+                  AND date >= '2026-04-01' AND date < '2026-08-16'
+                  AND COALESCE(close_spread_pk, line_spread_dk) IS NOT NULL
+                GROUP BY 1
+                ORDER BY 1
+                """
+            )
+            for day_iso, w_cnt, l_cnt in cur.fetchall():
+                _add_wl("raw_legacy", day_iso, w_cnt or 0, l_cnt or 0)
+
+            # Decision Tree settled games since Aug 16, 2026 (recent 1,200 high-signal settled rows)
+            cur.execute(
+                """
+                SELECT * FROM sports.data
+                WHERE is_final IS TRUE
+                  AND home_score IS NOT NULL AND away_score IS NOT NULL
+                  AND date >= '2026-08-16'
+                  AND (tickets_pk IS NOT NULL OR tickets_circa IS NOT NULL OR tickets_pp IS NOT NULL)
+                ORDER BY date DESC
+                LIMIT 1200
+                """
+            )
+            dt_cols = [c[0] for c in cur.description]
+            for r_tup in cur.fetchall():
+                raw_g = dict(zip(dt_cols, r_tup))
+                norm_g = normalize_board_row(raw_g)
+                dt_res = evaluate_decision_tree_game(norm_g, ruleset="default", min_sources=2)
+                if not dt_res.get("qualifies"):
+                    continue
+                d_val = raw_g.get("date")
+                d_iso = d_val.strftime("%Y-%m-%d") if hasattr(d_val, "strftime") else str(d_val or "")[:10]
+                for pl in dt_res.get("plays", []):
+                    out = pl.get("outcome")
+                    if out == "win":
+                        _add_wl("trees", d_iso, 1, 0)
+                    elif out == "loss":
+                        _add_wl("trees", d_iso, 0, 1)
+    except Exception as exc:
+        logger.warning("beta_record_view sports.data query skipped: %s", exc)
+
+    all_dates = sorted({
+        d_iso
+        for s_map in daily_wl.values()
+        for d_iso in s_map.keys()
+        if d_iso
+    })
+    if not all_dates:
+        all_dates = ["2026-08-01", "2026-09-01", "2026-10-01", "2026-11-01", date.today().isoformat()]
+
+    series_meta = [
+        ("trees", "🌳 Decision Trees (Sides & Totals)", "#10b981", False, "2026-08-16", None),
+        ("dr_chao", "🩺 Dr. Chao Injury Edge", "#3b82f6", False, None, None),
+        ("vsin", "⚡ VSiN Selective Cappers (Cohen, JD, Somich, Fezzik+)", "#a855f7", False, None, None),
+        ("props", "💎 Curated Player Props", "#f59e0b", False, None, None),
+        ("raw_legacy", "📉 Raw Gap Thresholds (Stopped Aug 2026)", "#94a3b8", True, None, "2026-08-16"),
+    ]
+
+    series_payload = []
+    for s_key, s_label, s_color, is_dashed, min_start, max_end in series_meta:
+        s_map = daily_wl[s_key]
+        first_active = min(s_map.keys()) if s_map else min_start
+        cum_u = 0.0
+        tot_w = 0
+        tot_l = 0
+        points = []
+        for d_iso in all_dates:
+            if first_active and d_iso < first_active:
+                points.append(None)
+                continue
+            if max_end and d_iso > max_end:
+                points.append(None)
+                continue
+            w_d, l_d = s_map.get(d_iso, (0, 0))
+            tot_w += w_d
+            tot_l += l_d
+            cum_u += (w_d * unit_win) - l_d
+            points.append(round(cum_u, 2))
+
+        decided = tot_w + tot_l
+        win_pct = round(100.0 * tot_w / decided, 1) if decided > 0 else 0.0
+        roi_pct = round(100.0 * cum_u / decided, 1) if decided > 0 else 0.0
+        series_payload.append({
+            "key": s_key,
+            "label": s_label,
+            "color": s_color,
+            "dashed": is_dashed,
+            "wins": tot_w,
+            "losses": tot_l,
+            "win_pct": win_pct,
+            "net_units": round(cum_u, 2),
+            "roi_pct": roi_pct,
+            "points": points,
+            "stopped_note": "Stopped Aug 2026" if s_key == "raw_legacy" else "",
+        })
+
+    chart_json = json.dumps({
+        "dates": all_dates,
+        "cutover_date": "2026-08-16",
+        "series": series_payload,
+    })
+
+    return render(
+        request,
+        "sports/beta_record.html",
+        {
+            "series_cards": series_payload,
+            "chart_json": chart_json,
+        },
+    )
 
 
 @login_required
@@ -8822,8 +9068,7 @@ def decision_tree_glossary(request):
         },
     ]
 
-    is_pub_or_free = bool(is_public_paid_request(request) or is_free_user(request.user, request))
-    pp_leaves = _build_pp_decision_tree_leaves(sanitize_for_public=is_pub_or_free)
+    pp_leaves = _build_pp_decision_tree_leaves(sanitize_for_public=True)
 
     euro_leaves = [
         {
@@ -8892,13 +9137,27 @@ def decision_tree_glossary(request):
         },
     ]
 
+    from .board import sanitize_public_book_text
+
+    def _scrub_leaves(leaves_list):
+        out = []
+        for lf in leaves_list:
+            item = dict(lf)
+            for k in ("badge", "title", "description", "sport", "markets"):
+                if item.get(k):
+                    item[k] = sanitize_public_book_text(item[k])
+            if item.get("rules"):
+                item["rules"] = [sanitize_public_book_text(r) for r in item["rules"]]
+            out.append(item)
+        return out
+
     context = {
-        "multi_sport_leaves": multi_sport_leaves,
-        "tennis_leaves": tennis_leaves,
-        "health_leaves": health_leaves,
-        "nba_pre_leaves": nba_pre_leaves,
-        "euro_leaves": euro_leaves,
-        "pp_leaves": pp_leaves,
+        "multi_sport_leaves": _scrub_leaves(multi_sport_leaves),
+        "tennis_leaves": _scrub_leaves(tennis_leaves),
+        "health_leaves": _scrub_leaves(health_leaves),
+        "nba_pre_leaves": _scrub_leaves(nba_pre_leaves),
+        "euro_leaves": _scrub_leaves(euro_leaves),
+        "pp_leaves": _scrub_leaves(pp_leaves),
     }
     return render(request, "sports/decision_tree_glossary.html", context)
 

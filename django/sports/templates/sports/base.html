@@ -148,80 +148,475 @@
                 min-width: 165px;
             }
         }
+
+        /* Unified Glassy BetsyGPT Pill #2 (Rich Mobile Gradient + Dark Ink Betsy + Gold GPT) */
+        .betsygpt-brand-pill {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            height: 38px;
+            padding: 0 14px;
+            border-radius: 10px;
+            background: linear-gradient(145deg, rgba(47, 191, 113, 0.88), rgba(96, 165, 250, 0.78));
+            border: 1px solid rgba(167, 243, 208, 0.78);
+            box-shadow:
+                0 0 18px rgba(47, 191, 113, 0.38),
+                inset 0 1px 2px rgba(255, 255, 255, 0.56);
+            backdrop-filter: blur(16px) saturate(180%);
+            -webkit-backdrop-filter: blur(16px) saturate(180%);
+            font-weight: 900;
+            font-size: 1.08rem;
+            letter-spacing: -0.025em;
+            text-decoration: none !important;
+            user-select: none;
+            flex-shrink: 0;
+            margin-bottom: 6px;
+            transition: transform 0.14s ease, box-shadow 0.16s ease;
+        }
+        .betsygpt-brand-pill:hover {
+            transform: translateY(-1px);
+            box-shadow:
+                0 0 22px rgba(47, 191, 113, 0.52),
+                inset 0 1px 2px rgba(255, 255, 255, 0.68);
+        }
+        .betsygpt-brand-pill .betsy-word-ink {
+            color: #06120d;
+        }
+        .betsygpt-brand-pill .gpt-word-gold {
+            background: linear-gradient(135deg, #ffffff 0%, #fef08a 45%, #fde047 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            filter: drop-shadow(0 1px 2px rgba(6, 18, 13, 0.58));
+        }
+
+        /* Desktop Tabbed Browser Chrome Header */
+        .topbar.chrome-topbar {
+            background: linear-gradient(180deg, rgba(30, 41, 59, 0.76) 0%, rgba(11, 15, 25, 0.92) 100%) !important;
+            backdrop-filter: blur(22px) saturate(185%) !important;
+            -webkit-backdrop-filter: blur(22px) saturate(185%) !important;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.24) !important;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 24px rgba(0, 0, 0, 0.35);
+            padding: 9px 1.25rem 0 !important;
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            gap: 0.9rem;
+            flex-wrap: wrap;
+            position: sticky;
+            top: 0;
+            z-index: 60;
+        }
+        .chrome-left-cluster {
+            display: flex;
+            align-items: flex-end;
+            gap: 0.85rem;
+            flex-wrap: wrap;
+            min-width: 0;
+        }
+        .chrome-tab-strip {
+            display: flex;
+            align-items: flex-end;
+            gap: 3px;
+            flex-wrap: wrap;
+        }
+        .chrome-tab {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            height: 36px;
+            padding: 0 13px;
+            border-radius: 10px 10px 0 0;
+            font-size: 0.79rem;
+            font-weight: 750;
+            color: #94a3b8;
+            background: rgba(15, 23, 42, 0.44);
+            border: 1px solid rgba(148, 163, 184, 0.13);
+            border-bottom: none;
+            text-decoration: none !important;
+            white-space: nowrap;
+            transition: all 0.14s ease;
+        }
+        .chrome-tab:hover {
+            color: #f1f5f9;
+            background: rgba(30, 41, 59, 0.68);
+            border-color: rgba(148, 163, 184, 0.26);
+        }
+        .chrome-tab.is-active {
+            color: #ffffff !important;
+            background: #0b0f19 !important;
+            border-color: rgba(148, 163, 184, 0.32) !important;
+            box-shadow: inset 0 2px 0 #34d399, 0 -4px 12px rgba(0, 0, 0, 0.32);
+            margin-bottom: -1px;
+            padding-bottom: 1px;
+            z-index: 4;
+        }
+        .chrome-tab .tab-ico {
+            width: 16px;
+            height: 16px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.86rem;
+            line-height: 1;
+        }
+
+        /* Admin & User Glass Dropdowns */
+        .chrome-right-cluster {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 6px;
+            flex-wrap: wrap;
+        }
+        .glass-dd {
+            position: relative;
+        }
+        .glass-dd-btn {
+            height: 32px;
+            padding: 0 10px;
+            border-radius: 8px;
+            font-size: 0.76rem;
+            font-weight: 750;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            background: rgba(255, 255, 255, 0.07);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            color: #e2e8f0;
+            cursor: pointer;
+            transition: all 0.14s ease;
+        }
+        .glass-dd-btn:hover {
+            background: rgba(255, 255, 255, 0.13);
+            border-color: rgba(147, 197, 253, 0.45);
+            color: #ffffff;
+        }
+        .glass-dd-btn.is-preview-active {
+            background: rgba(16, 185, 129, 0.22);
+            border-color: rgba(52, 211, 153, 0.65);
+            color: #a7f3d0;
+        }
+        .glass-dd-menu {
+            position: absolute;
+            right: 0;
+            top: calc(100% + 6px);
+            min-width: 225px;
+            border-radius: 11px;
+            padding: 5px;
+            background: rgba(15, 23, 42, 0.97);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(148, 163, 184, 0.30);
+            box-shadow: 0 16px 38px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+            display: none;
+            z-index: 200;
+        }
+        .glass-dd-menu.is-open {
+            display: block;
+        }
+        .glass-dd-hdr {
+            padding: 4px 9px 5px;
+            font-size: 0.64rem;
+            font-weight: 850;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #94a3b8;
+        }
+        .glass-dd-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            width: 100%;
+            padding: 6px 9px;
+            border-radius: 7px;
+            font-size: 0.78rem;
+            font-weight: 650;
+            color: #e2e8f0;
+            text-decoration: none !important;
+            box-sizing: border-box;
+        }
+        .glass-dd-item:hover,
+        .glass-dd-item.is-active {
+            background: rgba(59, 130, 246, 0.22);
+            color: #ffffff;
+        }
+        .glass-dd-sep {
+            height: 1px;
+            margin: 4px 0;
+            background: rgba(148, 163, 184, 0.16);
+        }
+
+        /* Mobile (< 768px): Layout B Sticky Bottom Bar + Minimal Top Header with ☰ Drawer */
+        .mobile-global-bottom-nav,
+        .mobile-hamburger-btn,
+        .mobile-top-drawer {
+            display: none;
+        }
+        @media (max-width: 768px) {
+            body {
+                padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+            }
+            .topbar.chrome-topbar {
+                padding: 8px 12px !important;
+                align-items: center;
+            }
+            .betsygpt-brand-pill {
+                margin-bottom: 0;
+            }
+            .chrome-tab-strip,
+            .desktop-only-actions {
+                display: none !important;
+            }
+            .mobile-hamburger-btn {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                height: 36px;
+                width: 38px;
+                border-radius: 9px;
+                background: rgba(255, 255, 255, 0.08);
+                border: 1px solid rgba(148, 163, 184, 0.25);
+                color: #f8fafc;
+                font-size: 1.1rem;
+                font-weight: 800;
+                cursor: pointer;
+            }
+            .mobile-top-drawer.is-open {
+                display: block;
+                position: fixed;
+                top: 56px;
+                left: 10px;
+                right: 10px;
+                z-index: 180;
+                border-radius: 12px;
+                padding: 10px;
+                background: rgba(15, 23, 42, 0.98);
+                backdrop-filter: blur(22px);
+                border: 1px solid rgba(148, 163, 184, 0.30);
+                box-shadow: 0 18px 40px rgba(0, 0, 0, 0.72);
+            }
+            .mobile-global-bottom-nav {
+                display: block;
+                position: fixed;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                z-index: 150;
+                background: rgba(10, 14, 24, 0.95);
+                backdrop-filter: blur(20px);
+                -webkit-backdrop-filter: blur(20px);
+                border-top: 1px solid rgba(148, 163, 184, 0.18);
+                padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+                box-shadow: 0 -8px 26px rgba(0, 0, 0, 0.55);
+            }
+            .mobile-global-bottom-inner {
+                max-width: 600px;
+                margin: 0 auto;
+                display: grid;
+                grid-template-columns: 1fr 1fr 1.22fr 1fr 1fr;
+                align-items: end;
+                gap: 4px;
+            }
+            .mg-nav-btn {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                gap: 3px;
+                padding: 6px 2px;
+                border-radius: 10px;
+                color: #94a3b8;
+                font-size: 0.68rem;
+                font-weight: 750;
+                text-decoration: none !important;
+            }
+            .mg-nav-btn.is-active {
+                color: #6ee7b7;
+                background: rgba(16, 185, 129, 0.15);
+            }
+            .mg-nav-btn.mg-inplay {
+                background: linear-gradient(145deg, #ef4444, #b91c1c);
+                color: #ffffff !important;
+                padding: 8px 4px;
+                border-radius: 12px;
+                border: 1px solid rgba(252, 165, 165, 0.45);
+                box-shadow: 0 4px 14px rgba(239, 68, 68, 0.38);
+            }
+        }
     </style>
     {% block extra_head %}{% endblock %}
 </head>
 <body data-consensus-url="{% url 'consensus_update' %}">
     <div class="app-shell">
-        <header class="topbar">
-            <a class="brand" href="{% url 'board' %}">
-                <span class="brand-mark">B</span>
-                <span>
-                    <span class="brand-title">Betsy Board</span>
-                    <span class="brand-subtitle">{% if is_free or is_public_paid %}Market Intelligence & Consensus{% else %}DK, Circa, Pikkit, Syndicate 2, SBD{% endif %}</span>
-                </span>
-            </a>
-            <nav class="topnav" aria-label="Primary">
-                {% if is_free %}
-                    <a class="nav-link is-active" href="{% url 'board' %}">🔒 Beta Access</a>
-                {% elif is_public_paid %}
-                    {% if show_betsy_picks %}
-                        <a class="nav-link {% if request.resolver_match.url_name == 'betsy_picks' or request.resolver_match.url_name == 'betsy_picks_vip' %}is-active{% endif %}" href="{% url 'betsy_picks' %}{% if is_public_paid_preview %}?preview=public{% endif %}" style="display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: #60a5fa;">🎯 <span>Betsy's Picks</span></a>
+        <header class="topbar chrome-topbar">
+            <div class="chrome-left-cluster">
+                <a class="betsygpt-brand-pill" href="{% url 'board' %}" title="BetsyGPT Home">
+                    <span class="betsy-word-ink">Betsy</span><span class="gpt-word-gold">GPT</span>
+                </a>
+                <nav class="chrome-tab-strip" aria-label="Primary">
+                    {% if is_free %}
+                        <a class="chrome-tab is-active" href="{% url 'board' %}"><span class="tab-ico">🔒</span><span>Beta Access</span></a>
+                    {% elif is_public_paid %}
+                        <a class="chrome-tab {% if request.resolver_match.url_name == 'board' or request.resolver_match.url_name == 'board_vip' %}is-active{% endif %}" href="{% url 'board' %}{% if is_public_paid_preview %}?preview=public{% endif %}"><span class="tab-ico">📊</span><span>Board</span></a>
+                        {% if show_betsy_picks %}
+                            <a class="chrome-tab {% if request.resolver_match.url_name == 'betsy_picks' or request.resolver_match.url_name == 'betsy_picks_vip' %}is-active{% endif %}" href="{% url 'betsy_picks' %}{% if is_public_paid_preview %}?preview=public{% endif %}"><span class="tab-ico">🎯</span><span>Picks</span></a>
+                        {% endif %}
+                        <a class="chrome-tab {% if request.resolver_match.url_name == 'public_glossary' %}is-active{% endif %}" href="{% url 'public_glossary' %}{% if is_public_paid_preview %}?preview=public{% endif %}" title="Glossary"><span style="font-size: 0.85rem;">📖❓</span></a>
+                    {% else %}
+                        <a class="chrome-tab {% if request.resolver_match.url_name == 'board' or request.resolver_match.url_name == 'board_vip' %}is-active{% endif %}" href="{% url 'board' %}"><span class="tab-ico">📊</span><span>Board</span></a>
+                        <a class="chrome-tab {% if request.resolver_match.url_name == 'board_live' or request.resolver_match.url_name == 'board_live_vip' %}is-active{% endif %}" href="{% url 'board_live' %}" style="color: #fca5a5;"><span class="tab-ico">🔴</span><span>Live In-Play</span></a>
+                        <a class="chrome-tab {% if request.resolver_match.url_name == 'gpt_plays_fades' or request.resolver_match.url_name == 'gpt_plays_fades_vip' %}is-active{% endif %}" href="{% url 'gpt_plays_fades' %}{% if is_vip_preview %}?preview=vip{% endif %}" style="color: #6ee7b7;"><span class="tab-ico">🚀</span><span>Plays &amp; Fades</span></a>
+                        {% if show_betsy_picks %}
+                            <a class="chrome-tab {% if request.resolver_match.url_name == 'betsy_picks' or request.resolver_match.url_name == 'betsy_picks_vip' %}is-active{% endif %}" href="{% url 'betsy_picks' %}"><span class="tab-ico">🎯</span><span>Picks</span></a>
+                        {% endif %}
+                        <a class="chrome-tab {% if request.resolver_match.url_name == 'board_historical' or request.resolver_match.url_name == 'board_historical_vip' %}is-active{% endif %}" href="{% url 'board_historical' %}"><span class="tab-ico">📜</span><span>History</span></a>
+                        <a class="chrome-tab {% if request.resolver_match.url_name == 'analysis_queue' %}is-active{% endif %}" href="{% url 'analysis_queue' %}"><span class="tab-ico">⏳</span><span>Queue</span></a>
+                        <a class="chrome-tab {% if request.resolver_match.url_name == 'decision_tree_glossary' %}is-active{% endif %}" href="{% url 'decision_tree_glossary' %}" title="Decision Tree &amp; Board Glossary"><span style="font-size: 0.85rem;">📖❓</span></a>
                     {% endif %}
-                    <a class="nav-link {% if request.resolver_match.url_name == 'board' or request.resolver_match.url_name == 'board_vip' %}is-active{% endif %}" href="{% url 'board' %}{% if is_public_paid_preview %}?preview=public{% endif %}">Board</a>
-                    <a class="nav-link {% if request.resolver_match.url_name == 'public_glossary' %}is-active{% endif %}" href="{% url 'public_glossary' %}{% if is_public_paid_preview %}?preview=public{% endif %}">📖 Glossary</a>
-                {% else %}
-                    <a class="nav-link {% if request.resolver_match.url_name == 'board' or request.resolver_match.url_name == 'board_vip' %}is-active{% endif %}" href="{% url 'board' %}">Pre-Game Board</a>
-                    <a class="nav-link {% if request.resolver_match.url_name == 'board_live' or request.resolver_match.url_name == 'board_live_vip' %}is-active{% endif %}" href="{% url 'board_live' %}" style="display: inline-flex; align-items: center; gap: 5px; font-weight: 700; color: #fca5a5;">🔴 <span>Live In-Play</span></a>
-                    <a class="nav-link {% if request.resolver_match.url_name == 'board_historical' or request.resolver_match.url_name == 'board_historical_vip' %}is-active{% endif %}" href="{% url 'board_historical' %}">Historical Board</a>
-                    <a class="nav-link {% if request.resolver_match.url_name == 'decision_tree_glossary' %}is-active{% endif %}" href="{% url 'decision_tree_glossary' %}" style="display: inline-flex; align-items: center; gap: 4px;">📖 <span>Glossary</span></a>
-                    {% if show_betsy_picks %}
-                        <a class="nav-link {% if request.resolver_match.url_name == 'betsy_picks' or request.resolver_match.url_name == 'betsy_picks_vip' %}is-active{% endif %}" href="{% url 'betsy_picks' %}" style="display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: #60a5fa;">🎯 <span>Betsy's Picks</span></a>
-                    {% endif %}
-                    <a class="nav-link {% if request.resolver_match.url_name == 'gpt_plays_fades' or request.resolver_match.url_name == 'gpt_plays_fades_vip' %}is-active{% endif %}" href="{% url 'gpt_plays_fades' %}{% if is_vip_preview %}?preview=vip{% endif %}" style="display: inline-flex; align-items: center; gap: 5px; font-weight: 800; color: #6ee7b7;">🚀 <span>Betsy GPT Plays &amp; Fades</span></a>
-                    <a class="nav-link {% if request.resolver_match.url_name == 'analysis_queue' %}is-active{% endif %}" href="{% url 'analysis_queue' %}">Analysis Queue</a>
-                    {% if raw_is_admin and not is_vip_preview and not is_free_preview and not is_public_paid_preview %}
-                        <a class="nav-link {% if request.resolver_match.url_name == 'vsin_picks' or request.resolver_match.url_name == 'vsin_picks_vip' %}is-active{% endif %}" href="{% url 'vsin_picks' %}" style="border: 1px dashed rgba(250, 204, 21, 0.38); border-radius: 6px; padding: 4px 10px; color: #fde047;">⚡ VSiN Picks</a>
-                        <a class="nav-link {% if request.resolver_match.url_name == 'props_board' %}is-active{% endif %}" href="{% url 'props_board' %}" title="Props &amp; Alts (P &amp; A)" style="display: inline-flex; align-items: center; gap: 4px; color: #d8b4fe; font-weight: 700; border: 1px dashed rgba(192, 132, 252, 0.4); border-radius: 6px; padding: 4px 10px;">🎯 <span>P &amp; A</span></a>
-                        <a class="nav-link {% if request.resolver_match.url_name == 'board_historical_beta' %}is-active{% endif %}" href="{% url 'board_historical_beta' %}" style="color: #c084fc; border: 1px dashed rgba(192, 132, 252, 0.4); border-radius: 6px; padding: 4px 10px;">🧪 Beta Board</a>
-                        <a class="nav-link {% if request.resolver_match.url_name == 'user_management' %}is-active{% endif %}" href="{% url 'user_management' %}">👥 User Admin</a>
-                        <a class="nav-link {% if request.resolver_match.url_name == 'admin_tasks' %}is-active{% endif %}" href="{% url 'admin_tasks' %}" style="color: #38bdf8; border: 1px dashed rgba(56, 189, 248, 0.4); border-radius: 6px; padding: 4px 10px;">⚡ Admin Tasks</a>
-                        <a class="nav-link {% if request.resolver_match.url_name == 'ops_dashboard' %}is-active{% endif %}" href="{% url 'ops_dashboard' %}" style="color: #6ee7b7; border: 1px dashed rgba(110, 231, 183, 0.45); border-radius: 6px; padding: 4px 10px;">🖥️ Ops &amp; Logs</a>
-                    {% endif %}
+                </nav>
+            </div>
 
-
-                {% endif %}
-            </nav>
-            <div class="topbar-actions" style="display: flex; align-items: center; gap: 10px;">
+            <div class="chrome-right-cluster desktop-only-actions">
                 {% if user.is_authenticated %}
                     {% if raw_is_admin %}
-                        {% if is_free_preview %}
-                            <a href="{{ exit_preview_url }}" class="pill pill-win" style="text-decoration: none; font-weight: 700; font-size: 0.8rem; padding: 5px 12px; background: rgba(47, 191, 113, 0.25); color: #8ff0bd; border: 1px solid #48bb78; border-radius: 6px;">👑 Exit Free Preview</a>
-                        {% elif is_vip_preview %}
-                            <a href="{{ exit_preview_url }}" class="pill pill-win" style="text-decoration: none; font-weight: 700; font-size: 0.8rem; padding: 5px 12px; background: rgba(47, 191, 113, 0.25); color: #8ff0bd; border: 1px solid #48bb78; border-radius: 6px;">👑 Exit VIP Preview</a>
-                        {% elif is_public_paid_preview %}
-                            <a href="{{ exit_preview_url }}" class="pill pill-win" style="text-decoration: none; font-weight: 700; font-size: 0.8rem; padding: 5px 12px; background: rgba(47, 191, 113, 0.25); color: #8ff0bd; border: 1px solid #48bb78; border-radius: 6px;">👑 Exit Public Preview</a>
-                        {% else %}
-                            <a href="{{ vip_preview_url }}" class="pill pill-neutral" style="text-decoration: none; font-weight: 700; font-size: 0.8rem; padding: 5px 12px; background: rgba(245, 158, 11, 0.25); color: #fef08a; border: 1px solid #f59e0b; border-radius: 6px;">👁️ Preview VIP</a>
-                            <a href="{{ public_paid_preview_url }}" class="pill pill-neutral" style="text-decoration: none; font-weight: 700; font-size: 0.8rem; padding: 5px 12px; background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4); border-radius: 6px;">👁️ Preview Public-Paid</a>
-                            <a href="{{ free_preview_url }}" class="pill pill-neutral" style="text-decoration: none; font-weight: 700; font-size: 0.8rem; padding: 5px 12px; background: rgba(244, 63, 94, 0.2); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.4); border-radius: 6px;">👁️ Preview Free</a>
+                        <!-- Dropdown 1: Preview User Types -->
+                        <div class="glass-dd">
+                            <button type="button" class="glass-dd-btn {% if is_free_preview or is_vip_preview or is_public_paid_preview %}is-preview-active{% endif %}" onclick="toggleHeaderDropdown('hdr-dd-preview', event)">
+                                <span>👁️</span>
+                                <span>{% if is_free_preview %}Preview: Free{% elif is_vip_preview %}Preview: VIP{% elif is_public_paid_preview %}Preview: Public{% else %}Preview As{% endif %}</span>
+                                <span style="font-size: 0.65rem; opacity: 0.8;">▾</span>
+                            </button>
+                            <div id="hdr-dd-preview" class="glass-dd-menu">
+                                <div class="glass-dd-hdr">Preview User Role Look</div>
+                                {% if is_free_preview or is_vip_preview or is_public_paid_preview %}
+                                    <a href="{{ exit_preview_url }}" class="glass-dd-item" style="color: #6ee7b7; font-weight: 800;"><span>👑 Exit Preview (Back to Admin)</span><span>↩</span></a>
+                                    <div class="glass-dd-sep"></div>
+                                {% else %}
+                                    <span class="glass-dd-item is-active"><span>👑 Admin (Full View)</span><span style="color: #34d399; font-size: 0.7rem;">Active</span></span>
+                                {% endif %}
+                                <a href="{{ vip_preview_url }}" class="glass-dd-item"><span>💎 VIP Subscriber</span><span style="color: #fde047; font-size: 0.7rem;">VIP</span></a>
+                                <a href="{{ public_paid_preview_url }}" class="glass-dd-item"><span>🌐 Public-Paid</span><span style="color: #7dd3fc; font-size: 0.7rem;">Public</span></a>
+                                <a href="{{ free_preview_url }}" class="glass-dd-item"><span>🔒 Free / Beta Gate</span><span style="color: #fda4af; font-size: 0.7rem;">Free</span></a>
+                            </div>
+                        </div>
+
+                        <!-- Dropdown 2: Admin-Only Pages -->
+                        {% if not is_vip_preview and not is_free_preview and not is_public_paid_preview %}
+                        <div class="glass-dd">
+                            <button type="button" class="glass-dd-btn" style="border-color: rgba(110, 231, 183, 0.42); color: #a7f3d0;" onclick="toggleHeaderDropdown('hdr-dd-admin', event)">
+                                <span>🛡️</span>
+                                <span>Admin Pages</span>
+                                <span style="font-size: 0.65rem; opacity: 0.85;">▾</span>
+                            </button>
+                            <div id="hdr-dd-admin" class="glass-dd-menu">
+                                <div class="glass-dd-hdr">Admin-Only Views</div>
+                                <a href="{% url 'beta_record' %}" class="glass-dd-item {% if request.resolver_match.url_name == 'beta_record' %}is-active{% endif %}"><span>📈 Beta Stock Record</span><span style="color: #34d399; font-size: 0.68rem; font-weight: 800;">BETA</span></a>
+                                <a href="{% url 'vsin_picks' %}" class="glass-dd-item {% if request.resolver_match.url_name == 'vsin_picks' %}is-active{% endif %}"><span>⚡ VSiN Raw Picks</span><span style="color: #fde047; font-size: 0.68rem;">/vsin/</span></a>
+                                <a href="{% url 'props_board' %}" class="glass-dd-item {% if request.resolver_match.url_name == 'props_board' %}is-active{% endif %}"><span>🎯 P &amp; A (Props &amp; Alts)</span><span style="color: #d8b4fe; font-size: 0.68rem;">/props/</span></a>
+                                <a href="{% url 'board_historical_beta' %}" class="glass-dd-item {% if request.resolver_match.url_name == 'board_historical_beta' %}is-active{% endif %}"><span>🧪 Historical Beta Board</span><span style="color: #c084fc; font-size: 0.68rem;">/beta/</span></a>
+                                <div class="glass-dd-sep"></div>
+                                <a href="{% url 'ops_dashboard' %}" class="glass-dd-item {% if request.resolver_match.url_name == 'ops_dashboard' %}is-active{% endif %}"><span>🖥️ Watchdog Ops &amp; Logs</span><span style="color: #6ee7b7; font-size: 0.68rem;">/ops/</span></a>
+                                <a href="{% url 'admin_tasks' %}" class="glass-dd-item {% if request.resolver_match.url_name == 'admin_tasks' %}is-active{% endif %}"><span>⚡ Admin Tasks</span><span style="color: #38bdf8; font-size: 0.68rem;">/tasks/</span></a>
+                                <a href="{% url 'user_management' %}" class="glass-dd-item {% if request.resolver_match.url_name == 'user_management' %}is-active{% endif %}"><span>👥 User Management</span><span style="color: #94a3b8; font-size: 0.68rem;">/users/</span></a>
+                            </div>
+                        </div>
                         {% endif %}
                     {% endif %}
-                    <span class="user-chip">{{ user.get_username }} ({% if is_free_preview %}Free Preview{% elif is_vip_preview %}VIP Preview{% elif is_public_paid_preview %}Public-Paid Preview{% elif is_free %}Free / Beta{% elif is_public_paid %}Public-Paid{% else %}{{ user_role }}{% endif %})</span>
-                    <form method="post" action="{% url 'logout' %}">
+                    <span class="user-chip" style="font-size: 0.76rem;">{{ user.get_username }}</span>
+                    <form method="post" action="{% url 'logout' %}" style="margin: 0;">
                         {% csrf_token %}
-                        <button class="link-button" type="submit">Sign Out</button>
+                        <button class="glass-dd-btn" type="submit">Sign Out</button>
                     </form>
                 {% else %}
-                    <a class="link-button" href="{% url 'signup' %}" style="margin-right: 4px;">Sign Up</a>
-                    <a class="link-button" href="{% url 'login' %}">Sign In</a>
+                    <a class="glass-dd-btn" href="{% url 'signup' %}" style="text-decoration: none;">Sign Up</a>
+                    <a class="glass-dd-btn" href="{% url 'login' %}" style="text-decoration: none;">Sign In</a>
                 {% endif %}
             </div>
+
+            <!-- Mobile Hamburger Button (Layout B) -->
+            <button type="button" class="mobile-hamburger-btn" aria-label="Open Pages Menu" onclick="document.getElementById('mobile-top-drawer').classList.toggle('is-open')">☰</button>
         </header>
+
+        <!-- Mobile Top Slide-Down Drawer (Layout B Secondary Pages & Admin) -->
+        <div id="mobile-top-drawer" class="mobile-top-drawer">
+            <div class="glass-dd-hdr">Pages &amp; Tools</div>
+            <a href="{% url 'board' %}?classic=1" class="glass-dd-item"><span>📊 Full Desktop Board</span></a>
+            <a href="{% url 'gpt_plays_fades' %}" class="glass-dd-item"><span>🚀 Plays &amp; Fades</span></a>
+            <a href="{% url 'board_historical' %}" class="glass-dd-item"><span>📜 Historical Board</span></a>
+            <a href="{% url 'analysis_queue' %}" class="glass-dd-item"><span>⏳ Analysis Queue</span></a>
+            <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}" class="glass-dd-item"><span>📖❓ Glossary &amp; Guide</span></a>
+            {% if raw_is_admin and not is_vip_preview and not is_free_preview and not is_public_paid_preview %}
+                <div class="glass-dd-sep"></div>
+                <div class="glass-dd-hdr">Admin Pages</div>
+                <a href="{% url 'beta_record' %}" class="glass-dd-item"><span>📈 Beta Stock Record</span><span style="color:#34d399;">BETA</span></a>
+                <a href="{% url 'props_board' %}" class="glass-dd-item"><span>🎯 P &amp; A Hub</span></a>
+                <a href="{% url 'ops_dashboard' %}" class="glass-dd-item"><span>🖥️ Watchdog Ops</span></a>
+                <a href="{% url 'user_management' %}" class="glass-dd-item"><span>👥 User Admin</span></a>
+            {% endif %}
+            {% if user.is_authenticated %}
+                <div class="glass-dd-sep"></div>
+                <form method="post" action="{% url 'logout' %}" style="margin: 0;">
+                    {% csrf_token %}
+                    <button type="submit" class="glass-dd-item" style="background:transparent;border:none;cursor:pointer;color:#fda4af;"><span>Sign Out ({{ user.get_username }})</span></button>
+                </form>
+            {% endif %}
+        </div>
+
         <main class="content">
             {% block content %}{% endblock %}
         </main>
+
+        <!-- Mobile Sticky 5-Button Bottom Bar (Layout B) -->
+        {% if user.is_authenticated and not is_free %}
+        <nav class="mobile-global-bottom-nav" aria-label="Mobile Bottom Navigation">
+            <div class="mobile-global-bottom-inner">
+                <a href="{% url 'board' %}?mobile=1&tab=chao" class="mg-nav-btn">
+                    <span style="font-size: 1.12rem; line-height: 1;">🩺</span>
+                    <span>Chao</span>
+                </a>
+                <a href="{% url 'board' %}?mobile=1&tab=vsin" class="mg-nav-btn">
+                    <span style="font-size: 1.12rem; line-height: 1;">⚡</span>
+                    <span>VSiN</span>
+                </a>
+                <a href="{% url 'board_live' %}" class="mg-nav-btn mg-inplay">
+                    <span style="font-size: 1.15rem; line-height: 1;">🔴</span>
+                    <span>In-Play</span>
+                </a>
+                <a href="{% url 'board' %}?mobile=1&tab=betsy_gpt" class="mg-nav-btn {% if request.resolver_match.url_name == 'board' %}is-active{% endif %}">
+                    <span style="font-size: 1.12rem; line-height: 1;">🅱️</span>
+                    <span>BetsyGPT</span>
+                </a>
+                <a href="{% url 'board' %}?mobile=1&tab=golden_props" class="mg-nav-btn">
+                    <span style="font-size: 1.12rem; line-height: 1;">💎</span>
+                    <span>Golden</span>
+                </a>
+            </div>
+        </nav>
+        {% endif %}
     </div>
+    <script>
+    function toggleHeaderDropdown(menuId, ev) {
+        if (ev) ev.stopPropagation();
+        document.querySelectorAll('.glass-dd-menu').forEach(function (el) {
+            if (el.id !== menuId) el.classList.remove('is-open');
+        });
+        var target = document.getElementById(menuId);
+        if (target) target.classList.toggle('is-open');
+    }
+    document.addEventListener('click', function (ev) {
+        if (!ev.target.closest('.glass-dd')) {
+            document.querySelectorAll('.glass-dd-menu').forEach(function (el) {
+                el.classList.remove('is-open');
+            });
+        }
+        var drawer = document.getElementById('mobile-top-drawer');
+        if (drawer && drawer.classList.contains('is-open') && !ev.target.closest('#mobile-top-drawer, .mobile-hamburger-btn')) {
+            drawer.classList.remove('is-open');
+        }
+    });
+    </script>
     {% block scripts %}{% endblock %}
 </body>
 </html>

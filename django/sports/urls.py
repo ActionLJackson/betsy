@@ -158,6 +158,7 @@ urlpatterns = [
     path('admin/users/', views.user_management, name='user_management'),
     path('admin/tasks/', views.admin_tasks, name='admin_tasks'),
     path('admin/tasks/stream/', views.admin_tasks_stream, name='admin_tasks_stream'),
+    path('beta-record/', views.beta_record_view, name='beta_record'),
     path('design-preview/', views.design_preview_lab, name='design_preview_lab'),
 
     path(

@@ -1,0 +1,365 @@
+{% extends "sports/base.html" %}
+{% load static %}
+
+{% block title %}Admin Beta Track Record | BetsyGPT{% endblock %}
+
+{% block extra_head %}
+<style>
+.br-shell {
+    max-width: 1460px;
+    margin: 0 auto;
+    padding: 0.6rem 0 2.5rem;
+}
+.br-disclaimer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0.85rem 1.1rem;
+    border-radius: 10px;
+    margin-bottom: 1rem;
+    background: linear-gradient(90deg, rgba(245, 158, 11, 0.16), rgba(15, 23, 42, 0.92));
+    border: 1px solid rgba(250, 204, 21, 0.45);
+}
+.br-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
+    gap: 10px;
+    margin-bottom: 1rem;
+}
+.br-kpi-card {
+    padding: 0.85rem 1rem;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    cursor: pointer;
+    transition: all 0.15s ease;
+    user-select: none;
+}
+.br-kpi-card.is-muted {
+    opacity: 0.38;
+}
+.br-chart-panel {
+    padding: 1.1rem 1.2rem;
+    border-radius: 12px;
+    background: rgba(11, 15, 25, 0.95);
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+}
+.br-range-btn {
+    padding: 5px 12px;
+    border-radius: 7px;
+    font-size: 0.76rem;
+    font-weight: 800;
+    background: rgba(30, 41, 59, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.26);
+    color: #cbd5e1;
+    cursor: pointer;
+}
+.br-range-btn.is-active {
+    background: rgba(16, 185, 129, 0.22);
+    border-color: #34d399;
+    color: #ffffff;
+}
+#br-canvas-wrap {
+    position: relative;
+    width: 100%;
+    height: 410px;
+    margin-top: 12px;
+}
+#br-stock-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    border-radius: 9px;
+    background: #070b12;
+    border: 1px solid rgba(148, 163, 184, 0.14);
+}
+#br-hover-tip {
+    position: absolute;
+    pointer-events: none;
+    display: none;
+    min-width: 215px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(15, 23, 42, 0.96);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+    font-size: 0.75rem;
+    z-index: 20;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="br-shell">
+    <div class="br-disclaimer">
+        <div>
+            <div style="font-size: 0.72rem; font-weight: 900; text-transform: uppercase; letter-spacing: 0.06em; color: #fde047;">
+                🔒 Private Admin View · 2026 Experimental Beta Track Record
+            </div>
+            <div style="font-size: 0.85rem; color: #e2e8f0; margin-top: 3px;">
+                BetsyGPT has been in continuous calibration beta during 2026 (including retiring raw gap thresholds in August 2026 in favor of symmetrized Decision Trees). <strong>All records will reset to <code>0–0</code> (<code>0.00u</code>) in January 2027</strong> when we go fully live.
+            </div>
+        </div>
+        <span class="pill" style="background: rgba(16, 185, 129, 0.2); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.5); font-weight: 850;">
+            2027 Live Launch Reset: 0–0
+        </span>
+    </div>
+
+    <!-- Clickable Strategy Series Cards -->
+    <div class="br-kpi-grid">
+        {% for s in series_cards %}
+            <div class="br-kpi-card" data-series-key="{{ s.key }}" onclick="toggleBetaSeries('{{ s.key }}', this)" style="border-left: 4px solid {{ s.color }};" title="Click to show/hide {{ s.label }} on chart">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+                    <span style="font-size: 0.76rem; font-weight: 800; color: #f1f5f9;">{{ s.label }}</span>
+                    {% if s.stopped_note %}
+                        <span class="pill" style="font-size: 0.64rem; background: rgba(148,163,184,0.18); color: #cbd5e1;">{{ s.stopped_note }}</span>
+                    {% endif %}
+                </div>
+                <div style="display: flex; align-items: baseline; justify-content: space-between; margin-top: 7px;">
+                    <span style="font-size: 1.32rem; font-weight: 900; font-variant-numeric: tabular-nums; color: {% if s.net_units >= 0 %}#4ade80{% else %}#f87171{% endif %};">
+                        {% if s.net_units > 0 %}+{% endif %}{{ s.net_units }}u
+                    </span>
+                    <span style="font-size: 0.78rem; font-weight: 750; color: #cbd5e1;">
+                        {{ s.wins }}W–{{ s.losses }}L ({{ s.win_pct }}%)
+                    </span>
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+
+    <div class="br-chart-panel">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+            <div>
+                <h2 style="margin: 0; font-size: 1.08rem; font-weight: 850; color: #f8fafc;">📈 Cumulative Net Units Equity Curve (-110 Standard Grading)</h2>
+                <div style="font-size: 0.76rem; color: #94a3b8; margin-top: 2px;">Click any card above to toggle its line · Hover chart for daily cumulative unit snapshot</div>
+            </div>
+            <div style="display: inline-flex; gap: 6px;">
+                <button type="button" class="br-range-btn" data-range="30" onclick="setBetaRange(30, this)">30D</button>
+                <button type="button" class="br-range-btn" data-range="90" onclick="setBetaRange(90, this)">90D</button>
+                <button type="button" class="br-range-btn is-active" data-range="0" onclick="setBetaRange(0, this)">All 2026 Beta</button>
+            </div>
+        </div>
+        <div id="br-canvas-wrap">
+            <canvas id="br-stock-canvas"></canvas>
+            <div id="br-hover-tip"></div>
+        </div>
+    </div>
+</div>
+
+<script id="beta-record-data" type="application/json">{{ chart_json|safe }}</script>
+<script>
+(function () {
+    const raw = JSON.parse(document.getElementById('beta-record-data').textContent);
+    const hiddenKeys = new Set();
+    let rangeDays = 0;
+
+    const canvas = document.getElementById('br-stock-canvas');
+    const tip = document.getElementById('br-hover-tip');
+    let plotState = null;
+
+    function filteredWindow() {
+        const total = raw.dates.length;
+        const startIdx = (rangeDays > 0 && total > rangeDays) ? (total - rangeDays) : 0;
+        const dates = raw.dates.slice(startIdx);
+        const series = raw.series.filter(s => !hiddenKeys.has(s.key)).map(s => {
+            const slice = s.points.slice(startIdx);
+            const baseOffset = (startIdx > 0 && s.points[startIdx - 1] !== null && s.points[startIdx - 1] !== undefined)
+                ? s.points[startIdx - 1]
+                : 0;
+            const rebased = slice.map(v => (v === null || v === undefined) ? null : Number((v - baseOffset).toFixed(2)));
+            return Object.assign({}, s, { viewPoints: rebased });
+        });
+        return { dates, series };
+    }
+
+    function drawStockChart(hoverIdx) {
+        const dpr = window.devicePixelRatio || 1;
+        const rect = canvas.getBoundingClientRect();
+        canvas.width = Math.max(320, Math.floor(rect.width * dpr));
+        canvas.height = Math.max(240, Math.floor(rect.height * dpr));
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+
+        const W = rect.width;
+        const H = rect.height;
+        const pad = { l: 52, r: 22, t: 26, b: 34 };
+        const pw = W - pad.l - pad.r;
+        const ph = H - pad.t - pad.b;
+
+        ctx.clearRect(0, 0, W, H);
+        const win = filteredWindow();
+        const dates = win.dates;
+        const n = dates.length;
+        if (!n) return;
+
+        let minY = -5, maxY = 10;
+        win.series.forEach(s => {
+            s.viewPoints.forEach(v => {
+                if (v !== null) {
+                    if (v < minY) minY = v;
+                    if (v > maxY) maxY = v;
+                }
+            });
+        });
+        const span = Math.max(10, maxY - minY);
+        minY = Math.floor(minY - span * 0.08);
+        maxY = Math.ceil(maxY + span * 0.10);
+
+        const xAt = (i) => pad.l + (n === 1 ? pw / 2 : (i / (n - 1)) * pw);
+        const yAt = (v) => pad.t + ((maxY - v) / (maxY - minY)) * ph;
+
+        // Horizontal gridlines + 0u baseline
+        ctx.font = '11px Inter, system-ui, sans-serif';
+        const steps = 5;
+        for (let k = 0; k <= steps; k++) {
+            const val = minY + ((maxY - minY) * k) / steps;
+            const y = yAt(val);
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(pad.l, y);
+            ctx.lineTo(W - pad.r, y);
+            ctx.stroke();
+            ctx.fillStyle = '#94a3b8';
+            ctx.textAlign = 'right';
+            ctx.fillText((val > 0 ? '+' : '') + val.toFixed(0) + 'u', pad.l - 7, y + 4);
+        }
+
+        if (minY <= 0 && maxY >= 0) {
+            const y0 = yAt(0);
+            ctx.save();
+            ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(pad.l, y0);
+            ctx.lineTo(W - pad.r, y0);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        // Aug 2026 Cutover vertical marker
+        const cutIdx = dates.findIndex(d => d >= raw.cutover_date);
+        if (cutIdx > 0 && cutIdx < n - 1) {
+            const cx = xAt(cutIdx);
+            ctx.save();
+            ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+            ctx.setLineDash([5, 4]);
+            ctx.beginPath();
+            ctx.moveTo(cx, pad.t);
+            ctx.lineTo(cx, H - pad.b);
+            ctx.stroke();
+            ctx.fillStyle = '#fde047';
+            ctx.textAlign = 'left';
+            ctx.font = 'bold 11px Inter, system-ui, sans-serif';
+            ctx.fillText('Aug 2026: Stopped Raw Thresholds → Decision Trees', Math.min(cx + 6, W - 295), pad.t + 12);
+            ctx.restore();
+        }
+
+        // X-axis date labels
+        const tickCount = Math.min(7, n);
+        ctx.fillStyle = '#94a3b8';
+        ctx.textAlign = 'center';
+        ctx.font = '11px Inter, system-ui, sans-serif';
+        for (let t = 0; t < tickCount; t++) {
+            const idx = Math.round((t / Math.max(1, tickCount - 1)) * (n - 1));
+            ctx.fillText(dates[idx].slice(5), xAt(idx), H - 10);
+        }
+
+        // Series lines
+        win.series.forEach(s => {
+            ctx.save();
+            ctx.strokeStyle = s.color;
+            ctx.lineWidth = s.dashed ? 2.1 : 2.8;
+            if (s.dashed) ctx.setLineDash([6, 4]);
+            ctx.beginPath();
+            let started = false;
+            s.viewPoints.forEach((v, idx) => {
+                if (v === null) return;
+                const px = xAt(idx);
+                const py = yAt(v);
+                if (!started) {
+                    ctx.moveTo(px, py);
+                    started = true;
+                } else {
+                    ctx.lineTo(px, py);
+                }
+            });
+            ctx.stroke();
+            ctx.restore();
+        });
+
+        // Hover crosshair
+        if (typeof hoverIdx === 'number' && hoverIdx >= 0 && hoverIdx < n) {
+            const hx = xAt(hoverIdx);
+            ctx.save();
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+            ctx.beginPath();
+            ctx.moveTo(hx, pad.t);
+            ctx.lineTo(hx, H - pad.b);
+            ctx.stroke();
+            win.series.forEach(s => {
+                const v = s.viewPoints[hoverIdx];
+                if (v === null) return;
+                ctx.fillStyle = s.color;
+                ctx.beginPath();
+                ctx.arc(hx, yAt(v), 4, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            ctx.restore();
+        }
+
+        plotState = { dates, series: win.series, pad, pw, W };
+    }
+
+    canvas.addEventListener('mousemove', function (ev) {
+        if (!plotState || !plotState.dates.length) return;
+        const rect = canvas.getBoundingClientRect();
+        const mx = ev.clientX - rect.left;
+        const rel = Math.max(0, Math.min(1, (mx - plotState.pad.l) / Math.max(1, plotState.pw)));
+        const idx = Math.round(rel * (plotState.dates.length - 1));
+        drawStockChart(idx);
+
+        let html = `<div style="font-weight:800;color:#f8fafc;margin-bottom:4px;">📅 ${plotState.dates[idx]}</div>`;
+        plotState.series.forEach(s => {
+            const v = s.viewPoints[idx];
+            if (v === null) return;
+            const sgn = v > 0 ? '+' : '';
+            html += `<div style="display:flex;justify-content:space-between;gap:10px;color:${s.color};font-weight:750;"><span>${s.label.split(' (')[0]}</span><span>${sgn}${v.toFixed(2)}u</span></div>`;
+        });
+        tip.innerHTML = html;
+        tip.style.display = 'block';
+        tip.style.left = Math.min(rect.width - 235, Math.max(8, mx + 14)) + 'px';
+        tip.style.top = '18px';
+    });
+
+    canvas.addEventListener('mouseleave', function () {
+        tip.style.display = 'none';
+        drawStockChart(null);
+    });
+
+    window.toggleBetaSeries = function (key, cardEl) {
+        if (hiddenKeys.has(key)) {
+            hiddenKeys.delete(key);
+            cardEl.classList.remove('is-muted');
+        } else {
+            hiddenKeys.add(key);
+            cardEl.classList.add('is-muted');
+        }
+        drawStockChart(null);
+    };
+
+    window.setBetaRange = function (days, btnEl) {
+        rangeDays = days;
+        document.querySelectorAll('.br-range-btn').forEach(b => b.classList.remove('is-active'));
+        btnEl.classList.add('is-active');
+        drawStockChart(null);
+    };
+
+    window.addEventListener('resize', () => drawStockChart(null));
+    drawStockChart(null);
+})();
+</script>
+{% endblock %}

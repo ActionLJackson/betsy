@@ -61,23 +61,73 @@
             gap: 8px;
             flex-wrap: wrap;
         }
-        /* Exact same background as .brand-mark ("B"), spelled out "BetsyGPT" */
+        /* Unified Glassy BetsyGPT Pill #2 (Rich Mobile Gradient + Dark Ink Betsy + Gold GPT) */
         .betsygpt-logo-pill {
             display: inline-flex;
             align-items: center;
             justify-content: center;
             height: 38px;
-            padding: 0 12px;
-            border: 1px solid rgba(47, 191, 113, 0.45);
-            border-radius: 0.55rem;
-            background: linear-gradient(145deg, rgba(47, 191, 113, 0.95), rgba(96, 165, 250, 0.8));
-            color: #08110d;
+            padding: 0 13px;
+            border: 1px solid rgba(167, 243, 208, 0.78);
+            border-radius: 0.6rem;
+            background: linear-gradient(145deg, rgba(47, 191, 113, 0.88), rgba(96, 165, 250, 0.78));
+            color: #06120d;
             font-weight: 900;
-            font-size: 1.02rem;
+            font-size: 1.04rem;
             letter-spacing: -0.025em;
             text-decoration: none;
             flex-shrink: 0;
-            box-shadow: 0 4px 14px rgba(47, 191, 113, 0.22);
+            box-shadow: 0 0 16px rgba(47, 191, 113, 0.34), inset 0 1px 2px rgba(255, 255, 255, 0.56);
+            backdrop-filter: blur(16px) saturate(180%);
+            -webkit-backdrop-filter: blur(16px) saturate(180%);
+        }
+        .betsygpt-logo-pill .gpt-gold-txt {
+            background: linear-gradient(135deg, #ffffff 0%, #fef08a 45%, #fde047 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            filter: drop-shadow(0 1px 2px rgba(6, 18, 13, 0.58));
+        }
+        .m-menu-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            height: 38px;
+            width: 38px;
+            flex-shrink: 0;
+            border-radius: 0.55rem;
+            background: rgba(24, 33, 51, 0.92);
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            color: #f8fafc;
+            font-size: 1.08rem;
+            font-weight: 800;
+            cursor: pointer;
+        }
+        .m-top-menu-drawer {
+            display: none;
+            margin-top: 8px;
+            padding: 8px;
+            border-radius: 10px;
+            background: rgba(15, 23, 42, 0.98);
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65);
+        }
+        .m-top-menu-drawer.is-open {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 6px;
+        }
+        .m-drawer-link {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 7px 9px;
+            border-radius: 7px;
+            background: rgba(30, 41, 59, 0.65);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            color: #e2e8f0;
+            font-size: 0.76rem;
+            font-weight: 700;
+            text-decoration: none;
         }
         .m-search-box {
             position: relative;
@@ -622,7 +672,7 @@
 
                 <div class="m-header-row">
                     <a href="?tab=betsy_gpt" onclick="switchMobileTab('betsy_gpt'); return false;" class="betsygpt-logo-pill" title="BetsyGPT Mobile Home">
-                        BetsyGPT
+                        <span>Betsy</span><span class="gpt-gold-txt">GPT</span>
                     </a>
                     <div class="m-search-box">
                         <span style="color: #94a3b8; font-size: 0.85rem;">🔍</span>
@@ -635,6 +685,19 @@
                             style="display: {% if search_query %}inline-flex{% else %}none{% endif %};">&times;</button>
                         <div id="m-ac-dropdown" class="m-ac-dropdown"></div>
                     </div>
+                    <button type="button" class="m-menu-btn" aria-label="More Pages" onclick="document.getElementById('m-top-drawer').classList.toggle('is-open')">☰</button>
+                </div>
+                <div id="m-top-drawer" class="m-top-menu-drawer">
+                    <a href="{% url 'board' %}?classic=1" class="m-drawer-link">📊 Classic Board</a>
+                    <a href="{% url 'gpt_plays_fades' %}" class="m-drawer-link">🚀 Plays &amp; Fades</a>
+                    <a href="{% url 'board_historical' %}" class="m-drawer-link">📜 Historical</a>
+                    <a href="{% url 'analysis_queue' %}" class="m-drawer-link">⏳ AI Queue</a>
+                    <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}" class="m-drawer-link">📖❓ Glossary</a>
+                    {% if user.is_staff and not is_public_paid %}
+                        <a href="{% url 'beta_record' %}" class="m-drawer-link" style="color: #6ee7b7; border-color: rgba(52, 211, 153, 0.4);">📈 Beta Record</a>
+                        <a href="{% url 'props_board' %}" class="m-drawer-link">🎯 P &amp; A Hub</a>
+                        <a href="{% url 'ops_dashboard' %}" class="m-drawer-link">🖥️ Watchdog Ops</a>
+                    {% endif %}
                 </div>
 
                 <!-- SORT DROPDOWN + SHOW ALL TOGGLE + 2-ROW HALF-SCALE SPORT ICON GRID -->

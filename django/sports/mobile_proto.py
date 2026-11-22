@@ -59,6 +59,7 @@ from .board import (
     normalize_board_row,
     parse_board_date,
     sanitize_board_row_for_public,
+    scrub_book_names_on_row,
     search_active_week_games,
     sort_board_rows,
 )
@@ -609,6 +610,8 @@ def _fetch_in_play_hub_data(is_public_paid: bool = False) -> Dict[str, Any]:
         attach_composite_scores(live_rows)
         if is_public_paid:
             live_rows = [sanitize_board_row_for_public(r) for r in live_rows]
+        else:
+            live_rows = [scrub_book_names_on_row(r) for r in live_rows]
         for lr in live_rows:
             _decorate_board_row_for_mobile(lr, "starting_soon")
             if (lr.get("sport") or lr.get("sport_prefix") or "").upper() == "NHL":
@@ -966,6 +969,8 @@ def mobile_prototype(request):
             board_rows = sort_board_rows(board_rows, eff_sort_key)
             if is_public_paid:
                 board_rows = [sanitize_board_row_for_public(r) for r in board_rows]
+            else:
+                board_rows = [scrub_book_names_on_row(r) for r in board_rows]
     except Exception as exc:
         print(f"[mobile-proto] Warning loading board rows: {exc}")
 
