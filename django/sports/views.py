@@ -7117,17 +7117,18 @@ def search_matching_game_data_api(request, sports_data_id: int):
             sp_u = str(t_sport or "").strip().upper()
             g_date = t_dt.date() if hasattr(t_dt, "date") else datetime.now().date()
 
-            # Load learned translations
+            # Load learned translations (wrapped in inner atomic savepoint in case table is absent)
             equiv = {}
             try:
-                cur.execute(
-                    "SELECT raw_name, translated_name FROM sports.team_translations WHERE LEFT(UPPER(sport), 3) = LEFT(%s, 3)",
-                    (sp_u,),
-                )
-                for rn, tn in cur.fetchall():
-                    if rn and tn:
-                        equiv.setdefault(rn.strip().upper(), set()).update([rn.strip(), tn.strip()])
-                        equiv.setdefault(tn.strip().upper(), set()).update([rn.strip(), tn.strip()])
+                with transaction.atomic():
+                    cur.execute(
+                        "SELECT raw_name, translated_name FROM sports.team_translations WHERE LEFT(UPPER(sport), 3) = LEFT(%s, 3)",
+                        (sp_u,),
+                    )
+                    for rn, tn in cur.fetchall():
+                        if rn and tn:
+                            equiv.setdefault(rn.strip().upper(), set()).update([rn.strip(), tn.strip()])
+                            equiv.setdefault(tn.strip().upper(), set()).update([rn.strip(), tn.strip()])
             except Exception:
                 pass
 
@@ -7169,17 +7170,18 @@ def search_matching_game_data_api(request, sports_data_id: int):
 
             for tbl in tables_to_scan:
                 try:
-                    cur.execute(
-                        f"""
-                        SELECT id, away_team, home_team, {', '.join(merge_cols)}
-                        FROM {tbl}
-                        WHERE id != %s
-                          AND LEFT(UPPER(sport), 3) = LEFT(%s, 3)
-                          AND date::date BETWEEN %s::date - 1 AND %s::date + 1
-                        """,
-                        (int(t_id), sp_u, g_date, g_date),
-                    )
-                    cands = cur.fetchall()
+                    with transaction.atomic():
+                        cur.execute(
+                            f"""
+                            SELECT id, away_team, home_team, {', '.join(merge_cols)}
+                            FROM {tbl}
+                            WHERE id != %s
+                              AND LEFT(UPPER(sport), 3) = LEFT(%s, 3)
+                              AND date::date BETWEEN %s::date - 1 AND %s::date + 1
+                            """,
+                            (int(t_id), sp_u, g_date, g_date),
+                        )
+                        cands = cur.fetchall()
                 except Exception:
                     continue
 
@@ -7226,22 +7228,26 @@ def search_matching_game_data_api(request, sports_data_id: int):
                         elif "pp" in col:
                             merged_sources.add("PlayerProps")
 
+                    def _safe_save_alias(raw_nm: str, canon_nm: str) -> None:
+                        try:
+                            with transaction.atomic():
+                                save_learned_translation(cur, sp_u, raw_nm, canon_nm, source="agy")
+                            learned_aliases.append(f"{raw_nm} → {canon_nm}")
+                        except Exception:
+                            pass
+
                     if flip_dir:
                         updates["is_neutral_site"] = True
                         neutral_flipped = True
                         if c_away and t_home and c_away != t_home:
-                            save_learned_translation(cur, sp_u, c_away, t_home, source="agy")
-                            learned_aliases.append(f"{c_away} → {t_home}")
+                            _safe_save_alias(c_away, t_home)
                         if c_home and t_away and c_home != t_away:
-                            save_learned_translation(cur, sp_u, c_home, t_away, source="agy")
-                            learned_aliases.append(f"{c_home} → {t_away}")
+                            _safe_save_alias(c_home, t_away)
                     else:
                         if c_away and t_away and c_away != t_away:
-                            save_learned_translation(cur, sp_u, c_away, t_away, source="agy")
-                            learned_aliases.append(f"{c_away} → {t_away}")
+                            _safe_save_alias(c_away, t_away)
                         if c_home and t_home and c_home != t_home:
-                            save_learned_translation(cur, sp_u, c_home, t_home, source="agy")
-                            learned_aliases.append(f"{c_home} → {t_home}")
+                            _safe_save_alias(c_home, t_home)
 
                     if updates:
                         set_sql = ", ".join(f"{k} = %s" for k in updates.keys())
