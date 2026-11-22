@@ -4482,6 +4482,18 @@ def _resolve_clean_matchup_label(pick_text: str, away_team: Optional[str], home_
         has_explicit_pair = bool(re.search(r"\b(?:vs\.?|at)\b|[A-Za-z]\s*-\s*[A-Za-z]", pt))
         if not team_tokens or (pt_tokens & team_tokens) or not has_explicit_pair:
             return f"{away_team} @ {home_team}", True
+        # Also match 2-4 letter team abbreviations (e.g. Dr. Chao 'CLE-NO U41.5' or 'ARZ-KC U41.5')
+        try:
+            from .board import team_matches_health
+            abbr_cands = [tok.upper() for tok in re.findall(r"\b[A-Za-z]{2,4}\b", pt[:20])]
+            norm_map = {"ARZ": "ARI", "JAC": "JAX", "LA": "LAR", "WSH": "WAS"}
+            for ab in abbr_cands:
+                ab_norm = norm_map.get(ab, ab)
+                for sp_try in ("NFL", "NBA", "NHL", "MLB", "CFB", "CBB"):
+                    if team_matches_health(away_team, ab_norm, sp_try) or team_matches_health(home_team, ab_norm, sp_try):
+                        return f"{away_team} @ {home_team}", True
+        except Exception:
+            pass
 
     m_pair = re.match(r"^([A-Za-z0-9 .()'&-]+?)\s+(?:at|vs\.?|v\.)\s+([A-Za-z0-9 .()'&-]+?)(?:\s*[-–—:]|\s+(?:OVER|UNDER|[OU]\d))", pt, re.IGNORECASE)
     if m_pair:
