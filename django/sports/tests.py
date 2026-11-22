@@ -7034,6 +7034,97 @@ class DjangoSixFeatureUpgradeTests(TestCase):
                 ON CONFLICT (mid) DO NOTHING;
                 """
             )
+            # Create health_grades_gametime + derivative_pivot_decisions tables for new feature checks
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sports.health_grades_gametime (
+                    id serial PRIMARY KEY,
+                    sports_data_id integer,
+                    sport text,
+                    team text,
+                    team_overall numeric,
+                    sic_edge numeric
+                );
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sports.derivative_pivot_decisions (
+                    mid bigint NOT NULL,
+                    candidate_key text NOT NULL,
+                    should_pivot boolean NOT NULL,
+                    confidence numeric(4,2),
+                    canonical_line text,
+                    rationale text,
+                    model_used text DEFAULT 'gemini-4-neon-xhigh',
+                    decided_at timestamptz DEFAULT NOW(),
+                    PRIMARY KEY (mid, candidate_key)
+                );
+                """
+            )
+            # Game 990002: 10+ SIC Grade Diff (Bengals 88.0 vs Commanders 74.5 -> Δ 13.5)
+            cur.execute(
+                """
+                INSERT INTO sports.data (id, sport, away_team, home_team, date, away_score, home_score, away_reg_score, home_reg_score, status, is_final, is_overtime)
+                VALUES
+                    (990002, 'NFL', 'Commanders', 'Bengals', NOW() - INTERVAL '1 day', 17, 27, 17, 27, 'finished', true, false),
+                    (990003, 'NFL', 'Browns', 'Saints', NOW() - INTERVAL '1 day', 22, 23, 16, 16, 'finished', true, true),
+                    (990004, 'NBA', 'Wizards', 'Raptors', NOW() - INTERVAL '1 day', 108, 120, 108, 120, 'finished', true, false)
+                ON CONFLICT (id) DO NOTHING;
+                """
+            )
+            cur.execute(
+                """
+                INSERT INTO sports.health_grades_gametime (sports_data_id, sport, team, team_overall, sic_edge)
+                VALUES
+                    (990002, 'NFL', 'WAS', 74.5, 13.5),
+                    (990002, 'NFL', 'CIN', 88.0, 13.5);
+                """
+            )
+            # 880002: DrChao Sub-4.0 AI score (3.20) on 13.5 Grade Diff -> MUST NEVER REVERSE into Fade!
+            # 880003: DrChao Under 41.5 on OT game (16-16 reg = 32 < 41.5, 22-23 OT = 45) -> Reg Under = WIN!
+            # 880004: Zachary Cohen Win->Loss pivot -> shows 🤦 Win Turned Into a Loss!
+            # 880005 & 880006: Jensen Lewis & Dustin Swedelson -> MUST be excluded!
+            cur.execute(
+                """
+                INSERT INTO temp.picks (
+                    mid, sports_data_id, sport, expert_name, pick_text, prop, result,
+                    average_score, score_openai, score_gemini,
+                    prediction_openai_text, prediction_gemini_text, created_at
+                ) VALUES
+                (
+                    880002, 990002, 'NFL', 'DrChao', 'Cincinnati Bengals -4.5 -110 [2 Stars]', false, true,
+                    3.20, 3.2, 3.2, '', '', NOW()
+                ),
+                (
+                    880003, 990003, 'NFL', 'DrChao', 'CLE-NO UNDER 41.5 -110 [1 Star]', false, false,
+                    6.50, 6.5, 6.5, '', '', NOW()
+                ),
+                (
+                    880004, 990004, 'NBA', 'Zachary Cohen', 'Raptors -8.5 (-110) vs Wizards', false, true,
+                    6.40, 6.4, 6.4,
+                    'Best Derivative Play: Raptors Team Total Over 123.5 (7.1/10) is a stronger bet than laying the spread.',
+                    'Preferred Derivative: Raptors Team Total Over 123.5 (7.0/10) provides superior value over full-game.',
+                    NOW()
+                ),
+                (
+                    880005, 990004, 'NBA', 'Jensen Lewis', 'Wizards +8.5 (-110) at Raptors', false, false,
+                    3.10, 3.1, 3.1, '', '', NOW()
+                ),
+                (
+                    880006, 990004, 'NBA', 'Dustin Swedelson', 'Raptors -8.5 (-110) vs Wizards', false, true,
+                    6.80, 6.8, 6.8, '', '', NOW()
+                )
+                ON CONFLICT (mid) DO NOTHING;
+                """
+            )
+
+        from .views import _classify_specialist_cohort, _is_selective_specialist_capper
+        self.assertEqual(_classify_specialist_cohort("Drew Dinsick"), "VSiN Specialists")
+        self.assertEqual(_classify_specialist_cohort("DrChao"), "Dr. Chao")
+        self.assertFalse(_is_selective_specialist_capper("Jensen Lewis"))
+        self.assertFalse(_is_selective_specialist_capper("Dustin Swedelson"))
+        self.assertTrue(_is_selective_specialist_capper("Zachary Cohen"))
 
         vip_user = User.objects.create_user(username="vip_tester", password="pw")
         UserProfile.objects.update_or_create(user=vip_user, defaults={"role": "VIP"})
@@ -7053,11 +7144,26 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         self.assertEqual(resp_gpf_vip.status_code, 200)
         html_vip = resp_gpf_vip.content.decode("utf-8")
         self.assertIn("Betsy GPT Plays &amp; Fades", html_vip)
+        self.assertIn("🩺 Dr. Chao", html_vip)
         self.assertIn("Loss Turned Into a Win!", html_vip)
+        self.assertIn("🤦 Win Turned Into a Loss!", html_vip)
+        self.assertIn("Reg Under WIN", html_vip)
+        self.assertIn("Kept Un-Reversed", html_vip)
+        self.assertIn("Cincinnati Bengals -4.5 (-110)", html_vip)
+        self.assertNotIn("FADE → Commanders", html_vip)
+        self.assertNotIn("Jensen Lewis", html_vip)
+        self.assertNotIn("Dustin Swedelson", html_vip)
         self.assertIn("Pistons Team Total UNDER 106", html_vip)
         self.assertIn("ROI", html_vip)
         self.assertNotIn("<span>P &amp; A</span>", html_vip)
         self.assertNotIn("⚡ VSiN Picks", html_vip)
+
+        # Verify Dr. Chao special button filter (`?cohort=Dr.+Chao`) excludes non-Chao rows
+        resp_chao_only = self.client.get(reverse("gpt_plays_fades") + "?cohort=Dr.+Chao")
+        self.assertEqual(resp_chao_only.status_code, 200)
+        html_chao = resp_chao_only.content.decode("utf-8")
+        self.assertIn("Cincinnati Bengals -4.5", html_chao)
+        self.assertNotIn("Zachary Cohen", html_chao)
 
         # VIP clicking the AI Score link CAN view the full AI analysis page!
         resp_detail_vip = self.client.get(reverse("vsin_prop_analysis_detail", args=[880001]))
