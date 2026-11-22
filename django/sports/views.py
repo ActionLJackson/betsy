@@ -1227,10 +1227,13 @@ def _render_board(request, is_historical=False, is_beta=False, is_live_board=Fal
 
 @login_required
 def board(request):
-    from .mobile_proto import is_mobile_proto_host, mobile_prototype
-    if is_mobile_proto_host(request):
+    from .mobile_proto import is_mobile_board_request, mobile_prototype
+    if is_mobile_board_request(request):
         return mobile_prototype(request)
-    return _render_board(request, is_historical=False, is_live_board=False)
+    resp = _render_board(request, is_historical=False, is_live_board=False)
+    if (request.GET.get("classic") or "").strip().lower() in ("1", "true", "yes"):
+        resp.set_cookie("betsy_classic_board", "1", max_age=86400 * 14, samesite="Lax")
+    return resp
 
 
 @login_required

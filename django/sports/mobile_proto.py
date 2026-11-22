@@ -88,6 +88,12 @@ MOBILE_SPORT_PILLS = [
 ]
 
 
+_MOBILE_UA_RE = re.compile(
+    r"(iphone|ipod|android.*mobile|mobile.*firefox|windows phone|iemobile|opera mini|blackberry|bb10|webos)",
+    re.IGNORECASE,
+)
+
+
 def is_mobile_proto_host(request) -> bool:
     if not request:
         return False
@@ -95,6 +101,38 @@ def is_mobile_proto_host(request) -> bool:
         return False
     host = (request.get_host() or "").lower().split(":")[0]
     return host.startswith("mobile.")
+
+
+def is_mobile_board_request(request) -> bool:
+    """
+    Returns True when the homepage / board request should render the streamlined
+    mobile web board (`mobile_prototype.html`) — either via `mobile.*` subdomain,
+    explicit `?mobile=1`, or a mobile phone browser on the main homepage (unless
+    opted into classic desktop view via `?classic=1` or `betsy_classic_board=1` cookie,
+    or following a desktop-specific board filter link).
+    """
+    if not request:
+        return False
+    if (request.GET.get("classic") or "").strip().lower() in ("1", "true", "yes"):
+        return False
+    if (request.GET.get("mobile") or "").strip().lower() in ("1", "true", "yes"):
+        return True
+    if is_mobile_proto_host(request):
+        return True
+    if request.COOKIES.get("betsy_classic_board") == "1":
+        return False
+    # Preserve classic board when explicit desktop filter params are used
+    desktop_only_params = ("filter", "date", "thresh", "ai_thresh", "min_sources", "preview")
+    if any(request.GET.get(p) for p in desktop_only_params) and not request.GET.get("tab"):
+        return False
+
+    ch_mobile = (request.META.get("HTTP_SEC_CH_UA_MOBILE") or "").strip()
+    if ch_mobile == "?1":
+        return True
+    ua = (request.META.get("HTTP_USER_AGENT") or "").strip()
+    if ua and _MOBILE_UA_RE.search(ua) and "ipad" not in ua.lower():
+        return True
+    return False
 
 
 def _feedback_file_path() -> Path:
@@ -900,9 +938,12 @@ def mobile_prototype(request):
         "in_play": in_play_data,
         "golden_props": golden_props,
         "feedback": feedback_summary,
-        "classic_site_url": "https://betsy.gpt-bet.com/betsy/?classic=1",
+        "classic_site_url": "/betsy/?classic=1",
     }
-    return render(request, "sports/mobile_prototype.html", context)
+    resp = render(request, "sports/mobile_prototype.html", context)
+    if (request.GET.get("mobile") or "").strip().lower() in ("1", "true", "yes"):
+        resp.delete_cookie("betsy_classic_board")
+    return resp
 
 
 @login_required

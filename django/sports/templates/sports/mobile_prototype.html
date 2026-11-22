@@ -1032,13 +1032,13 @@
             {% endfor %}
         </section>
 
-        <!-- PROTOTYPE FEEDBACK WIDGET & CLASSIC SITE SWITCHER -->
+        <!-- MOBILE FEEDBACK WIDGET & FULL DESKTOP BOARD SWITCHER -->
         <aside class="m-feedback-card" id="m-feedback-card">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <div>
-                    <div style="font-weight: 850; color: #f8fafc;">✨ New BetsyGPT Mobile Prototype</div>
+                    <div style="font-weight: 850; color: #f8fafc;">✨ Redesigned Mobile Board</div>
                     <div style="color: #94a3b8; font-size: 0.73rem; margin-top: 1px;" id="m-feedback-sub">
-                        Do you like this streamlined mobile experience better?
+                        Do you like this streamlined mobile board better?
                         {% if feedback.total > 0 %}({{ feedback.like_pct }}% of {{ feedback.total }} voter{{ feedback.total|pluralize }} prefer new UI){% endif %}
                     </div>
                 </div>
@@ -1056,8 +1056,8 @@
                 </div>
             </div>
             <div style="margin-top: 8px; display: flex; justify-content: space-between; align-items: center; font-size: 0.72rem; color: #64748b;">
-                <a href="{{ classic_site_url }}" style="color: #94a3b8; text-decoration: underline;">Switch to Classic Desktop/Mobile Site</a>
-                <span>mobile.gpt-bet.com</span>
+                <a href="{{ classic_site_url }}" style="color: #94a3b8; text-decoration: underline;">Switch to Full Desktop Board</a>
+                <span>BetsyGPT Mobile Web</span>
             </div>
         </aside>
     </div>
