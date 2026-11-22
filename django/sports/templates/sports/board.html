@@ -462,10 +462,12 @@
 .hero-search-prominent {
     display: flex !important;
     align-items: center !important;
-    justify-content: flex-end !important;
-    flex: 0 1 24rem !important;
-    min-width: 16rem !important;
-    margin-left: auto !important;
+    justify-content: flex-start !important;
+    flex: 0 0 auto !important;
+    width: min(50vw, 100%) !important;
+    min-width: min(22rem, 100%) !important;
+    max-width: 100% !important;
+    margin-left: 0 !important;
 }
 
 .board-search-wrap {
@@ -473,11 +475,11 @@
     display: flex !important;
     align-items: center !important;
     width: 100% !important;
-    max-width: 24rem !important;
-    height: 2.45rem !important;
+    max-width: none !important;
+    height: 2.5rem !important;
     border-radius: 0.6rem !important;
     background: rgba(15, 20, 30, 0.92) !important;
-    border: 1px solid rgba(148, 163, 184, 0.24) !important;
+    border: 1px solid rgba(148, 163, 184, 0.28) !important;
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
     transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease !important;
 }
@@ -1473,7 +1475,9 @@
 
 /* Mobile-First Responsive Layout for Top Control Bar, Autocomplete, Cascading Bars & 3-Col Buttons */
 @media (max-width: 767px) {
+    .hero-search-prominent,
     #board-team-search {
+        width: 100% !important;
         flex: 1 1 100% !important;
         max-width: 100% !important;
         min-width: 0 !important;
@@ -1628,29 +1632,10 @@
             <input type="hidden" name="date" id="board-date-input" value="{{ selected_date }}">
         {% endif %}
 
-        <!-- TOP CONTROL BAR UNDER MENU: Search (Top-Left, with Autocomplete) + Quick Sorts + Date Picker + Sport Buttons & [B] Legend -->
-        <div class="board-control-deck" style="margin-top: 2px;">
+        <!-- TOP CONTROL BAR UNDER MENU: Row 1 Quick Sorts & Date Picker -> Row 2 Search (50vw) -> Row 3 Sport Icons & [B] Legend -->
+        <div class="board-control-deck" style="padding-top: 8px;">
             <div class="hero-top-bar" style="display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;">
-                <!-- 1. Search Box at Very Top Left with Fast Home/Road Team Autocomplete -->
-                <div class="hero-search-prominent" style="flex: 0 1 285px; min-width: 240px; max-width: 330px; margin-left: 0 !important;">
-                    <div class="board-search-wrap" id="board-team-search" style="width: 100%;">
-                        <span class="board-search-icon" aria-hidden="true">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                                <circle cx="11" cy="11" r="8"></circle>
-                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                            </svg>
-                        </span>
-                        <input type="search" id="board-search-input" name="q" class="board-search-input" placeholder="Search Road or Home team (city, mascot)..." value="{{ search_query|default:'' }}" autocomplete="off" spellcheck="false" aria-label="Search Road or Home teams across this week" data-autocomplete-url="{% url 'board_game_autocomplete' %}">
-                        <div class="board-search-actions">
-                            <span class="board-search-badge" id="board-search-count" style="display: none;"></span>
-                            <kbd class="board-search-kbd" id="board-search-kbd" title="Press / to search">/</kbd>
-                            <button type="button" id="board-search-clear" class="board-search-clear" onclick="clearBoardSearch()" title="Clear search (Esc)" aria-label="Clear search" style="display: {% if search_query %}flex{% else %}none{% endif %};">&times;</button>
-                        </div>
-                        <div id="board-autocomplete-dropdown" class="board-autocomplete-dropdown" role="listbox" aria-label="Matching Road and Home team games"></div>
-                    </div>
-                </div>
-
-                <!-- 2. Quick Sort Keys: Sharpest [Sides | MLs | Totals | Team Total] + Most Stars Aligned + AI Sorts + Starting Soon + Date Picker -->
+                <!-- 1. Quick Sort Keys: Sharpest [Sides | MLs | Totals | Team Total] + Most Stars Aligned + AI Sorts + Starting Soon + Date Picker -->
                 <div class="sort-pill-group" role="tablist" aria-label="Quick Sorts" style="display: inline-flex; align-items: center; gap: 0.42rem; flex-wrap: wrap;">
                     <div class="sharpest-segment-wrap" role="group" aria-label="Sharpest Market Sort">
                         <span class="sharpest-segment-label">Sharpest:</span>
@@ -1741,7 +1726,7 @@
                         <span class="sort-label">Starting Soon</span>
                     </button>
 
-                    <!-- 3. Date Picker immediately to the right of Starting Soon -->
+                    <!-- Date Picker immediately to the right of Starting Soon -->
                     {% if not is_live_board %}
                     <select aria-label="Select Date" class="compact-select" onchange="{% if is_historical %}onDaysChange(this){% else %}onDateChange(this){% endif %}" style="height: 36px; padding: 0 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(148, 163, 184, 0.32); color: #f8fafc; font-weight: 700; font-size: 0.8rem; cursor: pointer;">
                         {% if is_historical %}
@@ -1758,7 +1743,28 @@
                 </div>
             </div>
 
-            <!-- ROW 2: Sport Selector Buttons (Left) + Historical [B] Thresholds Legend Table (Right) -->
+            <!-- ROW 2: Search Box Underneath Sharpest Block & Above Sport Icons (~50% of User Viewport Width) -->
+            <div class="deck-row deck-search-row" style="margin-top: 8px; display: flex; align-items: center; justify-content: flex-start; width: 100%;">
+                <div class="hero-search-prominent">
+                    <div class="board-search-wrap" id="board-team-search">
+                        <span class="board-search-icon" aria-hidden="true">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                        </span>
+                        <input type="search" id="board-search-input" name="q" class="board-search-input" placeholder="Search Road or Home team (city, mascot)..." value="{{ search_query|default:'' }}" autocomplete="off" spellcheck="false" aria-label="Search Road or Home teams across this week" data-autocomplete-url="{% url 'board_game_autocomplete' %}">
+                        <div class="board-search-actions">
+                            <span class="board-search-badge" id="board-search-count" style="display: none;"></span>
+                            <kbd class="board-search-kbd" id="board-search-kbd" title="Press / to search">/</kbd>
+                            <button type="button" id="board-search-clear" class="board-search-clear" onclick="clearBoardSearch()" title="Clear search (Esc)" aria-label="Clear search" style="display: {% if search_query %}flex{% else %}none{% endif %};">&times;</button>
+                        </div>
+                        <div id="board-autocomplete-dropdown" class="board-autocomplete-dropdown" role="listbox" aria-label="Matching Road and Home team games"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ROW 3: Sport Selector Buttons (Left) + Historical [B] Thresholds Legend Table (Right) -->
             <div class="deck-row deck-sport-row" style="margin-top: 8px;">
                 <div class="deck-sport-with-legend">
                     <div class="sport-deck-container">
