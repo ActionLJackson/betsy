@@ -4153,55 +4153,47 @@ def _load_game_health_grade_map(game_ids: list) -> dict:
     games_meta = {}
     by_gid_entries = {}
     try:
-        with connection.cursor() as cur:
-            cur.execute("SAVEPOINT sp_load_health_meta")
-            try:
-                cur.execute(
-                    "SELECT id, sport, away_team, home_team FROM sports.data WHERE id = ANY(%s)",
-                    (clean_ids,),
-                )
-                for gid, sp, at, ht in cur.fetchall():
-                    games_meta[int(gid)] = (sp or "NFL", at or "", ht or "")
-                cur.execute("RELEASE SAVEPOINT sp_load_health_meta")
-            except Exception:
-                cur.execute("ROLLBACK TO SAVEPOINT sp_load_health_meta")
-                return {}
-
-            cur.execute("SAVEPOINT sp_load_health_gt")
-            try:
-                cur.execute(
-                    """
-                    SELECT sports_data_id, team, team_overall, sic_edge
-                    FROM sports.health_grades_gametime
-                    WHERE sports_data_id = ANY(%s)
-                    """,
-                    (clean_ids,),
-                )
-                for gid, tm, ov, sedge in cur.fetchall():
-                    if gid is not None and ov is not None:
-                        by_gid_entries.setdefault(int(gid), []).append((1, str(tm or ""), float(ov), float(sedge) if sedge is not None else 0.0))
-                cur.execute("RELEASE SAVEPOINT sp_load_health_gt")
-            except Exception:
-                cur.execute("ROLLBACK TO SAVEPOINT sp_load_health_gt")
-
-            cur.execute("SAVEPOINT sp_load_health_wk")
-            try:
-                cur.execute(
-                    """
-                    SELECT sports_data_id, team, team_overall
-                    FROM sports.health_grades
-                    WHERE sports_data_id = ANY(%s)
-                    """,
-                    (clean_ids,),
-                )
-                for gid, tm, ov in cur.fetchall():
-                    if gid is not None and ov is not None:
-                        by_gid_entries.setdefault(int(gid), []).append((2, str(tm or ""), float(ov), 0.0))
-                cur.execute("RELEASE SAVEPOINT sp_load_health_wk")
-            except Exception:
-                cur.execute("ROLLBACK TO SAVEPOINT sp_load_health_wk")
+        with transaction.atomic(), connection.cursor() as cur:
+            cur.execute(
+                "SELECT id, sport, away_team, home_team FROM sports.data WHERE id = ANY(%s)",
+                (clean_ids,),
+            )
+            for gid, sp, at, ht in cur.fetchall():
+                games_meta[int(gid)] = (sp or "NFL", at or "", ht or "")
     except Exception:
         return {}
+
+    try:
+        with transaction.atomic(), connection.cursor() as cur:
+            cur.execute(
+                """
+                SELECT sports_data_id, team, team_overall, sic_edge
+                FROM sports.health_grades_gametime
+                WHERE sports_data_id = ANY(%s)
+                """,
+                (clean_ids,),
+            )
+            for gid, tm, ov, sedge in cur.fetchall():
+                if gid is not None and ov is not None:
+                    by_gid_entries.setdefault(int(gid), []).append((1, str(tm or ""), float(ov), float(sedge) if sedge is not None else 0.0))
+    except Exception:
+        pass
+
+    try:
+        with transaction.atomic(), connection.cursor() as cur:
+            cur.execute(
+                """
+                SELECT sports_data_id, team, team_overall
+                FROM sports.health_grades
+                WHERE sports_data_id = ANY(%s)
+                """,
+                (clean_ids,),
+            )
+            for gid, tm, ov in cur.fetchall():
+                if gid is not None and ov is not None:
+                    by_gid_entries.setdefault(int(gid), []).append((2, str(tm or ""), float(ov), 0.0))
+    except Exception:
+        pass
 
     out = {}
     for gid, entries in by_gid_entries.items():
@@ -4263,32 +4255,26 @@ def _load_upcoming_chao_10plus_edges() -> list:
     cand_ids = []
     rows_meta = {}
     try:
-        with connection.cursor() as cur:
-            cur.execute("SAVEPOINT sp_chao_10plus")
-            try:
-                cur.execute(
-                    """
-                    SELECT DISTINCT d.id, d.sport, d.away_team, d.home_team, d.date,
-                                    d.line_spread_dk, d.line_total_dk, d.status, d.is_final
-                    FROM sports.data d
-                    WHERE COALESCE(d.is_final, FALSE) IS FALSE
-                      AND LOWER(COALESCE(d.status, 'upcoming')) NOT IN ('final', 'finished', 'closed')
-                      AND d.date >= NOW() - INTERVAL '4 hours'
-                      AND (
-                          EXISTS (SELECT 1 FROM sports.health_grades_gametime hg WHERE hg.sports_data_id = d.id)
-                          OR EXISTS (SELECT 1 FROM sports.health_grades hw WHERE hw.sports_data_id = d.id)
-                      )
-                    ORDER BY d.date ASC
-                    LIMIT 60
-                    """
-                )
-                for gid, sp, at, ht, dt, sp_dk, tot_dk, st, is_f in cur.fetchall():
-                    cand_ids.append(int(gid))
-                    rows_meta[int(gid)] = (sp, at, ht, dt, sp_dk, tot_dk, st)
-                cur.execute("RELEASE SAVEPOINT sp_chao_10plus")
-            except Exception:
-                cur.execute("ROLLBACK TO SAVEPOINT sp_chao_10plus")
-                return []
+        with transaction.atomic(), connection.cursor() as cur:
+            cur.execute(
+                """
+                SELECT DISTINCT d.id, d.sport, d.away_team, d.home_team, d.date,
+                                d.line_spread_dk, d.line_total_dk, d.status, d.is_final
+                FROM sports.data d
+                WHERE COALESCE(d.is_final, FALSE) IS FALSE
+                  AND LOWER(COALESCE(d.status, 'upcoming')) NOT IN ('final', 'finished', 'closed')
+                  AND d.date >= NOW() - INTERVAL '4 hours'
+                  AND (
+                      EXISTS (SELECT 1 FROM sports.health_grades_gametime hg WHERE hg.sports_data_id = d.id)
+                      OR EXISTS (SELECT 1 FROM sports.health_grades hw WHERE hw.sports_data_id = d.id)
+                  )
+                ORDER BY d.date ASC
+                LIMIT 100
+                """
+            )
+            for gid, sp, at, ht, dt, sp_dk, tot_dk, st, is_f in cur.fetchall():
+                cand_ids.append(int(gid))
+                rows_meta[int(gid)] = (sp, at, ht, dt, sp_dk, tot_dk, st)
     except Exception:
         return []
 

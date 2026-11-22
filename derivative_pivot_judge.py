@@ -97,29 +97,24 @@ def load_pivot_decisions_django(mids: Iterable[int]) -> Dict[tuple, dict]:
         return {}
     out: Dict[tuple, dict] = {}
     try:
-        from django.db import connection
-        with connection.cursor() as cur:
-            cur.execute("SAVEPOINT sp_deriv_decisions")
-            try:
-                cur.execute(
-                    """
-                    SELECT mid, candidate_key, should_pivot, confidence, canonical_line, rationale, model_used
-                    FROM sports.derivative_pivot_decisions
-                    WHERE mid = ANY(%s)
-                    """,
-                    (mid_list,),
-                )
-                for mid, ckey, should_piv, conf, canon_line, rat, mod_used in cur.fetchall():
-                    out[(int(mid), str(ckey))] = {
-                        "should_pivot": bool(should_piv),
-                        "confidence": float(conf) if conf is not None else None,
-                        "canonical_line": canon_line or "",
-                        "rationale": rat or "",
-                        "model_used": mod_used or PRIMARY_JUDGE_MODEL,
-                    }
-                cur.execute("RELEASE SAVEPOINT sp_deriv_decisions")
-            except Exception:
-                cur.execute("ROLLBACK TO SAVEPOINT sp_deriv_decisions")
+        from django.db import connection, transaction
+        with transaction.atomic(), connection.cursor() as cur:
+            cur.execute(
+                """
+                SELECT mid, candidate_key, should_pivot, confidence, canonical_line, rationale, model_used
+                FROM sports.derivative_pivot_decisions
+                WHERE mid = ANY(%s)
+                """,
+                (mid_list,),
+            )
+            for mid, ckey, should_piv, conf, canon_line, rat, mod_used in cur.fetchall():
+                out[(int(mid), str(ckey))] = {
+                    "should_pivot": bool(should_piv),
+                    "confidence": float(conf) if conf is not None else None,
+                    "canonical_line": canon_line or "",
+                    "rationale": rat or "",
+                    "model_used": mod_used or PRIMARY_JUDGE_MODEL,
+                }
     except Exception:
         pass
     return out
