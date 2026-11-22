@@ -790,6 +790,95 @@ def _fetch_sport_card_counts(
     return counts
 
 
+_BOARD_SOURCE_FRESHNESS_SPECS = (
+    ("dk", "DraftKings", "Public Book 1"),
+    ("circa", "Circa", "Sharp Book 1"),
+    ("pk", "Pikkit", "Public Syndicate Data"),
+    ("covers", "Covers", "Contest Consensus"),
+    ("sbd", "SBD", "Small Stakes Book 1"),
+    ("pp", "PlayerProps", "Recreational Public Book 2"),
+    ("action", "Action Network", "Public Consensus 1"),
+)
+
+
+def _load_source_feed_freshness(is_public_paid: bool = False):
+    """
+    Returns per-source last-updated timestamps from `sports.source_feed_status`
+    for the compact Data Sources Freshness box at the top of the board.
+    Uses scrubbed book names on the regular/public-paid view and unscrubbed
+    real book names on Admin and VIP views.
+    """
+    from zoneinfo import ZoneInfo
+
+    et_tz = ZoneInfo("America/New_York")
+    now_et = datetime.now(et_tz)
+    ts_map = {}
+    try:
+        with transaction.atomic(), connection.cursor() as cur:
+            cur.execute("SELECT source_key, last_updated_at FROM sports.source_feed_status;")
+            for s_key, updated_at in cur.fetchall():
+                if s_key and updated_at is not None:
+                    ts_map[str(s_key).strip().lower()] = updated_at
+    except Exception:
+        pass
+
+    items = []
+    for key, real_name, scrubbed_name in _BOARD_SOURCE_FRESHNESS_SPECS:
+        label = scrubbed_name if is_public_paid else real_name
+        ts = ts_map.get(key)
+        if ts is None:
+            items.append({
+                "key": key,
+                "label": label,
+                "time_label": "—",
+                "age_label": "No sync yet",
+                "status_class": "stale",
+                "tooltip": f"{label}: no recent update recorded",
+            })
+            continue
+
+        if ts.tzinfo is None:
+            ts_et = ts.replace(tzinfo=et_tz)
+        else:
+            ts_et = ts.astimezone(et_tz)
+
+        delta_sec = max(0.0, (now_et - ts_et).total_seconds())
+        delta_min = int(delta_sec // 60)
+        if delta_min < 1:
+            age_label = "just now"
+        elif delta_min < 60:
+            age_label = f"{delta_min}m ago"
+        elif delta_min < 1440:
+            hrs = delta_min // 60
+            mins = delta_min % 60
+            age_label = f"{hrs}h {mins}m ago" if mins else f"{hrs}h ago"
+        else:
+            age_label = f"{delta_min // 1440}d ago"
+
+        if ts_et.date() == now_et.date():
+            time_label = ts_et.strftime("%-I:%M %p")
+        else:
+            time_label = ts_et.strftime("%b %-d %-I:%M %p")
+
+        if delta_min <= 30:
+            status_class = "fresh"
+        elif delta_min <= 90:
+            status_class = "aging"
+        else:
+            status_class = "stale"
+
+        full_ts_str = ts_et.strftime("%a %b %-d, %-I:%M %p ET")
+        items.append({
+            "key": key,
+            "label": label,
+            "time_label": time_label,
+            "age_label": age_label,
+            "status_class": status_class,
+            "tooltip": f"{label} last updated {full_ts_str} ({age_label})",
+        })
+    return items
+
+
 def _render_board(request, is_historical=False, is_beta=False, is_live_board=False):
     if is_free_user(request.user, request):
         return render(request, "sports/beta_access.html")
@@ -1412,8 +1501,12 @@ def _render_board(request, is_historical=False, is_beta=False, is_live_board=Fal
         },
     ]
 
+    scrub_feed_names = is_public_paid or not is_vip_user(request.user, request)
+    source_feed_freshness = _load_source_feed_freshness(is_public_paid=scrub_feed_names)
+
     context = {
         "is_public_paid": is_public_paid,
+        "source_feed_freshness": source_feed_freshness,
         "rows": rows,
         "summary": summary_data,
         "search_query": search_query,

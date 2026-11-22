@@ -95,6 +95,72 @@ def check_unlinked_upcoming_games(upcoming_hours: float = 4.0) -> int:
         return 0
 
 
+_TASK_LOG_TO_FEED_KEYS = {
+    "update_dk_circa_browser.log": ("dk", "circa"),
+    "update_covers.log": ("covers",),
+    "monitor_sbd_all.log": ("sbd",),
+    "update_playerprops_splits.log": ("pp",),
+    "update_action_network.log": ("action",),
+    "pikkit_get_today.log": ("pk",),
+}
+
+
+def _record_source_feed_heartbeat(log_name: str, repo_dir: str) -> None:
+    keys = _TASK_LOG_TO_FEED_KEYS.get(log_name)
+    if not keys:
+        return
+    try:
+        log_path = os.path.join(repo_dir, log_name)
+        tail_txt = ""
+        if os.path.isfile(log_path):
+            tail_txt = open(log_path, "r", encoding="utf-8", errors="ignore").read()[-2500:].lower()
+            if any(marker in tail_txt for marker in (
+                "taking a break",
+                "is paused",
+                "vsin pause",
+                "another pikkit task is currently active",
+                "captcha tripwire",
+                "active captcha challenge",
+                "attention required",
+                "aborting before any tab refresh",
+            )):
+                return
+        if log_name == "update_dk_circa_browser.log":
+            import re
+            m = re.search(
+                r"dk new games inserted:\s*(\d+)\s*\|\s*dk games updated:\s*(\d+)\s*\|\s*circa games updated:\s*(\d+)",
+                tail_txt,
+            )
+            if not m:
+                return
+            dk_ins, dk_upd, circa_upd = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            filtered = []
+            if dk_ins > 0 or dk_upd > 0:
+                filtered.append("dk")
+            if circa_upd > 0:
+                filtered.append("circa")
+            keys = tuple(filtered)
+            if not keys:
+                return
+        import psycopg2
+        dsn = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
+        conn = psycopg2.connect(dsn)
+        conn.autocommit = True
+        with conn.cursor() as cur:
+            for k in keys:
+                cur.execute(
+                    """
+                    INSERT INTO sports.source_feed_status (source_key, last_updated_at)
+                    VALUES (%s, NOW())
+                    ON CONFLICT (source_key) DO UPDATE SET last_updated_at = NOW();
+                    """,
+                    (k,),
+                )
+        conn.close()
+    except Exception:
+        pass
+
+
 def run_tasks_in_parallel(tasks, repo_dir, env, default_timeout=240):
     processes = []
     print("Starting tasks in parallel asynchronously:")
@@ -127,6 +193,8 @@ def run_tasks_in_parallel(tasks, repo_dir, env, default_timeout=240):
                     f.close()
                 except Exception:
                     pass
+                if retcode == 0:
+                    _record_source_feed_heartbeat(task.get("log", ""), repo_dir)
                 active_processes.remove(item)
             elif (now_m - started_m) > timeout_sec:
                 print(f"⚠️ Timed out: {task['name']} exceeded {int(timeout_sec)}s — terminating so alerts run on time.")

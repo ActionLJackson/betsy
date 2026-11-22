@@ -1055,6 +1055,43 @@ def start_background_vsin_scheduler():
             print(f"[vsin-cron] Warning acquiring /tmp/betsy_vsin_cron.lock: {lock_exc}", flush=True)
         _SCHEDULER_STARTED = True
 
+    vsin_picks_run_lock = Lock()
+
+    def _run_vsin_picks_async():
+        if not vsin_picks_run_lock.acquire(blocking=False):
+            print("[vsin-cron] Previous VSiN picks refresh still running; skipping overlapping trigger.", flush=True)
+            return
+        try:
+            print("[vsin-cron] Running scheduled VSiN picks refresh (async thread, with Slack & random 1-5m jitter sleep)...", flush=True)
+            refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=True)
+        except Exception as exc:
+            print(f"[vsin-cron] Scheduled VSiN refresh error: {exc}", flush=True)
+        finally:
+            vsin_picks_run_lock.release()
+
+    def _live_scores_worker():
+        """Dedicated fast live-scores loop (every 3 min) decoupled from VSiN picks & AI scoring."""
+        import time
+        import subprocess
+        repo_dir = Path(settings.BASE_DIR).resolve().parent
+        uls_script = repo_dir / "update_live_scores.py"
+        if str(repo_dir) not in sys.path:
+            sys.path.insert(0, str(repo_dir))
+        print("[live-scores-cron] Dedicated 3-minute live score poller started.", flush=True)
+        while True:
+            try:
+                import update_live_scores as uls
+                if uls_script.exists() and uls.has_active_started_games():
+                    subprocess.run(
+                        [sys.executable, str(uls_script), "--only-started", "--no-agy"],
+                        cwd=str(repo_dir),
+                        timeout=180,
+                        check=False,
+                    )
+            except Exception as exc:
+                print(f"[live-scores-cron] Live score poll error: {exc}", flush=True)
+            time.sleep(180)
+
     def _worker():
         import time
         import math
@@ -1077,14 +1114,14 @@ def start_background_vsin_scheduler():
             try:
                 now_est = datetime.now(ZoneInfo("America/New_York"))
                 if is_vsin_paused():
-                    print("[vsin-cron] VSiN requests temporarily PAUSED until 4:28 AM EDT (throttled). Skipping picks refresh.", flush=True)
+                    print("[vsin-cron] VSiN requests temporarily PAUSED (VSIN_PAUSED or tripwire). Skipping picks refresh.", flush=True)
                 elif not is_vsin_picks_active_hours(now_est):
                     print(f"[vsin-cron] Overnight break window (2:00 AM - 7:00 AM EST). Current time {now_est.strftime('%I:%M %p %Z')} is on break. Skipping VSiN picks refresh.", flush=True)
                 else:
-                    print("[vsin-cron] Running scheduled VSiN picks refresh (with Slack & random 1-5m jitter sleep)...", flush=True)
-                    refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=True)
+                    # Run VSiN picks asynchronously so slow Pikkit/AI scoring never starves run_all.py or live scores!
+                    Thread(target=_run_vsin_picks_async, daemon=True, name="vsin_picks_refresh_async").start()
             except Exception as exc:
-                print(f"[vsin-cron] Scheduled VSiN refresh error: {exc}", flush=True)
+                print(f"[vsin-cron] Scheduled VSiN refresh launch error: {exc}", flush=True)
 
             # Dedicated 7:00 AM EST morning finalization sweep for yesterday's games
             try:
@@ -1176,6 +1213,8 @@ def start_background_vsin_scheduler():
                 overrun = -sleep_secs
                 print(f"[vsin-cron] Cycle overran scheduled slot by {overrun:.1f}s (duration: {cycle_duration:.1f}s). Starting next cycle immediately; subsequent cycle will align back to 15m boundary.", flush=True)
 
+    live_scores_thread = Thread(target=_live_scores_worker, daemon=True, name="live_scores_fast_poller")
+    live_scores_thread.start()
     thread = Thread(target=_worker, daemon=True, name="vsin_background_scheduler")
     thread.start()
 

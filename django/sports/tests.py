@@ -7899,6 +7899,125 @@ class SimilarHistoricalGamesCoverageTests(TestCase):
         self.assertIn("UNDER 35.5", act_by_mid[895002]["action_text"])
 
 
+class BoardSourceFeedFreshnessTests(TestCase):
+    def setUp(self):
+        from zoneinfo import ZoneInfo
+        from django.db import connection
+
+        self.et_tz = ZoneInfo("America/New_York")
+        now_et = datetime.now(self.et_tz)
+        with connection.cursor() as cur:
+            cur.execute(
+                """
+                CREATE SCHEMA IF NOT EXISTS sports;
+                CREATE TABLE IF NOT EXISTS sports.source_feed_status (
+                    source_key TEXT PRIMARY KEY,
+                    last_updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    note TEXT
+                );
+                """
+            )
+            cur.execute("DELETE FROM sports.source_feed_status;")
+            rows = [
+                ("dk", now_et - timedelta(minutes=5)),
+                ("circa", now_et - timedelta(minutes=50)),
+                ("pk", now_et - timedelta(hours=3)),
+                ("covers", now_et - timedelta(minutes=8)),
+                ("sbd", now_et - timedelta(minutes=10)),
+                ("pp", now_et - timedelta(minutes=12)),
+                ("action", now_et - timedelta(minutes=15)),
+            ]
+            for key, ts in rows:
+                cur.execute(
+                    "INSERT INTO sports.source_feed_status (source_key, last_updated_at) VALUES (%s, %s)",
+                    [key, ts],
+                )
+
+    def test_load_source_feed_freshness_scrubbed_vs_unscrubbed(self):
+        from .views import _load_source_feed_freshness
+
+        scrubbed = _load_source_feed_freshness(is_public_paid=True)
+        by_key_s = {item["key"]: item for item in scrubbed}
+        self.assertEqual(by_key_s["dk"]["label"], "Public Book 1")
+        self.assertEqual(by_key_s["circa"]["label"], "Sharp Book 1")
+        self.assertEqual(by_key_s["pk"]["label"], "Public Syndicate Data")
+        self.assertEqual(by_key_s["covers"]["label"], "Contest Consensus")
+        self.assertEqual(by_key_s["sbd"]["label"], "Small Stakes Book 1")
+        self.assertEqual(by_key_s["pp"]["label"], "Recreational Public Book 2")
+        self.assertEqual(by_key_s["action"]["label"], "Public Consensus 1")
+        self.assertEqual(by_key_s["dk"]["status_class"], "fresh")
+        self.assertEqual(by_key_s["circa"]["status_class"], "aging")
+        self.assertEqual(by_key_s["pk"]["status_class"], "stale")
+
+        real = _load_source_feed_freshness(is_public_paid=False)
+        by_key_r = {item["key"]: item for item in real}
+        self.assertEqual(by_key_r["dk"]["label"], "DraftKings")
+        self.assertEqual(by_key_r["circa"]["label"], "Circa")
+        self.assertEqual(by_key_r["pk"]["label"], "Pikkit")
+        self.assertEqual(by_key_r["covers"]["label"], "Covers")
+        self.assertEqual(by_key_r["sbd"]["label"], "SBD")
+        self.assertEqual(by_key_r["pp"]["label"], "PlayerProps")
+        self.assertEqual(by_key_r["action"]["label"], "Action Network")
+
+    def _extract_freshness_box_html(self, html: str) -> str:
+        start = html.find('class="source-freshness-box"')
+        self.assertNotEqual(start, -1, "source-freshness-box not rendered on board")
+        end = html.find("</div>\n            </div>", start)
+        if end == -1:
+            end = start + 2500
+        return html[start:end]
+
+    @patch("sports.views.fetch_board_rows", return_value=[])
+    @patch("sports.views._fetch_sport_card_counts", return_value={"ALL": 0})
+    def test_board_renders_role_based_book_names_in_freshness_box(self, _mock_counts, _mock_rows):
+        from .models import UserProfile
+        # 1. PUBLIC_PAID (regular view): scrubbed names only
+        pub_u = User.objects.create_user(username="pub_feed_user", password="pw")
+        UserProfile.objects.update_or_create(user=pub_u, defaults={"role": "PUBLIC_PAID"})
+        self.client.force_login(pub_u)
+        resp_pub = self.client.get(reverse("board"))
+        self.assertEqual(resp_pub.status_code, 200)
+        pub_box = self._extract_freshness_box_html(resp_pub.content.decode("utf-8"))
+        for expected in ("Public Book 1", "Sharp Book 1", "Public Syndicate Data", "Contest Consensus", "Small Stakes Book 1", "Recreational Public Book 2", "Public Consensus 1"):
+            self.assertIn(expected, pub_box)
+        for forbidden in ("DraftKings", "Circa", "Pikkit", "PlayerProps", "Action Network"):
+            self.assertNotIn(forbidden, pub_box)
+
+        # 2. VIP view: unscrubbed real names
+        vip_u = User.objects.create_user(username="vip_feed_user", password="pw")
+        UserProfile.objects.update_or_create(user=vip_u, defaults={"role": "VIP"})
+        self.client.force_login(vip_u)
+        resp_vip = self.client.get(reverse("board"))
+        self.assertEqual(resp_vip.status_code, 200)
+        vip_box = self._extract_freshness_box_html(resp_vip.content.decode("utf-8"))
+        for expected in ("DraftKings", "Circa", "Pikkit", "Covers", "SBD", "PlayerProps", "Action Network"):
+            self.assertIn(expected, vip_box)
+
+        # 3. ADMIN view: unscrubbed real names; ?preview=public_paid scrubs; ?preview=vip unscrubs
+        adm_u = User.objects.create_superuser(username="adm_feed_user", email="a@example.com", password="pw")
+        UserProfile.objects.update_or_create(user=adm_u, defaults={"role": "ADMIN"})
+        self.client.force_login(adm_u)
+
+        resp_adm = self.client.get(reverse("board"))
+        self.assertEqual(resp_adm.status_code, 200)
+        adm_box = self._extract_freshness_box_html(resp_adm.content.decode("utf-8"))
+        self.assertIn("DraftKings", adm_box)
+        self.assertIn("Circa", adm_box)
+
+        resp_adm_pub = self.client.get(reverse("board") + "?preview=public_paid")
+        self.assertEqual(resp_adm_pub.status_code, 200)
+        adm_pub_box = self._extract_freshness_box_html(resp_adm_pub.content.decode("utf-8"))
+        self.assertIn("Public Book 1", adm_pub_box)
+        self.assertNotIn("DraftKings", adm_pub_box)
+
+        resp_adm_vip = self.client.get(reverse("board") + "?preview=vip")
+        self.assertEqual(resp_adm_vip.status_code, 200)
+        adm_vip_box = self._extract_freshness_box_html(resp_adm_vip.content.decode("utf-8"))
+        self.assertIn("DraftKings", adm_vip_box)
+        self.assertIn("Circa", adm_vip_box)
+
+
+
 
 
 
