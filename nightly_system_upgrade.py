@@ -31,7 +31,7 @@ from zoneinfo import ZoneInfo
 
 REPO_DIR = os.path.dirname(os.path.realpath(__file__))
 POST_SLACK_PY = os.path.join(REPO_DIR, "post_slack.py")
-SLACK_CHANNEL = "betsy-knn"
+SLACK_CHANNEL = os.environ.get("BETSY_WATCHDOG_CHANNEL", "betsy-watchfrog")
 
 EASTERN_TZ = ZoneInfo("America/New_York")
 LOCK_FILE = "/tmp/betsy_nightly_upgrade.lock"
@@ -744,12 +744,14 @@ def run_nightly_upgrade(force: bool = False, check_window: bool = False, dry_run
         _release_lock(lock_fd)
 
     if all_errors:
-        msg_lines = [
-            f"🚨 *Betsy 6:00 AM Nightly Upgrade Needs Attention ({today_str})*",
-        ]
         for err in all_errors:
-            msg_lines.append(f"• {err}")
-        post_slack_alert("\n".join(msg_lines), dry_run=dry_run)
+            log(f"Nightly upgrade error detail: {err}")
+        post_slack_alert(
+            "🐸 *Betsy Status Update*\n"
+            "⚠️ Our 6:00 AM scheduled server maintenance ran into a minor hiccup. "
+            "Services are restarting now and should be back to normal shortly.",
+            dry_run=dry_run,
+        )
 
     if reboot_required:
         log(f"Upgrade indicated reboot is required ({reboot_reason}). Executing `sudo reboot`...")
@@ -770,9 +772,10 @@ def run_nightly_upgrade(force: bool = False, check_window: bool = False, dry_run
             )
             if res_reb.returncode != 0:
                 err_txt = (res_reb.stderr or res_reb.stdout or "").strip()
+                log(f"sudo reboot failed (exit {res_reb.returncode}): {err_txt}")
                 post_slack_alert(
-                    f"🚨 *Betsy 6:00 AM Reboot Failed ({today_str})*\n"
-                    f"• `sudo reboot` failed (exit {res_reb.returncode}): `{err_txt}`",
+                    "🐸 *Betsy Status Update*\n"
+                    "⚠️ Scheduled 6:00 AM server restart hit a snag — bringing Betsy services back online directly now.",
                     dry_run=dry_run,
                 )
                 restart_services_and_chrome(dry_run=dry_run)

@@ -50,7 +50,7 @@ MORNING_REPORT_MARKER_FILE = "/tmp/betsy_morning_slack_report_last_date.txt"
 MORNING_REPORT_LOCK_FILE = "/tmp/betsy_morning_slack_report.lock"
 GUNICORN_ERROR_LOG = "/tmp/betsy_web_error.log"
 POST_SLACK_PY = os.path.join(REPO_DIR, "post_slack.py")
-SLACK_CHANNEL = "betsy-knn"
+SLACK_CHANNEL = os.environ.get("BETSY_WATCHDOG_CHANNEL", "betsy-watchfrog")
 ALERT_COOLDOWN_SECONDS = 86400
 
 LOG_SQL_OR_RUNTIME_BUG_RE = re.compile(
@@ -519,6 +519,23 @@ def save_state(state: dict) -> None:
         print(f"[web-watchdog] Error saving state: {exc}", file=sys.stderr)
 
 
+def format_layman_web_warning(w: dict) -> str:
+    """Translates technical web/SQL watchdog warnings into plain English for #betsy-watchfrog."""
+    key = str(w.get("key") or "")
+    if key == "db:down":
+        return (
+            "Betsy's database is briefly reconnecting — the board should be back up shortly. "
+            "If you're making a big bet right now, check the numbers manually."
+        )
+    if key.startswith("web:down:"):
+        return "The Betsy website is briefly unreachable right now — we should have it back online shortly."
+    if key.startswith(("web:slow:", "db:high_", "db:active_query:", "db:idle_tx:")):
+        return "The Betsy website is loading a little slower than usual right now due to heavy background updates — it should speed back up shortly."
+    if key.startswith("web:server_error:"):
+        return "A page on the Betsy website hit a temporary glitch — we've logged it and are looking into it."
+    return "Betsy hit a brief website hiccup and should be back to normal shortly."
+
+
 def post_to_slack_if_new(warnings: list[dict], dry_run: bool = False) -> list[dict]:
     if not warnings:
         return []
@@ -542,11 +559,15 @@ def post_to_slack_if_new(warnings: list[dict], dry_run: bool = False) -> list[di
         state["sent_warnings"] = {k: v for k, v in sent_map.items() if (now - v) < 172800}
         save_state(state)
 
-    lines = ["*Betsy Website & SQL Latency Watchdog Alert* 🌐🗄️"]
+    lines = ["🐸 *Betsy Status Update*"]
+    seen_layman = set()
     for w in to_post:
+        layman_txt = format_layman_web_warning(w)
+        if layman_txt in seen_layman:
+            continue
+        seen_layman.add(layman_txt)
         icon = "🚨" if w["level"] == "critical" else "⚠️"
-        clean_msg = re.sub(r"^(?:⚠️|🚨)\s*", "", w.get("message") or "").strip()
-        lines.append(f"{icon} {clean_msg}")
+        lines.append(f"{icon} {layman_txt}")
 
     msg = "\n".join(lines)
     if dry_run:

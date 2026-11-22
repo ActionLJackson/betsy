@@ -16,7 +16,10 @@ from datetime import datetime
 _ALERT_SENT = False
 
 
-def post_slack_msg(msg: str, channel: str = "betsy-knn"):
+WATCHDOG_SLACK_CHANNEL = os.environ.get("BETSY_WATCHDOG_CHANNEL", "betsy-watchfrog")
+
+
+def post_slack_msg(msg: str, channel: str = WATCHDOG_SLACK_CHANNEL):
     repo_dir = os.path.dirname(os.path.realpath(__file__))
     post_slack_py = os.path.join(repo_dir, "post_slack.py")
     cmd = [sys.executable, post_slack_py, msg, channel]
@@ -29,7 +32,7 @@ def post_slack_msg(msg: str, channel: str = "betsy-knn"):
 def handle_pikkit_403(script_name: str, details: str = "") -> bool:
     """
     Handles Pikkit HTTP 403 Forbidden error:
-    - Posts a Slack notification to #betsy-knn so the user can refresh the session.
+    - Posts a plain-English Slack notification to #betsy-watchfrog.
     - Returns False so callers do not proceed with invalid auth.
     """
     global _ALERT_SENT
@@ -38,13 +41,12 @@ def handle_pikkit_403(script_name: str, details: str = "") -> bool:
     _ALERT_SENT = True
 
     failure_msg = (
-        f"🚨 *PIKKIT SESSION EXPIRED / 403 FORBIDDEN* 🚨\n"
-        f"*Script:* `{script_name}`\n"
-        f"*Details:* {details or 'HTTP 403 Forbidden returned from Pikkit API.'}\n"
-        f"*Status:* Session token is expired. Please refresh the Pikkit session token manually!"
+        "🐸 *Betsy Status Update*\n"
+        "⚠️ Our Pikkit splits feed is temporarily paused atm while we refresh our session. "
+        "We should be back up soon. For now, if you're making a big bet, check the Pikkit numbers manually."
     )
-    print(f"\n⚠️  SENDING SLACK ALERT TO #betsy-knn FOR PIKKIT 403: {script_name} - {details}", file=sys.stderr)
-    post_slack_msg(failure_msg, channel="betsy-knn")
+    print(f"\n⚠️  SENDING SLACK ALERT TO #{WATCHDOG_SLACK_CHANNEL} FOR PIKKIT 403: {script_name} - {details}", file=sys.stderr)
+    post_slack_msg(failure_msg, channel=WATCHDOG_SLACK_CHANNEL)
     return False
 
 

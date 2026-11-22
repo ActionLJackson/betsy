@@ -234,7 +234,10 @@ def get_next_available_account() -> dict | None:
     return candidates[0]
 
 
-def _read_saved_channel_ts(channel: str = "betsy-knn") -> str | None:
+WATCHDOG_SLACK_CHANNEL = os.environ.get("BETSY_WATCHDOG_CHANNEL", "betsy-watchfrog")
+
+
+def _read_saved_channel_ts(channel: str = WATCHDOG_SLACK_CHANNEL) -> str | None:
     ch_clean = channel.lstrip("#").strip()
     for base in (REPO_DIR, BASE_DIR, Path.cwd()):
         ts_file = base / f"slack-msg-ts-{ch_clean}.txt"
@@ -249,7 +252,7 @@ def _read_saved_channel_ts(channel: str = "betsy-knn") -> str | None:
     return None
 
 
-def send_slack_alert(message: str, channel: str = "betsy-knn") -> tuple[bool, str | None]:
+def send_slack_alert(message: str, channel: str = WATCHDOG_SLACK_CHANNEL) -> tuple[bool, str | None]:
     post_slack_script = REPO_DIR / "post_slack.py"
     if not post_slack_script.is_file():
         print(f"[codex_accounts] WARNING: {post_slack_script} not found; cannot send Slack alert.", file=sys.stderr)
@@ -271,7 +274,7 @@ def send_slack_alert(message: str, channel: str = "betsy-knn") -> tuple[bool, st
         return False, None
 
 
-def delete_slack_alert(ts: str, channel: str = "betsy-knn") -> bool:
+def delete_slack_alert(ts: str, channel: str = WATCHDOG_SLACK_CHANNEL) -> bool:
     if not ts:
         return False
     post_slack_script = REPO_DIR / "post_slack.py"
@@ -288,8 +291,8 @@ def delete_slack_alert(ts: str, channel: str = "betsy-knn") -> bool:
     return False
 
 
-def _delete_recent_codex_warnings_from_channel(channel_name: str = "betsy-knn", max_delete: int = 5) -> int:
-    """Deletes the last saved warning message timestamp in #betsy-knn."""
+def _delete_recent_codex_warnings_from_channel(channel_name: str = WATCHDOG_SLACK_CHANNEL, max_delete: int = 5) -> int:
+    """Deletes the last saved warning message timestamp in #betsy-watchfrog."""
     deleted = 0
     saved_ts = _read_saved_channel_ts(channel_name)
     if saved_ts and delete_slack_alert(saved_ts, channel=channel_name):
@@ -301,7 +304,7 @@ def mark_codex_working() -> bool:
     """
     Called when a Codex CLI invocation succeeds.
     If a Codex rate-limit / quota warning was active:
-      1. Deletes the last warning message(s) from #betsy-knn.
+      1. Deletes the last warning message(s) from #betsy-watchfrog.
       2. Resets warning_sent = False so a future outage can alert once again.
       3. Clears cooldown on the active account.
     """
@@ -324,16 +327,16 @@ def mark_codex_working() -> bool:
             msgs = list(state.get("active_warning_messages") or [])
             last_ts = state.get("last_warning_ts")
             if last_ts and not any(m.get("ts") == last_ts for m in msgs):
-                msgs.append({"channel": state.get("last_warning_channel") or "betsy-knn", "ts": last_ts})
+                msgs.append({"channel": state.get("last_warning_channel") or WATCHDOG_SLACK_CHANNEL, "ts": last_ts})
 
             for item in msgs:
                 ts = item.get("ts")
-                ch = item.get("channel") or "betsy-knn"
+                ch = item.get("channel") or WATCHDOG_SLACK_CHANNEL
                 if ts and delete_slack_alert(ts, channel=ch):
                     deleted_any = True
 
             if had_warning and not deleted_any:
-                _delete_recent_codex_warnings_from_channel("betsy-knn", max_delete=1)
+                _delete_recent_codex_warnings_from_channel(WATCHDOG_SLACK_CHANNEL, max_delete=1)
 
             state["warning_sent"] = False
             state["last_warning_ts"] = None
@@ -395,19 +398,17 @@ def handle_rate_limit(error_text: str = "", model: str = "gpt-6-astra") -> bool:
                     state = load_state()
                     if not state.get("warning_sent"):
                         msg = (
-                            f"⚠️ *Codex Rate Limit (429)* on model `{model}`.\n"
-                            f"• Rate-limited account: `{current_acc}`\n"
-                            f"• Automatically rotated to: `{next_name}`\n"
-                            f"• Retrying analysis now..."
+                            "🐸 *Betsy Status Update*\n"
+                            "⚠️ Our OpenAI grading account hit a temporary usage limit — we've automatically switched to our backup account and are continuing normally."
                         )
-                        ok, ts = send_slack_alert(msg, channel="betsy-knn")
+                        ok, ts = send_slack_alert(msg, channel=WATCHDOG_SLACK_CHANNEL)
                         if ok:
                             state["warning_sent"] = True
                             state["last_warning_ts"] = ts
-                            state["last_warning_channel"] = "betsy-knn"
+                            state["last_warning_channel"] = WATCHDOG_SLACK_CHANNEL
                             if ts:
                                 state["active_warning_messages"] = (state.get("active_warning_messages") or []) + [
-                                    {"channel": "betsy-knn", "ts": ts, "sent_at": time.time()}
+                                    {"channel": WATCHDOG_SLACK_CHANNEL, "ts": ts, "sent_at": time.time()}
                                 ]
                             save_state(state)
                     return True
@@ -424,23 +425,24 @@ def handle_rate_limit(error_text: str = "", model: str = "gpt-6-astra") -> bool:
 
             all_accounts = list_accounts()
             count = len(all_accounts)
-            msg = (
-                f"🚨 *Codex 429 Rate Limit Alert (#betsy-knn)*\n"
-                f"Codex encountered a 429 / usage quota limit using `{model}` on account `{current_acc}`.\n"
-                f"• Accounts registered in `~/.codex/accounts/`: {count}\n"
-                f"• Status: No other fresh accounts available (all in cooldown or none configured).\n"
-                f"• *Action Required*: Please run `codex logout && codex login` on the machine with a fresh account, "
-                f"or save other account credentials to `~/.codex/accounts/`.\n"
-                f"• Error snippet: `{error_text[:200].strip() if error_text else 'Rate limit exceeded (429)'}`"
+            print(
+                f"[codex_accounts] All {count} Codex account(s) rate-limited on {model} ({current_acc}): "
+                f"{error_text[:200].strip() if error_text else 'Rate limit exceeded (429)'}",
+                file=sys.stderr,
             )
-            ok, ts = send_slack_alert(msg, channel="betsy-knn")
+            msg = (
+                "🐸 *Betsy Status Update*\n"
+                "⚠️ Our OpenAI pick-grading feed hit its temporary usage cap and is cooling down. "
+                "Gemini and Claude AI write-ups are still running normally in the meantime."
+            )
+            ok, ts = send_slack_alert(msg, channel=WATCHDOG_SLACK_CHANNEL)
             if ok:
                 state["warning_sent"] = True
                 state["last_warning_ts"] = ts
-                state["last_warning_channel"] = "betsy-knn"
+                state["last_warning_channel"] = WATCHDOG_SLACK_CHANNEL
                 if ts:
                     state["active_warning_messages"] = (state.get("active_warning_messages") or []) + [
-                        {"channel": "betsy-knn", "ts": ts, "sent_at": time.time()}
+                        {"channel": WATCHDOG_SLACK_CHANNEL, "ts": ts, "sent_at": time.time()}
                     ]
                 save_state(state)
             return False
@@ -461,7 +463,7 @@ def main():
     p_switch = subparsers.add_parser("switch", help="Switch active login to named profile")
     p_switch.add_argument("name", help="Account profile name to switch to")
 
-    p_test = subparsers.add_parser("test-alert", help="Send a test alert to #betsy-knn")
+    p_test = subparsers.add_parser("test-alert", help="Send a test alert to #betsy-watchfrog")
     p_test.add_argument("--dry-run", action="store_true", help="Print instead of sending")
 
     p_handle = subparsers.add_parser("handle-429", help="Trigger 429 handler (for scripts)")
@@ -506,11 +508,11 @@ def main():
         sys.exit(0 if success else 1)
 
     elif args.command == "test-alert":
-        msg = "🧪 *Codex Account Manager Test Alert*: Slack integration to #betsy-knn is operating properly."
+        msg = "🐸 *Betsy Status Update*\n✅ OpenAI grading feed test check — everything is running smoothly!"
         if args.dry_run:
-            print(f"[dry-run] Would send to betsy-knn: {msg}")
+            print(f"[dry-run] Would send to {WATCHDOG_SLACK_CHANNEL}: {msg}")
         else:
-            success = send_slack_alert(msg, channel="betsy-knn")
+            success, _ = send_slack_alert(msg, channel=WATCHDOG_SLACK_CHANNEL)
             sys.exit(0 if success else 1)
 
     elif args.command == "handle-429":
