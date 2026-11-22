@@ -23,6 +23,7 @@ Implements:
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import sys
@@ -54,6 +55,7 @@ from .board import (
     first_present,
     get_sport_composite_threshold,
     grade_market_outcome,
+    is_decision_tree_game,
     normalize_board_row,
     parse_board_date,
     sanitize_board_row_for_public,
@@ -66,7 +68,8 @@ EASTERN = ZoneInfo("America/New_York")
 
 MOBILE_SORT_CHOICES = [
     ("stars_aligned", "⭐ Most Stars Aligned"),
-    ("pre_ai_cs", "🅱️ Highest Pre-AI Composite Score (B)"),
+    ("decision_tree", "🌳 Decision Trees"),
+    ("pre_ai_cs", "[B] Highest Pre-AI Composite Score (B)"),
     ("post_ai_cs", "🤖 Highest CS Score Post-AI"),
     ("spread", "Sharpest: Sides (Spread)"),
     ("moneyline", "Sharpest: MLs (Moneyline)"),
@@ -74,17 +77,20 @@ MOBILE_SORT_CHOICES = [
     ("team_total", "Sharpest: Team Total (Side + Total)"),
 ]
 
-MOBILE_SPORT_PILLS = [
-    ("ALL", "All"),
-    ("NFL", "NFL"),
-    ("NBA", "NBA"),
-    ("NHL", "NHL"),
-    ("CBB", "CBB"),
-    ("CFB", "CFB"),
-    ("MLB", "MLB"),
-    ("SOC", "Soccer"),
-    ("TEN", "Tennis"),
-    ("UFC", "UFC"),
+MOBILE_SPORT_META = [
+    ("ALL", "ALL", "globe", "#60a5fa"),
+    ("NFL", "NFL", "football", "#b45309"),
+    ("CFB", "CFB", "cfb", "#d97706"),
+    ("CFL", "CFL", "cfl", "#ca8a04"),
+    ("NBA", "NBA", "nba", "#f59e0b"),
+    ("CBB", "CBB", "cbb", "#2563eb"),
+    ("EUR", "EUR", "eur", "#3b82f6"),
+    ("WNBA", "WNBA", "wnba", "#a853f7"),
+    ("MLB", "MLB", "baseball", "#e11d48"),
+    ("NHL", "NHL", "hockey", "#38bdf8"),
+    ("SOC", "SOCCER", "soccer", "#10b981"),
+    ("TEN", "TENNIS", "tennis", "#84cc16"),
+    ("UFC", "UFC", "ufc", "#ef4444"),
 ]
 
 
@@ -172,9 +178,48 @@ def _load_feedback_summary(username: str = "") -> Dict[str, Any]:
     }
 
 
+def _canonical_sport_code(raw_sport: Any) -> str:
+    sp = str(raw_sport or "").strip().upper()
+    if sp in ("SOCCER", "MLS", "EPL", "UCL", "UEL", "LALIGA", "SERIEA", "BUNDESLIGA", "LIGUE1"):
+        return "SOC"
+    if sp in ("TENNIS", "ATP", "WTA"):
+        return "TEN"
+    if sp in ("XFB", "CFL"):
+        return "CFL"
+    if sp in ("EURO", "EUROLEAGUE", "EUR"):
+        return "EUR"
+    if sp in ("NCAAB", "NCAAM"):
+        return "CBB"
+    if sp in ("NCAAF", "NCAAFB"):
+        return "CFB"
+    if sp == "MMA":
+        return "UFC"
+    return sp
+
+
+def _has_not_kicked_off(row: Dict[str, Any], now_est: datetime) -> bool:
+    """Returns True if the game has NOT kicked off yet (unstarted)."""
+    if row.get("is_final") or row.get("is_live"):
+        return False
+    raw = row.get("raw") or {}
+    st = str(row.get("status") or raw.get("status") or "").strip().lower()
+    if st in ("inprogress", "in_progress", "halftime", "live", "finished", "closed", "final"):
+        return False
+    if raw.get("live_clock"):
+        return False
+
+    dt_val = raw.get("date") or row.get("match_datetime")
+    if isinstance(dt_val, datetime):
+        dt_naive = dt_val.astimezone(EASTERN).replace(tzinfo=None) if dt_val.tzinfo else dt_val
+        if dt_naive.hour == 0 and dt_naive.minute == 0 and not raw.get("start_time_confirmed"):
+            return dt_naive.date() >= now_est.date()
+        return dt_naive > now_est.replace(tzinfo=None)
+    return True
+
+
 def _decorate_board_row_for_mobile(row: Dict[str, Any], sort_key: str) -> bool:
     """
-    Attaches `max_pre_ai_cs`, `max_post_ai_cs`, `primary_market`, `highlighted_markets`,
+    Attaches `max_pre_ai_cs`, `max_post_ai_cs`, `is_dt_qualifying`, `highlighted_markets`,
     and returns True if the game qualifies as a Highlighted game on the board.
     """
     markets = row.get("markets") or []
@@ -183,9 +228,12 @@ def _decorate_board_row_for_mobile(row: Dict[str, Any], sort_key: str) -> bool:
     max_post = 0
     max_ai: Optional[float] = None
     highlighted_markets: List[Dict[str, Any]] = []
+    dt_qualifies = bool(is_decision_tree_game(row, ruleset="default", min_sources=2))
+    row["is_dt_qualifying"] = dt_qualifies
 
     for m in markets:
         m_key = m.get("key") or "spread"
+        src_cnt = int(m.get("source_count") or len(m.get("sources") or []))
         pre_cs = int(m.get("pre_ai_composite_score") or 0)
         post_cs = int(m.get("composite_score") or 0)
         if pre_cs > max_pre:
@@ -202,6 +250,7 @@ def _decorate_board_row_for_mobile(row: Dict[str, Any], sort_key: str) -> bool:
 
         sport_thresh, _ = get_sport_composite_threshold(sport, m_key)
         opts = m.get("pick_options") or []
+        has_dt_opt = any(o.get("is_dt_pick") for o in opts) or bool(m.get("dt_leaf_badge"))
         has_opt_highlight = any(
             o.get("has_b_green_outline")
             or o.get("is_dt_pick")
@@ -210,18 +259,21 @@ def _decorate_board_row_for_mobile(row: Dict[str, Any], sort_key: str) -> bool:
             for o in opts
         )
         is_mkt_high = bool(
-            has_opt_highlight
-            or m.get("dt_leaf_badge")
-            or m.get("combined_badge")
-            or m.get("is_combined_chosen")
-            or pre_cs >= sport_thresh
-            or post_cs >= max(50, sport_thresh)
-            or (m.get("ai_score") is not None and float(m.get("ai_score") or 0) >= 6.8)
-            or abs(float(m.get("combined_gap") or 0.0)) >= 85.0
+            has_dt_opt
+            or (
+                src_cnt >= 2
+                and (
+                    has_opt_highlight
+                    or m.get("combined_badge")
+                    or m.get("is_combined_chosen")
+                    or pre_cs >= sport_thresh
+                    or (m.get("ai_score") is not None and float(m.get("ai_score") or 0) >= 7.0)
+                )
+            )
         )
+        m["is_dt_market"] = has_dt_opt
         m["is_mobile_highlighted"] = is_mkt_high
 
-        # Pick best recommended option on this market for 1-tap mobile display
         best_opt = None
         for o in opts:
             if o.get("is_dt_pick") or o.get("has_b_green_outline") or o.get("is_combined_pick") or o.get("is_betsy_pick"):
@@ -233,7 +285,6 @@ def _decorate_board_row_for_mobile(row: Dict[str, Any], sort_key: str) -> bool:
         if is_mkt_high:
             highlighted_markets.append(m)
 
-    # Order markets on the card so the sort-focused or strongest market is shown first
     focus_key = {
         "spread": "spread",
         "moneyline": "moneyline",
@@ -241,6 +292,8 @@ def _decorate_board_row_for_mobile(row: Dict[str, Any], sort_key: str) -> bool:
     }.get(sort_key)
 
     def _mkt_rank(m_item: Dict[str, Any]):
+        if sort_key == "decision_tree":
+            return (0 if m_item.get("is_dt_market") else 1, -int(m_item.get("composite_score") or 0))
         if focus_key and m_item.get("key") == focus_key:
             return (0, -int(m_item.get("composite_score") or 0))
         if sort_key == "pre_ai_cs":
@@ -256,7 +309,7 @@ def _decorate_board_row_for_mobile(row: Dict[str, Any], sort_key: str) -> bool:
     row["max_pre_ai_cs"] = max_pre
     row["max_post_ai_cs"] = max_post
     row["max_ai_score"] = round(max_ai, 1) if max_ai is not None else None
-    is_game_highlighted = bool(highlighted_markets or (row.get("health_diff") is not None and abs(float(row.get("health_diff") or 0)) >= 5.0))
+    is_game_highlighted = bool(highlighted_markets or dt_qualifies)
     row["is_mobile_highlighted"] = is_game_highlighted
     return is_game_highlighted
 
@@ -852,63 +905,120 @@ def mobile_prototype(request):
     show_all_games = (request.GET.get("scope") or "").strip().lower() == "all"
     search_query = (request.GET.get("q") or "").strip()
 
-    today_dt = datetime.now(EASTERN).date()
+    now_est = datetime.now(EASTERN)
+    today_dt = now_est.date()
     raw_date = (request.GET.get("date") or "").strip()
     selected_date = parse_board_date(raw_date) if raw_date else today_dt
+    norm_selected_sport = _canonical_sport_code(selected_sport) if selected_sport != "ALL" else "ALL"
 
-    # 1. Fetch Pre-Game Board Rows for BetsyGPT Tab
+    # 1. Fetch Full Active Board Slate across ALL sports so per-sport total & unstarted counts are exact
+    #    and `Show All` (`scope=all`) truly displays every game on the slate (even 0/1-source games).
+    all_slate_rows: List[Dict[str, Any]] = []
     board_rows: List[Dict[str, Any]] = []
     try:
         with transaction.atomic():
             if search_query:
-                hits = search_active_week_games(query_str=search_query, sport=selected_sport, limit=60, include_finished=False)
-                board_rows = fetch_board_rows(
+                hits = search_active_week_games(query_str=search_query, sport="ALL", limit=80, include_finished=False)
+                all_slate_rows = fetch_board_rows(
                     game_ids=[h["id"] for h in hits],
-                    sport=selected_sport,
+                    sport="ALL",
                     is_historical=False,
                     ai_model="moe",
                 )
             else:
-                board_rows = fetch_board_rows(
+                all_slate_rows = fetch_board_rows(
                     board_date=selected_date,
-                    sport=selected_sport,
+                    sport="ALL",
                     is_historical=False,
                     ai_model="moe",
                 )
-                board_rows = [r for r in board_rows if not r.get("is_final")]
-                # If late night and very few unstarted games left today, automatically include tomorrow's early slate too!
-                if len([r for r in board_rows if not r.get("is_live")]) < 4 and not raw_date:
+                all_slate_rows = [r for r in all_slate_rows if not r.get("is_final")]
+                if len([r for r in all_slate_rows if _has_not_kicked_off(r, now_est)]) < 4 and not raw_date:
                     tmr_rows = fetch_board_rows(
                         board_date=today_dt + timedelta(days=1),
-                        sport=selected_sport,
+                        sport="ALL",
                         is_historical=False,
                         ai_model="moe",
                     )
-                    seen_ids = {r["id"] for r in board_rows}
+                    seen_ids = {r["id"] for r in all_slate_rows}
                     for tr in tmr_rows:
                         if tr["id"] not in seen_ids and not tr.get("is_final"):
-                            board_rows.append(tr)
+                            all_slate_rows.append(tr)
 
-            eff_min = 1 if (search_query or selected_sport != "ALL") else DEFAULT_MIN_SOURCES
-            board_rows = filter_rows_by_min_sources(board_rows, eff_min)
+            if norm_selected_sport == "ALL":
+                board_rows = list(all_slate_rows)
+            else:
+                board_rows = [
+                    r for r in all_slate_rows
+                    if _canonical_sport_code(r.get("sport") or r.get("sport_prefix")) == norm_selected_sport
+                ]
+
             user_preds, cnt_lookup, _ = load_consensus(board_rows, request.user)
-            attach_consensus(board_rows, user_preds, cnt_lookup, min_sources=eff_min, model_type="moe")
-            board_rows = sort_board_rows(board_rows, selected_sort)
+            attach_consensus(
+                board_rows,
+                user_preds,
+                cnt_lookup,
+                active_filter="decision_tree" if selected_sort == "decision_tree" else None,
+                min_sources=DEFAULT_MIN_SOURCES,
+                model_type="moe",
+            )
+            eff_sort_key = "total_combined" if selected_sort == "decision_tree" else selected_sort
+            board_rows = sort_board_rows(board_rows, eff_sort_key)
             if is_public_paid:
                 board_rows = [sanitize_board_row_for_public(r) for r in board_rows]
     except Exception as exc:
         print(f"[mobile-proto] Warning loading board rows: {exc}")
 
+    # Build 2-row compact Sport Icon Cards (hiding 0-game sports & attaching unstarted game counts)
+    sport_total_counts: Counter = Counter()
+    sport_unstarted_counts: Counter = Counter()
+    for r in all_slate_rows:
+        sp_code = _canonical_sport_code(r.get("sport") or r.get("sport_prefix"))
+        if not sp_code:
+            continue
+        sport_total_counts[sp_code] += 1
+        sport_total_counts["ALL"] += 1
+        if _has_not_kicked_off(r, now_est):
+            sport_unstarted_counts[sp_code] += 1
+            sport_unstarted_counts["ALL"] += 1
+
+    sport_cards: List[Dict[str, Any]] = []
+    for code, label, icon, icon_color in MOBILE_SPORT_META:
+        tot_c = int(sport_total_counts.get(code, 0))
+        unst_c = int(sport_unstarted_counts.get(code, 0))
+        is_act = (code == norm_selected_sport)
+        if code != "ALL" and tot_c == 0 and not is_act:
+            continue
+        sport_cards.append({
+            "code": code,
+            "label": label,
+            "icon": icon,
+            "icon_color": icon_color,
+            "is_active": is_act,
+            "total_count": tot_c,
+            "unstarted_count": unst_c,
+        })
+    sport_grid_cols = math.ceil(len(sport_cards) / 2) if len(sport_cards) > 5 else max(1, len(sport_cards))
+
     highlighted_rows: List[Dict[str, Any]] = []
+    dt_rows: List[Dict[str, Any]] = []
     chao_health_games: List[Dict[str, Any]] = []
     for r in board_rows:
         is_high = _decorate_board_row_for_mobile(r, selected_sort)
         if is_high:
             highlighted_rows.append(r)
+        if r.get("is_dt_qualifying"):
+            dt_rows.append(r)
         if r.get("health_diff") is not None and abs(float(r.get("health_diff") or 0.0)) >= 4.0:
             chao_health_games.append(r)
 
-    display_board_rows = board_rows if (show_all_games or search_query or not highlighted_rows) else highlighted_rows
+    if selected_sort == "decision_tree":
+        board_rows.sort(key=lambda r: (0 if r.get("is_dt_qualifying") else 1))
+        filtered_focus_rows = dt_rows
+    else:
+        filtered_focus_rows = highlighted_rows
+
+    display_board_rows = board_rows if (show_all_games or search_query) else filtered_focus_rows
 
     # 2. Load Chao, VSiN, In-Play, and Golden Props tabs
     cv_tabs = _fetch_chao_and_vsin_tabs(is_public_paid=is_public_paid)
@@ -925,12 +1035,13 @@ def mobile_prototype(request):
         "active_tab": active_tab,
         "selected_sort": selected_sort,
         "sort_choices": MOBILE_SORT_CHOICES,
-        "selected_sport": selected_sport,
-        "sport_pills": MOBILE_SPORT_PILLS,
+        "selected_sport": norm_selected_sport,
+        "sport_cards": sport_cards,
+        "sport_grid_cols": sport_grid_cols,
         "show_all_games": show_all_games,
         "search_query": search_query,
         "board_rows": display_board_rows,
-        "highlighted_count": len(highlighted_rows),
+        "highlighted_count": len(filtered_focus_rows),
         "total_board_count": len(board_rows),
         "chao_picks": cv_tabs["chao"],
         "chao_health_games": chao_health_games[:25],

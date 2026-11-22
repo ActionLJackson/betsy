@@ -167,7 +167,8 @@
             gap: 7px;
         }
         .m-sort-select {
-            flex: 1;
+            flex: 1 1 0%;
+            min-width: 0;
             height: 40px;
             background: linear-gradient(180deg, #162033, #111827);
             color: #f8fafc;
@@ -181,12 +182,12 @@
         }
         .m-scope-pill {
             height: 40px;
-            padding: 0 11px;
+            padding: 0 10px;
             border-radius: 9px;
-            border: 1px solid rgba(47, 191, 113, 0.45);
+            border: 1px solid rgba(47, 191, 113, 0.48);
             background: rgba(47, 191, 113, 0.15);
             color: #6ee7b7;
-            font-size: 0.76rem;
+            font-size: 0.74rem;
             font-weight: 800;
             white-space: nowrap;
             display: inline-flex;
@@ -194,38 +195,103 @@
             gap: 4px;
             text-decoration: none;
             cursor: pointer;
-        }
-        .m-scope-pill.is-all {
-            border-color: rgba(148, 163, 184, 0.35);
-            background: rgba(30, 41, 59, 0.8);
-            color: #cbd5e1;
-        }
-        .m-sport-strip {
-            display: flex;
-            gap: 6px;
-            overflow-x: auto;
-            scrollbar-width: none;
-            padding-bottom: 2px;
-        }
-        .m-sport-strip::-webkit-scrollbar {
-            display: none;
-        }
-        .m-sport-chip {
-            padding: 5px 11px;
-            border-radius: 999px;
-            font-size: 0.75rem;
-            font-weight: 800;
-            background: rgba(24, 33, 51, 0.85);
-            border: 1px solid rgba(148, 163, 184, 0.2);
-            color: #cbd5e1;
-            white-space: nowrap;
-            cursor: pointer;
             flex-shrink: 0;
         }
-        .m-sport-chip.is-active {
-            background: linear-gradient(135deg, rgba(47, 191, 113, 0.28), rgba(59, 130, 246, 0.28));
-            border-color: #34d399;
+        .m-scope-pill.is-all {
+            border-color: rgba(96, 165, 250, 0.52);
+            background: rgba(37, 99, 235, 0.22);
+            color: #bfdbfe;
+        }
+        /* Half-scale 2-Row Sport Icon Grid */
+        .m-sport-grid {
+            display: grid;
+            grid-template-columns: repeat(var(--sport-cols, 5), minmax(0, 1fr));
+            gap: 5px;
+            width: 100%;
+        }
+        .m-sport-icon-btn {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            min-height: 36px;
+            padding: 4px 3px 3px;
+            border-radius: 8px;
+            border: 1px solid rgba(214, 221, 231, 0.14);
+            background: rgba(21, 26, 36, 0.9);
+            color: #9aa8b9;
+            cursor: pointer;
+            user-select: none;
+            transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+        }
+        .m-sport-icon-btn:active {
+            transform: scale(0.96);
+        }
+        .m-sport-icon-btn.is-active {
+            border: 1.5px solid #2fbf71;
+            background: linear-gradient(180deg, rgba(47, 191, 113, 0.22) 0%, rgba(21, 26, 36, 0.96) 100%);
             color: #ffffff;
+            box-shadow: 0 2px 10px rgba(47, 191, 113, 0.22);
+        }
+        .m-sport-icon-top {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 3px;
+        }
+        .m-sport-icon-svg {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 14px;
+            height: 14px;
+            flex-shrink: 0;
+        }
+        .m-sport-icon-svg svg.sport-svg {
+            width: 14px !important;
+            height: 14px !important;
+        }
+        .m-sport-unstarted {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 14px;
+            height: 13px;
+            padding: 0 3.5px;
+            border-radius: 999px;
+            font-size: 0.58rem;
+            font-weight: 850;
+            font-variant-numeric: tabular-nums;
+            line-height: 1;
+            background: rgba(59, 130, 246, 0.22);
+            color: #93c5fd;
+            border: 1px solid rgba(96, 165, 250, 0.36);
+        }
+        .m-sport-icon-btn.is-active .m-sport-unstarted {
+            background: rgba(47, 191, 113, 0.28);
+            color: #a7f3d0;
+            border-color: rgba(47, 191, 113, 0.55);
+        }
+        .m-sport-unstarted.is-zero {
+            background: rgba(148, 163, 184, 0.12);
+            color: #64748b;
+            border-color: rgba(148, 163, 184, 0.2);
+        }
+        .m-sport-icon-lbl {
+            font-size: 0.57rem;
+            font-weight: 800;
+            letter-spacing: 0.02em;
+            text-transform: uppercase;
+            line-height: 1.05;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 100%;
+        }
+        .m-sport-icon-btn.is-active .m-sport-icon-lbl {
+            color: #8ff0bd;
         }
 
         /* 3. MAIN FEED CARDS */
@@ -552,7 +618,7 @@
             <form id="m-filter-form" method="get" action="">
                 <input type="hidden" name="tab" id="m-tab-input" value="{{ active_tab }}">
                 <input type="hidden" name="sport" id="m-sport-input" value="{{ selected_sport }}">
-                {% if show_all_games %}<input type="hidden" name="scope" id="m-scope-input" value="all">{% endif %}
+                <input type="hidden" name="scope" id="m-scope-input" value="{% if show_all_games %}all{% else %}highlighted{% endif %}">
 
                 <div class="m-header-row">
                     <a href="?tab=betsy_gpt" onclick="switchMobileTab('betsy_gpt'); return false;" class="betsygpt-logo-pill" title="BetsyGPT Mobile Home">
@@ -571,12 +637,13 @@
                     </div>
                 </div>
 
-                <!-- SORT DROPDOWN (Visible on BetsyGPT Board Tab) -->
+                <!-- SORT DROPDOWN + SHOW ALL TOGGLE + 2-ROW HALF-SCALE SPORT ICON GRID -->
                 <div id="m-board-controls" class="m-controls-bar" style="padding-left: 0; padding-right: 0; padding-bottom: 0; {% if active_tab != 'betsy_gpt' %}display: none;{% endif %}">
                     <div class="m-sort-row">
-                        <select name="sort" id="m-sort-select" class="m-sort-select" aria-label="Sort Highlighted Games" onchange="this.form.submit()">
-                            <optgroup label="Composite &amp; Stars">
+                        <select name="sort" id="m-sort-select" class="m-sort-select" aria-label="Sort Games" onchange="this.form.submit()">
+                            <optgroup label="Composite, Trees &amp; Stars">
                                 <option value="stars_aligned" {% if selected_sort == 'stars_aligned' %}selected{% endif %}>⭐ Most Stars Aligned</option>
+                                <option value="decision_tree" {% if selected_sort == 'decision_tree' %}selected{% endif %}>🌳 Decision Trees</option>
                                 <option value="pre_ai_cs" {% if selected_sort == 'pre_ai_cs' %}selected{% endif %}>[B] Highest Pre-AI Composite Score (B)</option>
                                 <option value="post_ai_cs" {% if selected_sort == 'post_ai_cs' %}selected{% endif %}>🤖 Highest CS Score Post-AI</option>
                             </optgroup>
@@ -588,38 +655,52 @@
                             </optgroup>
                         </select>
                         {% if show_all_games %}
-                        <a href="?tab=betsy_gpt&amp;sort={{ selected_sort }}&amp;sport={{ selected_sport }}" class="m-scope-pill is-all" title="Filter back to Highlighted Games only">
-                            All ({{ total_board_count }})
-                        </a>
+                        <button type="button" onclick="toggleMobileScope()" class="m-scope-pill is-all" title="Showing every game on the slate — tap to filter back to highlighted plays">
+                            All ({{ total_board_count }}) · ★ {{ highlighted_count }}
+                        </button>
                         {% else %}
-                        <a href="?tab=betsy_gpt&amp;sort={{ selected_sort }}&amp;sport={{ selected_sport }}&amp;scope=all" class="m-scope-pill" title="Tap to view all unhighlighted games too">
-                            🔥 {{ highlighted_count }} Highlighted
-                        </a>
+                        <button type="button" onclick="toggleMobileScope()" class="m-scope-pill" title="Tap to show all {{ total_board_count }} games on the board">
+                            ★ {{ highlighted_count }} · Show All ({{ total_board_count }})
+                        </button>
                         {% endif %}
                     </div>
 
-                    <div class="m-sport-strip" role="tablist" aria-label="Filter Sport">
-                        {% for code, lbl in sport_pills %}
-                        <button type="button" class="m-sport-chip {% if selected_sport == code %}is-active{% endif %}"
-                            onclick="document.getElementById('m-sport-input').value='{{ code }}'; document.getElementById('m-filter-form').submit();">
-                            {{ lbl }}
+                    {% if sport_cards %}
+                    <div class="m-sport-grid" role="tablist" aria-label="Filter Sport" style="--sport-cols: {{ sport_grid_cols|default:5 }};">
+                        {% for card in sport_cards %}
+                        <button type="button"
+                            class="m-sport-icon-btn {% if card.is_active %}is-active{% endif %}"
+                            onclick="document.getElementById('m-sport-input').value='{{ card.code }}'; document.getElementById('m-filter-form').submit();"
+                            title="{{ card.label }}: {{ card.unstarted_count }} unstarted ({{ card.total_count }} total on slate)">
+                            <span class="m-sport-icon-top">
+                                <span class="m-sport-icon-svg" style="color: {{ card.icon_color }};">
+                                    {% include "sports/icons/sport_icon.html" with icon=card.icon %}
+                                </span>
+                                <span class="m-sport-unstarted {% if card.unstarted_count == 0 %}is-zero{% endif %}" title="{{ card.unstarted_count }} game{{ card.unstarted_count|pluralize }} not yet kicked off">
+                                    {{ card.unstarted_count }}
+                                </span>
+                            </span>
+                            <span class="m-sport-icon-lbl">{{ card.label }}</span>
                         </button>
                         {% endfor %}
                     </div>
+                    {% endif %}
                 </div>
             </form>
         </header>
 
         <!-- ============================================================== -->
-        <!-- TAB 4 (HOME): BETSY GPT — HIGHLIGHTED GAMES                    -->
+        <!-- TAB 4 (HOME): BETSY GPT — HIGHLIGHTED / ALL GAMES              -->
         <!-- ============================================================== -->
         <main id="pane-betsy_gpt" class="m-tab-pane {% if active_tab == 'betsy_gpt' %}is-active{% endif %}">
             <div class="m-section-banner">
                 <span>
                     {% if show_all_games %}
-                        Showing <strong>All {{ board_rows|length }}</strong> Active Games
+                        Showing <strong>All {{ board_rows|length }}</strong> Games on Slate
+                    {% elif selected_sort == 'decision_tree' %}
+                        <strong>🌳 {{ board_rows|length }} Decision Tree</strong> Play{{ board_rows|length|pluralize }} (of {{ total_board_count }})
                     {% else %}
-                        <strong>🔥 {{ board_rows|length }} Highlighted</strong> Matchup{{ board_rows|length|pluralize }}
+                        <strong>★ {{ board_rows|length }} Highlighted</strong> Matchup{{ board_rows|length|pluralize }} (of {{ total_board_count }})
                     {% endif %}
                 </span>
                 <a href="{% url 'betsy_picks' %}" style="color: #60a5fa; font-weight: 750; text-decoration: none;">🎯 Graded Record &rarr;</a>
@@ -673,7 +754,7 @@
                 {% endif %}
 
                 {% for market in row.mobile_ordered_markets %}
-                    {% if market.is_mobile_highlighted or forloop.first %}
+                    {% if show_all_games or market.is_mobile_highlighted or forloop.first %}
                     <div class="m-market-box {% if market.is_mobile_highlighted %}is-mkt-hot{% endif %}">
                         <div class="m-mkt-top">
                             <div>
@@ -682,7 +763,7 @@
                             </div>
                             <div class="m-cs-badges">
                                 {% if market.dt_leaf_badge %}
-                                    <span class="m-pill m-pill-win" style="font-size: 0.65rem;">{{ market.dt_leaf_badge|truncatechars:22 }}</span>
+                                    <span class="m-pill m-pill-win" style="font-size: 0.65rem;">🌳 {{ market.dt_leaf_badge|truncatechars:22 }}</span>
                                 {% endif %}
                                 <span style="color: #94a3b8;">Pre:{{ market.pre_ai_composite_score|default:0 }}</span>
                                 <span style="color: #6ee7b7;">CS:{{ market.composite_score|default:0 }}</span>
@@ -748,7 +829,14 @@
             </article>
             {% empty %}
             <div class="m-card" style="text-align: center; color: #94a3b8; padding: 28px 16px;">
-                No matching highlighted games right now. Tap <strong>All</strong> above or switch tabs below!
+                No matching highlighted plays right now.
+                {% if not show_all_games and total_board_count > 0 %}
+                <div style="margin-top: 10px;">
+                    <button type="button" onclick="toggleMobileScope()" class="m-scope-pill is-all">
+                        Show All {{ total_board_count }} Games on Board &rarr;
+                    </button>
+                </div>
+                {% endif %}
             </div>
             {% endfor %}
         </main>
@@ -1104,6 +1192,14 @@
             if (el) return el.value;
             const m = document.cookie.match(/csrftoken=([^;]+)/);
             return m ? m[1] : '';
+        }
+
+        function toggleMobileScope() {
+            const scopeInput = document.getElementById('m-scope-input');
+            const form = document.getElementById('m-filter-form');
+            if (!scopeInput || !form) return;
+            scopeInput.value = (scopeInput.value === 'all') ? 'highlighted' : 'all';
+            form.submit();
         }
 
         function switchMobileTab(tabKey) {
