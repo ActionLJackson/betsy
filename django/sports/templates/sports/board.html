@@ -1875,14 +1875,14 @@ function triggerRefreshScores(btn) {
         {% if selected_sort == 'stars_aligned' or selected_sort == 'composite' or selected_sort == 'composite_score' %}
         <div class="board-cross-week-hint" style="border-color: rgba(250, 204, 21, 0.45); background: linear-gradient(90deg, rgba(113, 63, 18, 0.34), rgba(15, 23, 42, 0.88));">
             <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                <span>⭐ <strong>Most Stars Aligned ([B] &ge; Sport Floor)</strong> Settled Record: <strong style="color: #fde047;">{{ summary.stars_aligned_wins|default:0 }}W &ndash; {{ summary.stars_aligned_losses|default:0 }}L ({{ summary.stars_aligned_pct|default:'0.0%' }})</strong></span>
+                <span>⭐ <strong>Most Stars Aligned (<code>[B] &ge; 60</code> Multi-Factor Alignment)</strong> Record: <strong style="color: #fde047;">{{ summary.stars_aligned_wins|default:0 }}W &ndash; {{ summary.stars_aligned_losses|default:0 }}L ({{ summary.stars_aligned_pct|default:'0.0%' }})</strong></span>
                 {% if summary.stars_strong_wins or summary.stars_strong_losses %}
                     <span style="color: #94a3b8;">&bull;</span>
                     <span>Strong+ Tier (<code>[B] &ge; 58</code>): <strong style="color: #6ee7b7;">{{ summary.stars_strong_wins }}W &ndash; {{ summary.stars_strong_losses }}L ({{ summary.stars_strong_pct }})</strong></span>
                 {% endif %}
             </div>
             <div style="display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-                <a href="{% url 'decision_tree_glossary' %}#board-legend" style="color: #fde047; font-weight: 800; text-decoration: none;">📖 [B] Composite Floors &rarr;</a>
+                <a href="{% url 'decision_tree_glossary' %}#board-legend" style="color: #fde047; font-weight: 800; text-decoration: none;">📖 Composite &amp; Stars Aligned Glossary &rarr;</a>
             </div>
         </div>
         {% endif %}

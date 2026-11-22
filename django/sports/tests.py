@@ -7086,15 +7086,17 @@ class DjangoSixFeatureUpgradeTests(TestCase):
                 "markets": [
                     {
                         "key": "spread",
-                        "combined_gap": 110.0,
+                        "combined_gap": 125.0,
                         "source_count": 4,
                         "sharp_pick": "home",
+                        "betsy_ai_score": 7.4,
+                        "betsy_eval_pick": "home",
                         "winning_side": "home",
                         "sources": [
-                            {"key": "dk", "tickets": 35, "cash": 65},
-                            {"key": "circa", "tickets": 30, "cash": 70},
-                            {"key": "pk", "tickets": 40, "cash": 65},
-                            {"key": "sbd", "tickets": 40, "cash": 55},
+                            {"key": "dk", "tickets": 35, "cash": 65, "gap": 30.0},
+                            {"key": "circa", "tickets": 30, "cash": 70, "gap": 40.0},
+                            {"key": "pk", "tickets": 40, "cash": 65, "gap": 25.0},
+                            {"key": "sbd", "tickets": 35, "cash": 65, "gap": 30.0},
                         ],
                     }
                 ],

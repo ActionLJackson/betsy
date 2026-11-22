@@ -6489,9 +6489,11 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
                     seen_decision_tree.add(label_str)
                     decision_tree_games_list.append(GameSummaryRef(label_str, game_id))
 
-        # Tally Stars Aligned ([B] Composite Score >= Sport >60% Floor) on all & finalized markets
+        # Tally Stars Aligned ([B] >= 60 multi-factor alignment; split_pts caps at 58 so >=60 requires 2+ stars aligning)
         if "max_composite_score" not in row:
             attach_composite_scores([row])
+        best_game_sa = None
+        best_game_strong = None
         for market in row.get("markets", []):
             market_src_cnt = market.get("source_count", 0)
             if market_src_cnt < min_src:
@@ -6503,21 +6505,27 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
                 sc1 = int((d1 or {}).get("score") or 0)
                 sc2 = int((d2 or {}).get("score") or 0)
                 if sc1 != sc2:
-                    best_s, best_d = (s1, d1) if sc1 > sc2 else (s2, d2)
+                    best_s = s1 if sc1 > sc2 else s2
                     best_sc = max(sc1, sc2)
-                    if best_d and best_d.get("clears_thresh"):
+                    if best_sc >= 60:
                         stars_aligned_games.add(game_id)
-                        w_side = market.get("winning_side")
-                        if w_side and str(w_side).lower() != "push":
-                            is_sa_win = (str(w_side).lower() == str(best_s).lower())
-                            if is_sa_win:
-                                stars_aligned_wins += 1
-                                if best_sc >= 58:
-                                    stars_strong_wins += 1
-                            else:
-                                stars_aligned_losses += 1
-                                if best_sc >= 58:
-                                    stars_strong_losses += 1
+                    w_side = market.get("winning_side")
+                    if w_side and str(w_side).lower() != "push":
+                        cand = (best_sc, abs(float(market.get("combined_gap") or 0.0)), str(w_side).lower() == str(best_s).lower())
+                        if best_sc >= 60 and (best_game_sa is None or cand > best_game_sa):
+                            best_game_sa = cand
+                        if best_sc >= 58 and (best_game_strong is None or cand > best_game_strong):
+                            best_game_strong = cand
+        if best_game_sa is not None:
+            if best_game_sa[2]:
+                stars_aligned_wins += 1
+            else:
+                stars_aligned_losses += 1
+        if best_game_strong is not None:
+            if best_game_strong[2]:
+                stars_strong_wins += 1
+            else:
+                stars_strong_losses += 1
 
         # Tally historical outcomes on finalized markets
         for market in row.get("markets", []):
