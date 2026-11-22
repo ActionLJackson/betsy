@@ -7048,6 +7048,273 @@ def refresh_game_data(request, snapshot_id):
 
 @login_required
 @require_POST
+def search_matching_game_data_api(request, sports_data_id: int):
+    """
+    Board button handler ("Search for matching data, could be a neutral site or misspelling/abv"):
+    1. Searches `sports.data` (and `sports.tennis` for Tennis) within `date ± 1 day` using
+       `matchup_dedup_ai.canonicalize_school_or_team`, `sports.team_translations`, neutral-site
+       `(away, home) <-> (home, away)` inversion, and fuzzy Levenshtein root matching.
+    2. Merges any newly discovered splits/IDs onto `sports_data_id` (inverting side/ML splits
+       when neutral-site flipped and saving learned aliases to `sports.team_translations`).
+    3. For active/upcoming games still missing feeds, triggers a rate-limited background feed sync.
+    """
+    import difflib
+    import subprocess
+    import tempfile
+    import time
+
+    if not is_vip_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)
+
+    repo_dir = Path(__file__).resolve().parent.parent.parent
+    if str(repo_dir) not in sys.path:
+        sys.path.insert(0, str(repo_dir))
+
+    try:
+        from matchup_dedup_ai import canonicalize_school_or_team, save_learned_translation
+    except Exception:
+        def canonicalize_school_or_team(nm, sp=""):
+            return {re.sub(r"[^a-z0-9]", "", (nm or "").lower())}
+        def save_learned_translation(*_a, **_kw):
+            pass
+
+    merge_cols = [
+        "dk_id", "pk_id", "sbd_id", "covers_id", "covers_matchup_url",
+        "tickets_dk", "cash_dk", "tickets_dk_ml", "cash_dk_ml", "tickets_dk_t", "cash_dk_t",
+        "tickets_circa", "cash_circa", "tickets_circa_ml", "cash_circa_ml", "tickets_circa_t", "cash_circa_t",
+        "tickets_pk", "cash_pk", "tickets_pk_ml", "cash_pk_ml", "tickets_pk_t", "cash_pk_t",
+        "tickets_sbd", "cash_sbd", "tickets_sbd_ml", "cash_sbd_ml", "tickets_sbd_t", "cash_sbd_t",
+        "tickets_pp", "cash_pp", "tickets_pp_ml", "cash_pp_ml", "tickets_pp_t", "cash_pp_t",
+        "tickets_covers", "top10_covers", "tickets_covers_ml", "top10_covers_ml", "tickets_covers_t", "top10_covers_t",
+        "picks_covers", "picks_covers_ml", "picks_covers_t", "top10_picks_covers", "top10_picks_covers_ml", "top10_picks_covers_t",
+        "total_wagered_pk", "num_bets_pk",
+        "line_spread_dk", "line_total_dk", "line_moneyline_dk",
+        "close_spread_pk", "close_total_pk", "close_ml_pk",
+        "lm_spread_change_pk", "lm_total_change_pk", "lm_ml_change_pk",
+    ]
+    side_pct_cols = {
+        "tickets_dk", "cash_dk", "tickets_dk_ml", "cash_dk_ml",
+        "tickets_circa", "cash_circa", "tickets_circa_ml", "cash_circa_ml",
+        "tickets_pk", "cash_pk", "tickets_pk_ml", "cash_pk_ml",
+        "tickets_sbd", "cash_sbd", "tickets_sbd_ml", "cash_sbd_ml",
+        "tickets_pp", "cash_pp", "tickets_pp_ml", "cash_pp_ml",
+        "tickets_covers", "top10_covers", "tickets_covers_ml", "top10_covers_ml",
+    }
+    negate_cols = {"line_spread_dk", "close_spread_pk", "lm_spread_change_pk", "lm_ml_change_pk"}
+
+    try:
+        with transaction.atomic(), connection.cursor() as cur:
+            cur.execute(
+                f"SELECT id, sport, date, away_team, home_team, is_final, {', '.join(merge_cols)} FROM sports.data WHERE id = %s",
+                (int(sports_data_id),),
+            )
+            target_row = cur.fetchone()
+            if not target_row:
+                return JsonResponse({"ok": False, "error": "Game not found."}, status=404)
+
+            t_id, t_sport, t_dt, t_away, t_home, t_final = target_row[:6]
+            t_vals = dict(zip(merge_cols, target_row[6:]))
+            sp_u = str(t_sport or "").strip().upper()
+            g_date = t_dt.date() if hasattr(t_dt, "date") else datetime.now().date()
+
+            # Load learned translations
+            equiv = {}
+            try:
+                cur.execute(
+                    "SELECT raw_name, translated_name FROM sports.team_translations WHERE LEFT(UPPER(sport), 3) = LEFT(%s, 3)",
+                    (sp_u,),
+                )
+                for rn, tn in cur.fetchall():
+                    if rn and tn:
+                        equiv.setdefault(rn.strip().upper(), set()).update([rn.strip(), tn.strip()])
+                        equiv.setdefault(tn.strip().upper(), set()).update([rn.strip(), tn.strip()])
+            except Exception:
+                pass
+
+            def _keys_for(nm: str) -> set:
+                s = {nm.strip()} if nm else set()
+                for eq in list(equiv.get((nm or "").strip().upper(), [])):
+                    s.add(eq)
+                out = set()
+                for v in s:
+                    out.update(canonicalize_school_or_team(v, sp_u))
+                return {k for k in out if k}
+
+            def _fuzzy_match(keys_a: set, keys_b: set) -> bool:
+                if keys_a & keys_b:
+                    return True
+                for ka in keys_a:
+                    if len(ka) < 4:
+                        continue
+                    for kb in keys_b:
+                        if len(kb) < 4:
+                            continue
+                        if ka in kb or kb in ka:
+                            if min(len(ka), len(kb)) >= 5:
+                                return True
+                        if difflib.SequenceMatcher(None, ka, kb).ratio() >= 0.78:
+                            return True
+                return False
+
+            ta_keys = _keys_for(t_away or "")
+            th_keys = _keys_for(t_home or "")
+
+            tables_to_scan = ["sports.data"]
+            if sp_u.startswith("TEN"):
+                tables_to_scan.append("sports.tennis")
+
+            merged_sources = set()
+            neutral_flipped = False
+            learned_aliases = []
+
+            for tbl in tables_to_scan:
+                try:
+                    cur.execute(
+                        f"""
+                        SELECT id, away_team, home_team, {', '.join(merge_cols)}
+                        FROM {tbl}
+                        WHERE id != %s
+                          AND LEFT(UPPER(sport), 3) = LEFT(%s, 3)
+                          AND date::date BETWEEN %s::date - 1 AND %s::date + 1
+                        """,
+                        (int(t_id), sp_u, g_date, g_date),
+                    )
+                    cands = cur.fetchall()
+                except Exception:
+                    continue
+
+                for crow in cands:
+                    c_id, c_away, c_home = crow[:3]
+                    c_vals = dict(zip(merge_cols, crow[3:]))
+                    ca_keys = _keys_for(c_away or "")
+                    ch_keys = _keys_for(c_home or "")
+
+                    same_dir = _fuzzy_match(ta_keys, ca_keys) and _fuzzy_match(th_keys, ch_keys)
+                    flip_dir = (not same_dir) and _fuzzy_match(ta_keys, ch_keys) and _fuzzy_match(th_keys, ca_keys)
+                    if not same_dir and not flip_dir:
+                        continue
+
+                    updates = {}
+                    for col in merge_cols:
+                        if t_vals.get(col) is not None or c_vals.get(col) is None:
+                            continue
+                        val = c_vals[col]
+                        if flip_dir and col in side_pct_cols:
+                            try:
+                                val = round(100.0 - float(val), 2)
+                                if isinstance(c_vals[col], int):
+                                    val = int(round(val))
+                            except Exception:
+                                pass
+                        elif flip_dir and col in negate_cols:
+                            try:
+                                val = -float(val)
+                            except Exception:
+                                pass
+                        updates[col] = val
+                        t_vals[col] = val
+                        if "dk" in col:
+                            merged_sources.add("DK")
+                        elif "circa" in col:
+                            merged_sources.add("Circa")
+                        elif "pk" in col:
+                            merged_sources.add("Pikkit")
+                        elif "covers" in col:
+                            merged_sources.add("Covers")
+                        elif "sbd" in col:
+                            merged_sources.add("SBD")
+                        elif "pp" in col:
+                            merged_sources.add("PlayerProps")
+
+                    if flip_dir:
+                        updates["is_neutral_site"] = True
+                        neutral_flipped = True
+                        if c_away and t_home and c_away != t_home:
+                            save_learned_translation(cur, sp_u, c_away, t_home, source="agy")
+                            learned_aliases.append(f"{c_away} → {t_home}")
+                        if c_home and t_away and c_home != t_away:
+                            save_learned_translation(cur, sp_u, c_home, t_away, source="agy")
+                            learned_aliases.append(f"{c_home} → {t_away}")
+                    else:
+                        if c_away and t_away and c_away != t_away:
+                            save_learned_translation(cur, sp_u, c_away, t_away, source="agy")
+                            learned_aliases.append(f"{c_away} → {t_away}")
+                        if c_home and t_home and c_home != t_home:
+                            save_learned_translation(cur, sp_u, c_home, t_home, source="agy")
+                            learned_aliases.append(f"{c_home} → {t_home}")
+
+                    if updates:
+                        set_sql = ", ".join(f"{k} = %s" for k in updates.keys())
+                        cur.execute(
+                            f"UPDATE sports.data SET {set_sql}, modified_at = NOW() WHERE id = %s",
+                            list(updates.values()) + [int(t_id)],
+                        )
+    except Exception as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=500)
+
+    # Trigger rate-limited background scraper pass if non-final and no immediate DB twin had the missing splits
+    queued_bg_sync = False
+    if not merged_sources and not t_final and "test" not in sys.argv:
+        lock_file = Path(tempfile.gettempdir()) / "betsy_manual_match_search.lock"
+        can_run_bg = True
+        if lock_file.exists():
+            try:
+                if (time.time() - lock_file.stat().st_mtime) < 90.0:
+                    can_run_bg = False
+            except Exception:
+                pass
+        if can_run_bg:
+            try:
+                lock_file.write_text(str(time.time()), encoding="utf-8")
+                venv_py = repo_dir / ".venv" / "bin" / "python"
+                py_bin = str(venv_py) if venv_py.exists() else sys.executable
+                for script_args in (
+                    ["update_covers.py", "--days", "2"],
+                    ["update_playerprops_splits.py", "--days", "2"],
+                    ["pikkit_get_today.py"],
+                ):
+                    sp_path = repo_dir / script_args[0]
+                    if sp_path.exists():
+                        subprocess.Popen(
+                            [py_bin, str(sp_path)] + script_args[1:],
+                            cwd=str(repo_dir),
+                            stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            start_new_session=True,
+                        )
+                        queued_bg_sync = True
+            except Exception:
+                pass
+
+    if merged_sources:
+        src_list = sorted(merged_sources)
+        flip_note = " (neutral-site flip detected & oriented)" if neutral_flipped else ""
+        alias_note = f" · Saved alias: {', '.join(learned_aliases[:2])}" if learned_aliases else ""
+        msg = f"✅ Found & merged {', '.join(src_list)}{flip_note}{alias_note}! Reloading…"
+    elif queued_bg_sync:
+        msg = (
+            "🔎 Checked ±1d neutral-site flips, abbreviations & fuzzy spellings (no unlinked twin in DB yet) — "
+            "triggered live Covers / Pikkit / PlayerProps refresh in background (~25s)."
+        )
+    else:
+        msg = (
+            "🔎 Checked ±1d neutral-site flips, abbreviations & fuzzy spellings — "
+            "upstream books haven't posted additional splits for this matchup yet."
+        )
+
+    return JsonResponse({
+        "ok": True,
+        "merged_sources": sorted(merged_sources),
+        "neutral_flipped": neutral_flipped,
+        "learned_aliases": learned_aliases,
+        "queued_bg_sync": queued_bg_sync,
+        "message": msg,
+    })
+
+
+@login_required
+@require_POST
 def cancel_all_analysis(request, snapshot_id):
     if not is_vip_user(request.user, request):
         return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)

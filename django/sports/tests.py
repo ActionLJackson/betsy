@@ -7219,6 +7219,181 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         self.assertIn("Most Stars Aligned", html_hist)
         self.assertRegex(html_hist, r"\d+W-\d+L")
 
+    def test_board_equal_squares_pattern_notes_watchdog_and_search_matching(self):
+        from django.contrib.auth.models import User
+        from django.db import connection
+        from django.urls import reverse
+        from .models import UserProfile
+        from .board import (
+            _build_market_pattern_note,
+            diagnose_missing_book_feeds,
+            normalize_board_row,
+            sanitize_board_row_for_public,
+        )
+
+        # 1. Circa Sharp Wall empirical % note (NBA aligned total -> 60.6%)
+        nba_note = _build_market_pattern_note(
+            raw={"sport": "NBA"},
+            market_key="total",
+            sources=[
+                {"key": "circa", "label": "Circa", "gap": -30.0, "cas_short_pct": "28/58% -30%"},
+                {"key": "dk", "label": "DK", "gap": -25.0, "cas_short_pct": "35/60% -25%"},
+            ],
+            combined_gap=-55.0,
+            avg_gap=-27.5,
+            lm_pct=-2.5,
+            is_public_rlm=True,
+            retail_pub_pct=65,
+            retail_pub_side="right",
+            left_side_short="Under",
+            right_side_short="Over",
+            line_value=228.5,
+            display_line_label="228.5",
+        )
+        self.assertIn("Circa Sharp Wall", nba_note)
+        self.assertIn("60.6%", nba_note)
+
+        # 2. NHL Totals 1P Over + Full-Game Under pattern note
+        nhl_note = _build_market_pattern_note(
+            raw={"sport": "NHL"},
+            market_key="total",
+            sources=[
+                {"key": "circa", "label": "Circa", "gap": -22.0, "cas_short_pct": "30/52% -22%"},
+                {"key": "pikkit", "label": "Pikkit", "gap": -8.0, "cas_short_pct": "38/46% -8%"},
+            ],
+            combined_gap=-30.0,
+            avg_gap=-15.0,
+            lm_pct=-1.5,
+            is_public_rlm=False,
+            retail_pub_pct=68,
+            retail_pub_side="right",
+            left_side_short="Under",
+            right_side_short="Over",
+            line_value=6.0,
+            display_line_label="6",
+        )
+        self.assertIn("1P Over + Full-Game Under", nhl_note)
+
+        # 3. Undecided market with 💎 diamond in the rough
+        diamond_note = _build_market_pattern_note(
+            raw={"sport": "NFL"},
+            market_key="spread",
+            sources=[
+                {"key": "pikkit", "label": "Pikkit", "gap": 23.0, "cas_short_pct": "42/65% +23%"},
+                {"key": "dk", "label": "DK", "gap": -10.0, "cas_short_pct": "55/45% -10%"},
+                {"key": "sbd", "label": "SBD", "gap": -4.0, "cas_short_pct": "52/48% -4%"},
+            ],
+            combined_gap=9.0,
+            avg_gap=3.0,
+            lm_pct=0.0,
+            is_public_rlm=False,
+            retail_pub_pct=53,
+            retail_pub_side="left",
+            left_side_short="Jets",
+            right_side_short="Bills",
+            line_value=-3.5,
+            display_line_label="-3.5",
+        )
+        self.assertIn("💎", diamond_note)
+        self.assertIn("diamond in the rough", diamond_note)
+
+        # 4. Watchdog missing-feed diagnosis (SWAC, Challenger Tennis, vs Complete 6-book game)
+        swac_reasons, swac_btn = diagnose_missing_book_feeds(
+            {"sport": "CBB", "away_team": "Grambling", "home_team": "Prairie View A&M", "tickets_pk": 44, "cash_pk": 52},
+            ["Pikkit"],
+        )
+        self.assertTrue(any("SWAC" in r for r in swac_reasons))
+        self.assertTrue(swac_btn)
+
+        ten_reasons, ten_btn = diagnose_missing_book_feeds(
+            {"sport": "TEN", "away_team": "Player A", "home_team": "Player B"},
+            [],
+        )
+        self.assertTrue(any("Covers" in r and "Tennis" in r for r in ten_reasons))
+        self.assertTrue(any("Challenger" in r for r in ten_reasons))
+        self.assertTrue(ten_btn)
+
+        full_reasons, full_btn = diagnose_missing_book_feeds(
+            {
+                "sport": "CBB", "away_team": "Marshall", "home_team": "North Carolina",
+                "tickets_dk": 30, "tickets_circa": 20, "tickets_pk": 50,
+                "tickets_covers": 40, "tickets_sbd": 35, "tickets_pp": 25,
+            },
+            ["DK", "Circa", "Pikkit", "Covers", "SBD", "PlayerProps"],
+        )
+        self.assertEqual(full_reasons, [])
+        self.assertFalse(full_btn)
+
+        # 5. Public sanitization cleans pattern_note and hides missing_feed_reasons
+        sample_row = normalize_board_row({
+            "id": 991001, "sport": "NBA", "away_team": "Celtics", "home_team": "Knicks",
+            "date": "2026-11-21 19:30:00", "tickets_circa": 25, "cash_circa": 65,
+            "tickets_dk": 35, "cash_dk": 55,
+        })
+        san = sanitize_board_row_for_public(sample_row)
+        self.assertEqual(san["missing_feed_reasons"], [])
+        self.assertFalse(san["show_search_matching_btn"])
+        for m in san["markets"]:
+            self.assertNotIn("Circa", m.get("pattern_note", ""))
+            self.assertNotIn("DK", m.get("pattern_note", ""))
+
+        # 6. End-to-End POST /betsy/api/games/<id>/search-matching-data/ neutral-site flip merge
+        with connection.cursor() as cur:
+            cur.execute("CREATE SCHEMA IF NOT EXISTS sports;")
+            cur.execute("DROP TABLE IF EXISTS sports.data;")
+            cur.execute(
+                """
+                CREATE TABLE sports.data (
+                    id integer PRIMARY KEY,
+                    sport text,
+                    date timestamp without time zone,
+                    away_team text,
+                    home_team text,
+                    is_final boolean DEFAULT false,
+                    is_neutral_site boolean DEFAULT false,
+                    modified_at timestamptz DEFAULT NOW(),
+                    dk_id text, pk_id text, sbd_id text, covers_id text, covers_matchup_url text,
+                    tickets_dk integer, cash_dk integer, tickets_dk_ml integer, cash_dk_ml integer, tickets_dk_t integer, cash_dk_t integer,
+                    tickets_circa numeric, cash_circa numeric, tickets_circa_ml numeric, cash_circa_ml numeric, tickets_circa_t numeric, cash_circa_t numeric,
+                    tickets_pk integer, cash_pk integer, tickets_pk_ml integer, cash_pk_ml integer, tickets_pk_t integer, cash_pk_t integer,
+                    tickets_sbd numeric, cash_sbd numeric, tickets_sbd_ml numeric, cash_sbd_ml numeric, tickets_sbd_t numeric, cash_sbd_t numeric,
+                    tickets_pp integer, cash_pp integer, tickets_pp_ml integer, cash_pp_ml integer, tickets_pp_t integer, cash_pp_t integer,
+                    tickets_covers integer, top10_covers integer, tickets_covers_ml integer, top10_covers_ml integer, tickets_covers_t integer, top10_covers_t integer,
+                    picks_covers integer, picks_covers_ml integer, picks_covers_t integer, top10_picks_covers integer, top10_picks_covers_ml integer, top10_picks_covers_t integer,
+                    total_wagered_pk double precision, num_bets_pk integer,
+                    line_spread_dk double precision, line_total_dk double precision, line_moneyline_dk double precision,
+                    close_spread_pk double precision, close_total_pk double precision, close_ml_pk double precision,
+                    lm_spread_change_pk double precision, lm_total_change_pk double precision, lm_ml_change_pk double precision
+                );
+                """
+            )
+            cur.execute(
+                """
+                INSERT INTO sports.data (id, sport, date, away_team, home_team, dk_id, tickets_dk, cash_dk)
+                VALUES (992001, 'CBB', '2026-11-21 19:00:00', 'N. Iowa', 'Saint Josephs', 'DK1', 40, 60);
+                INSERT INTO sports.data (id, sport, date, away_team, home_team, pk_id, tickets_pk, cash_pk, tickets_pk_t, cash_pk_t, close_spread_pk)
+                VALUES (992002, 'CBB', '2026-11-21 19:00:00', 'St. Josephs Hawks', 'Northern Iowa Panthers', 'PK99', 30, 70, 62, 74, -4.5);
+                """
+            )
+        vip_u = User.objects.create_user(username="vip_search_btn", password="pw")
+        UserProfile.objects.update_or_create(user=vip_u, defaults={"role": "VIP"})
+        self.client.force_login(vip_u)
+        resp_m = self.client.post(reverse("search_matching_game_data_api", args=[992001]))
+        self.assertEqual(resp_m.status_code, 200)
+        payload = resp_m.json()
+        self.assertTrue(payload["ok"])
+        self.assertIn("Pikkit", payload["merged_sources"])
+        self.assertTrue(payload["neutral_flipped"])
+        with connection.cursor() as cur:
+            cur.execute("SELECT pk_id, tickets_pk, cash_pk, tickets_pk_t, close_spread_pk, is_neutral_site FROM sports.data WHERE id = 992001")
+            pk_id, t_pk, c_pk, t_pk_t, sp_pk, is_neut = cur.fetchone()
+        self.assertEqual(pk_id, "PK99")
+        self.assertEqual(t_pk, 70)   # inverted 100 - 30 for neutral-site flip!
+        self.assertEqual(c_pk, 30)   # inverted 100 - 70 for neutral-site flip!
+        self.assertEqual(t_pk_t, 62) # Over % preserved unchanged!
+        self.assertEqual(sp_pk, 4.5) # negated spread!
+        self.assertTrue(is_neut)
+
 
 
 

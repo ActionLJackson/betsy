@@ -1918,6 +1918,143 @@ def attach_covers_telemetry(rows):
     attach_composite_scores(rows)
 
 
+_WATCHDOG_SUMMARY_CACHE = {"ts": 0.0, "data": {}}
+_SWAC_MEAC_KEYWORDS = (
+    "alabama a&m", "alabama st", "alcorn", "arkansas-pine bluff", "pine bluff",
+    "bethune-cookman", "bethune cookman", "florida a&m", "grambling", "jackson st",
+    "mississippi valley", "mvsu", "prairie view", "texas southern", "southern u",
+    "howard", "morgan st", "norfolk st", "delaware st", "coppin st",
+    "md-eastern shore", "maryland-eastern shore", "umes", "nc central", "n.c. central",
+    "south carolina st", "sc state", "stonehill", "le moyne", "mercyhurst", "west georgia",
+)
+
+
+def _get_cached_watchdog_context() -> dict:
+    import json
+    import time
+    from pathlib import Path
+
+    now_ts = time.time()
+    if (now_ts - _WATCHDOG_SUMMARY_CACHE["ts"]) < 60.0:
+        return _WATCHDOG_SUMMARY_CACHE["data"]
+    summary = {}
+    try:
+        repo_root = Path(__file__).resolve().parent.parent.parent
+        hs_path = repo_root / "health_summary.json"
+        if hs_path.is_file():
+            summary = json.loads(hs_path.read_text(encoding="utf-8"))
+    except Exception:
+        summary = {}
+    _WATCHDOG_SUMMARY_CACHE["ts"] = now_ts
+    _WATCHDOG_SUMMARY_CACHE["data"] = summary if isinstance(summary, dict) else {}
+    return _WATCHDOG_SUMMARY_CACHE["data"]
+
+
+def diagnose_missing_book_feeds(raw: dict, source_badges: list) -> tuple:
+    """
+    Consults Watchdog telemetry + league coverage rules to explain why specific
+    bookmaker feeds are absent on this game (replacing redundant present-book pills),
+    and returns `(reasons_list, show_search_button_bool)`.
+    """
+    present = {str(b or "").strip().lower() for b in (source_badges or [])}
+    sport_raw = str(raw.get("sport") or "").strip().upper()
+    sp3 = sport_raw[:3]
+    is_tennis = sp3 == "TEN" or sport_raw in ("TEN", "TENNIS")
+    is_soccer = sp3 == "SOC" or sport_raw in ("SOC", "SOCCER", "MLS", "WSOC", "WORLD-CUP", "WORLDCUP")
+    is_ufc = sp3 == "UFC" or "MMA" in sport_raw
+    is_final = bool(raw.get("is_final")) or str(raw.get("status") or "").lower() in ("final", "finished", "closed")
+
+    has_dk = ("dk" in present) or any(raw.get(k) is not None for k in ("tickets_dk", "tickets_dk_ml", "tickets_dk_t"))
+    has_circa = ("circa" in present) or any(raw.get(k) is not None for k in ("tickets_circa", "tickets_circa_ml", "tickets_circa_t"))
+    has_pk = ("pikkit" in present) or bool(raw.get("pk_id")) or any(raw.get(k) is not None for k in ("tickets_pk", "tickets_pk_ml", "tickets_pk_t"))
+    has_covers = ("covers" in present) or any(raw.get(k) is not None for k in ("tickets_covers", "tickets_covers_ml", "tickets_covers_t"))
+    has_sbd = ("sbd" in present) or any(raw.get(k) is not None for k in ("tickets_sbd", "tickets_sbd_ml", "tickets_sbd_t"))
+    has_pp = ("playerprops" in present) or ("pp" in present) or any(raw.get(k) is not None for k in ("tickets_pp", "tickets_pp_ml", "tickets_pp_t"))
+
+    watchdog = _get_cached_watchdog_context()
+    logs_meta = (watchdog.get("cron_and_logs") or {}).get("logs") or {}
+
+    def _log_has_error(log_name: str) -> bool:
+        entry = logs_meta.get(log_name) or {}
+        return bool(entry.get("errors_found") or entry.get("last_error"))
+
+    match_blob = f"{raw.get('away_team') or ''} {raw.get('home_team') or ''}".lower()
+    is_swac_or_low_major = sp3 in ("CBB", "CFB") and any(kw in match_blob for kw in _SWAC_MEAC_KEYWORDS)
+
+    reasons = []
+    missing_searchable = False
+
+    if is_tennis or is_soccer:
+        sport_word = "Tennis" if is_tennis else "Soccer"
+        if not has_covers or not has_pp:
+            reasons.append(f"Covers & PlayerProps don't cover {sport_word}.")
+        if not has_dk:
+            if is_tennis:
+                reasons.append("DK doesn't post public splits on ATP Challenger / ITF tennis tournaments.")
+            else:
+                reasons.append("DK doesn't post splits on secondary soccer competitions (or not listed yet).")
+            missing_searchable = True
+        if not has_pk:
+            if _log_has_error("pikkit_refresh_event.log"):
+                reasons.append("Watchdog: Pikkit feed reported a sync error — auto-retrying soon.")
+            else:
+                reasons.append(f"Pikkit match splits not available yet — will try to fix soon.")
+            missing_searchable = True
+        return reasons[:3], bool(missing_searchable and not is_final)
+
+    if is_ufc:
+        if not has_covers:
+            reasons.append("Covers doesn't track UFC fight consensus splits.")
+        if not has_dk or not has_pk:
+            missing_names = [n for n, ok in (("DK", has_dk), ("Pikkit", has_pk)) if not ok]
+            reasons.append(f"{'/'.join(missing_names)} splits not available yet — will try to fix soon.")
+            missing_searchable = True
+        return reasons[:3], bool(missing_searchable and not is_final)
+
+    # Major US Team Sports (NFL, NBA, NHL, MLB, CFB, CBB, WNBA)
+    if not has_dk:
+        if is_swac_or_low_major:
+            reasons.append("DK doesn't have split data on SWAC / MEAC or extra-board matchups.")
+        elif _log_has_error("update_dk_circa_browser.log"):
+            reasons.append("Watchdog: DK/Circa browser feed reported an error — auto-recovering.")
+            missing_searchable = True
+        else:
+            reasons.append("DK splits not available yet — could be an extra-board game or naming mismatch (will try to fix soon).")
+            missing_searchable = True
+    elif not has_circa and sp3 in ("CBB", "CFB"):
+        if is_swac_or_low_major:
+            reasons.append("Circa doesn't post handle splits on SWAC / extra-board games.")
+        else:
+            missing_searchable = True
+
+    still_missing = []
+    if not has_covers:
+        still_missing.append("Covers")
+        missing_searchable = True
+    if not has_pk:
+        still_missing.append("Pikkit")
+        missing_searchable = True
+    if not has_sbd:
+        still_missing.append("SBD")
+        missing_searchable = True
+    if not has_pp:
+        still_missing.append("PlayerProps")
+        missing_searchable = True
+
+    if still_missing:
+        if len(still_missing) <= 3:
+            reasons.append(
+                f"{', '.join(still_missing)} not available yet — will try to fix soon."
+            )
+        else:
+            reasons.append(
+                f"{len(still_missing)} feeds ({', '.join(still_missing[:3])}…) not matched yet — will try to fix soon."
+            )
+
+    # Even on finished historical games, show reasons if feeds were missing; show live search button when any feed is missing
+    return reasons[:3], bool(missing_searchable)
+
+
 def normalize_board_row(raw):
     markets = [build_market(raw, spec) for spec in MARKET_SPECS]
     source_badges = []
@@ -1925,6 +2062,7 @@ def normalize_board_row(raw):
         for source in market["sources"]:
             if source["label"] not in source_badges:
                 source_badges.append(source["label"])
+    missing_feed_reasons, show_search_matching_btn = diagnose_missing_book_feeds(raw, source_badges)
 
     row_date = raw.get("date")
     if isinstance(row_date, str):
@@ -2099,6 +2237,8 @@ def normalize_board_row(raw):
         "volume_glow_class": "volume-glow-1m" if max(_safe_money_float(raw.get("total_wagered_pk")), _safe_money_float(raw.get("wager_sum")), _safe_money_float(raw.get("total_wagered_jc"))) >= 1000000.0 else ("volume-glow-100k" if max(_safe_money_float(raw.get("total_wagered_pk")), _safe_money_float(raw.get("wager_sum")), _safe_money_float(raw.get("total_wagered_jc"))) >= 100000.0 else ("volume-glow-30k" if max(_safe_money_float(raw.get("total_wagered_pk")), _safe_money_float(raw.get("wager_sum")), _safe_money_float(raw.get("total_wagered_jc"))) >= 30000.0 else "volume-glow-none")),
         "markets": markets,
         "source_badges": source_badges,
+        "missing_feed_reasons": missing_feed_reasons,
+        "show_search_matching_btn": show_search_matching_btn,
         "total_wagered_pk": _format_money(raw.get("total_wagered_pk")),
         "num_bets_pk": _format_count(raw.get("num_bets_pk")),
         "best_signal": best_signal(markets),
@@ -2305,6 +2445,194 @@ def _lm_side_name(raw, market_key, lm_pct):
     if not team:
         return "Home" if lm_pct > 0 else "Away"
     return team.split()[-1] if len(team) > 14 else team
+
+
+# Empirical Circa Sharp Wall (|gap| >= 25%) win rates computed across Betsy's historical DB
+_CIRCA_WALL_EMPIRICAL_RATES = {
+    ("NBA", "total", True): "60.6%",
+    ("NBA", "total", False): "54.4%",
+    ("NBA", "spread", True): "51.6%",
+    ("NBA", "spread", False): "49.3%",
+    ("WNB", "spread", True): "64.2%",
+    ("WNB", "spread", False): "64.2%",
+    ("WNB", "total", True): "54.9%",
+    ("WNB", "total", False): "54.9%",
+    ("CFB", "spread", True): "55.6%",
+    ("CFB", "spread", False): "50.3%",
+    ("CFB", "total", True): "51.1%",
+    ("CFB", "total", False): "47.8%",
+    ("NFL", "spread", True): "53.3%",
+    ("NFL", "spread", False): "48.1%",
+    ("NFL", "total", True): "53.4%",
+    ("NFL", "total", False): "53.4%",
+    ("CBB", "total", True): "52.2%",
+    ("CBB", "total", False): "52.2%",
+    ("CBB", "spread", True): "49.4%",
+    ("CBB", "spread", False): "49.4%",
+    ("MLB", "total", True): "50.7%",
+    ("MLB", "total", False): "50.1%",
+    ("MLB", "spread", True): "48.8%",
+    ("MLB", "spread", False): "48.8%",
+    ("NHL", "total", True): "48.8%",
+    ("NHL", "total", False): "48.3%",
+    ("NHL", "spread", True): "34.7%",
+    ("NHL", "spread", False): "34.7%",
+}
+
+
+def _build_market_pattern_note(
+    raw: dict,
+    market_key: str,
+    sources: list,
+    combined_gap,
+    avg_gap,
+    lm_pct,
+    is_public_rlm: bool,
+    retail_pub_pct,
+    retail_pub_side,
+    left_side_short: str,
+    right_side_short: str,
+    line_value,
+    display_line_label: str,
+) -> str:
+    """
+    Synthesizes a concise, empirically grounded market-microstructure comment for each
+    board square (Spread, Moneyline, Total), highlighting Circa Sharp Walls with sport
+    win rates, NHL 1P Over + Full-Game Under profiles, heavy ML chalk caveats, and
+    undecided markets with potential 💎 diamonds in the rough.
+    """
+    sport_raw = str(raw.get("sport") or "").strip().upper()
+    sp3 = sport_raw[:3] or "PRO"
+    sport_disp = "WNBA" if sp3 == "WNB" else (sport_raw if len(sport_raw) <= 4 else sp3)
+    mkt_disp = "totals" if market_key == "total" else ("spreads" if market_key == "spread" else "moneylines")
+
+    if not sources:
+        return "⏳ Splits pending from book feeds — line posted, check back closer to game time."
+
+    if len(sources) == 1:
+        s0 = sources[0]
+        return f"📡 Early 1-book read ({s0.get('label', 'Book')}) — waiting on cross-book splits to confirm directional edge."
+
+    by_key = {s.get("key"): s for s in sources if s.get("key")}
+    circa = by_key.get("circa")
+    pikkit = by_key.get("pikkit")
+    dk = by_key.get("dk")
+
+    def _side_for_gap(g_val: float) -> str:
+        return left_side_short if g_val < 0 else right_side_short
+
+    # 1. NHL Totals special historical pattern: 1P Over + Full-Game Under vs synchronized Over
+    if sp3 == "NHL" and market_key == "total":
+        cg = float(combined_gap or 0.0)
+        circa_g = float(circa["gap"]) if (circa and circa.get("gap") is not None) else 0.0
+        pk_g = float(pikkit["gap"]) if (pikkit and pikkit.get("gap") is not None) else 0.0
+        if (retail_pub_side == "right" and (retail_pub_pct or 0) >= 58 and (cg <= -14.0 or circa_g <= -18.0)):
+            return (
+                f"🏒 NHL Totals pattern: {retail_pub_pct}% retail Over tickets met by sharp Under handle — "
+                f"looks like a 1P Over + Full-Game Under setup when comparing historical comps."
+            )
+        if cg >= 28.0 and (circa_g >= 15.0 or pk_g >= 15.0):
+            return (
+                "🏒 NHL Totals pattern: Synchronized sharp Over handle across books — "
+                "historically favors 1P Over & full-game 60-min Over pace."
+            )
+
+    # 2. Heavy Moneyline Chalk Distortion (`|ML| >= 400`)
+    if market_key == "moneyline" and line_value is not None:
+        try:
+            ml_f = abs(float(line_value))
+            if ml_f >= 400:
+                return (
+                    f"💡 Heavy {display_line_label} ML price: a handful of dog slips skew cash % sharply — "
+                    f"cross-check Spread & Team Total rather than raw ML %."
+                )
+        except (ValueError, TypeError):
+            pass
+
+    # 3. Sharp-vs-Sharp Tug-of-War (Circa vs Pikkit/DK opposing >= 18% each)
+    if circa and circa.get("gap") is not None and abs(float(circa["gap"])) >= 18.0:
+        cg_circa = float(circa["gap"])
+        for opp_s in (pikkit, dk):
+            if opp_s and opp_s.get("gap") is not None and abs(float(opp_s["gap"])) >= 18.0:
+                opp_g = float(opp_s["gap"])
+                if (cg_circa < 0) != (opp_g < 0):
+                    return (
+                        f"⚔️ Sharp tug-of-war: Circa leans {_side_for_gap(cg_circa)} while {opp_s['label']} "
+                        f"backs {_side_for_gap(opp_g)} — split rooms, look for a 💎 live entry."
+                    )
+
+    # 4. Circa Sharp Wall (`|Circa gap| >= 24%`) with empirical sport %
+    if circa and circa.get("gap") is not None and abs(float(circa["gap"])) >= 24.0 and market_key in ("spread", "total"):
+        cg_circa = float(circa["gap"])
+        circa_side = _side_for_gap(cg_circa)
+        aligned = bool(combined_gap is not None and abs(float(combined_gap)) >= 50.0 and (float(combined_gap) < 0) == (cg_circa < 0))
+        emp_pct = _CIRCA_WALL_EMPIRICAL_RATES.get((sp3, market_key, aligned)) or _CIRCA_WALL_EMPIRICAL_RATES.get((sp3, market_key, False))
+        pct_tag = circa.get("cas_short_pct", "").split(" ")[0]
+        pct_paren = f" ({pct_tag})" if pct_tag else ""
+        if sp3 == "CBB" and market_key == "spread":
+            dk_ok = bool(dk and dk.get("gap") is not None and (float(dk["gap"]) < 0) == (cg_circa < 0) and abs(float(dk["gap"])) >= 10.0)
+            pk_ok = bool(pikkit and pikkit.get("gap") is not None and (float(pikkit["gap"]) < 0) == (cg_circa < 0) and abs(float(pikkit["gap"])) >= 5.0)
+            if dk_ok and pk_ok:
+                return f"🧱 Circa Sharp Wall on {circa_side}{pct_paren}: solo CBB walls are 49.4%, but jump to 64.8% with DK + Pikkit aligned here."
+            return f"🧱 Circa Sharp Wall on {circa_side}{pct_paren}: solo CBB spread walls are {emp_pct or '49.4%'} — best paired with DK + Pikkit."
+        if sp3 == "NHL" and market_key == "spread":
+            return f"🧱 Circa puck-line wall on {circa_side}{pct_paren}: {emp_pct or '34.7%'} ATS due to ±1.5 juice — prefer ML or 60-min regulation."
+        if emp_pct:
+            align_txt = " when multi-book aligned" if aligned else ""
+            return f"🧱 Looks like a Circa Sharp Wall on {circa_side}{pct_paren} — those hit {emp_pct} in {sport_disp} {mkt_disp}{align_txt}."
+
+    # 5. CBB 150+ High-Tempo Under Profile
+    if sp3 == "CBB" and market_key == "total" and line_value is not None and combined_gap is not None:
+        try:
+            if float(line_value) >= 150.0 and float(combined_gap) <= -40.0:
+                pub_txt = f" against {retail_pub_pct}% Over tickets" if (retail_pub_side == "right" and retail_pub_pct) else ""
+                return f"🏀 High-tempo 150+ CBB total drawing multi-book Under money{pub_txt} (58.9% historical Under rate)."
+        except (ValueError, TypeError):
+            pass
+
+    # 6. Undecided Market (`|combined_gap| <= 24`) — Check for a 💎 Diamond in the Rough!
+    cg_abs = abs(float(combined_gap)) if combined_gap is not None else 0.0
+    valid_gaps = [s for s in sources if s.get("gap") is not None]
+    if cg_abs <= 24.0:
+        top_outlier = max(valid_gaps, key=lambda x: abs(float(x["gap"])), default=None)
+        if top_outlier and abs(float(top_outlier["gap"])) >= 20.0:
+            og = float(top_outlier["gap"])
+            rlm_sfx = " + RLM" if is_public_rlm else ""
+            return (
+                f"💎 Looks like a very undecided market overall, but {top_outlier['label']} "
+                f"({og:+.0f}% gap{rlm_sfx}) could be a diamond in the rough on {_side_for_gap(og)}."
+            )
+        if is_public_rlm and lm_pct is not None:
+            lm_side = left_side_short if float(lm_pct) < 0 else right_side_short
+            return (
+                f"💎 Very undecided split totals, but {float(lm_pct):+.1f}% RLM steaming toward "
+                f"{lm_side} hints at a quiet diamond in the rough."
+            )
+        return (
+            f"⚖️ Very undecided market across {len(sources)} books — tight two-way split, "
+            f"check 1H/Team Total derivatives for a 💎 in the rough."
+        )
+
+    # 7. Unanimous / Multi-Book Sharp Sweep (`>= 4` books leaning same direction)
+    sharp_dir_left = float(combined_gap) < 0
+    same_dir_books = [
+        s for s in valid_gaps
+        if float(s["gap"]) != 0 and ((float(s["gap"]) < 0) == sharp_dir_left)
+    ]
+    sharp_target = left_side_short if sharp_dir_left else right_side_short
+    rlm_clause = " backed by RLM" if is_public_rlm else ""
+    if len(same_dir_books) >= 4 and cg_abs >= 55.0:
+        return (
+            f"🔥 {len(same_dir_books)}-book sharp wall on {sharp_target}{rlm_clause} "
+            f"(Tot {float(combined_gap):+.0f}) — broad cross-market handle agreement."
+        )
+
+    # 8. Clean directional read for standard moderate leans
+    avg_str = f"{float(avg_gap):+.1f}/src" if avg_gap is not None else ""
+    return (
+        f"📊 Directional {len(same_dir_books)}/{len(sources)}-book lean toward {sharp_target}"
+        f"{f' ({avg_str})' if avg_str else ''}{rlm_clause} — compare against live/1H price."
+    )
 
 
 def build_market(raw, spec):
@@ -2850,6 +3178,22 @@ def build_market(raw, spec):
     # Sort cascading bars from largest pressure at the top to smallest at the bottom
     sources.sort(key=lambda item: item.get("eff_score", -99.0), reverse=True)
 
+    pattern_note = _build_market_pattern_note(
+        raw=raw,
+        market_key=spec["key"],
+        sources=sources,
+        combined_gap=combined_gap,
+        avg_gap=avg_gap,
+        lm_pct=lm_pct,
+        is_public_rlm=is_public_rlm,
+        retail_pub_pct=retail_pub_pct,
+        retail_pub_side=retail_pub_side,
+        left_side_short=left_side_short,
+        right_side_short=right_side_short,
+        line_value=line_value,
+        display_line_label=display_line_label,
+    )
+
     return {
         "key": spec["key"],
         "label": spec["label"],
@@ -2867,6 +3211,7 @@ def build_market(raw, spec):
         "sharp_pick": sharp_pick,
         "sharp_pick_label": sharp_pick_label(sharp_pick, raw),
         "sharp_reason": sharp_reason(spec["key"], combined_gap),
+        "pattern_note": pattern_note,
         "line": line_value,
         "raw_line_label": raw_line_label,
         "line_label": display_line_label,
@@ -8109,8 +8454,10 @@ def sanitize_board_row_for_public(row):
     if not row:
         return row
 
-    # 1. Remove left-corner source pills and syndicate volume pill
+    # 1. Remove left-corner source pills, missing-feed diagnostics, and syndicate volume pill
     row["source_badges"] = []
+    row["missing_feed_reasons"] = []
+    row["show_search_matching_btn"] = False
     row["total_wagered_pk"] = "-"
     row["num_bets_pk"] = "-"
 
@@ -8220,8 +8567,8 @@ def sanitize_board_row_for_public(row):
             if orig_key in PUBLIC_SOURCE_MAP:
                 src["key"] = PUBLIC_SOURCE_MAP[orig_key]
 
-        # Sanitize sharp reason and decision tree badges/titles (replace DK/Circa/Pikkit/SBD/PlayerProps/MGM/Covers references)
-        for text_key in ("sharp_reason", "dt_leaf_title", "dt_leaf_badge", "combined_badge", "lm_box_tooltip", "lm_tooltip", "composite_tooltip"):
+        # Sanitize sharp reason, pattern note, and decision tree badges/titles
+        for text_key in ("sharp_reason", "pattern_note", "dt_leaf_title", "dt_leaf_badge", "combined_badge", "lm_box_tooltip", "lm_tooltip", "composite_tooltip"):
             if market.get(text_key):
                 market[text_key] = sanitize_public_book_text(market[text_key])
 

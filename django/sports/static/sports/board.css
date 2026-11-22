@@ -583,6 +583,22 @@ select {
     min-width: 13rem;
 }
 
+.board-table tr.game-row-target {
+    height: 1px;
+}
+
+.board-table td:not(.game-cell) {
+    height: 100%;
+    vertical-align: top;
+}
+
+.board-table td:not(.game-cell) > .market-card {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    box-sizing: border-box;
+}
+
 .sources-cell {
     width: 11.5rem;
     min-width: 9.5rem;

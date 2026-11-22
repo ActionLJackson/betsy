@@ -131,6 +131,11 @@ urlpatterns = [
         name='find_similar_historical_games_api',
     ),
     path(
+        'api/games/<int:sports_data_id>/search-matching-data/',
+        views.search_matching_game_data_api,
+        name='search_matching_game_data_api',
+    ),
+    path(
         'api/games/<int:sports_data_id>/live-telemetry/',
         views.game_live_telemetry_api,
         name='game_live_telemetry_api',
