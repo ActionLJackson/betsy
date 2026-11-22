@@ -430,9 +430,20 @@ def get_postgres_metrics():
                 healed = 0
                 healed_tennis = 0
                 if sub_pid is None:
-                    # 1. Auto-heal subscriber-local team_translations rows (id >= 50000000) that block betsy_data_sub
-                    cur.execute("DELETE FROM sports.team_translations WHERE id >= 50000000;")
-                    healed = cur.rowcount or 0
+                    # 1. Auto-heal subscriber-local rows (id >= 50000000) across published serial-PK tables
+                    for pub_tbl in (
+                        "sports.team_translations",
+                        "sports.pikkit_prop_markets",
+                        "sports.pikkit_search_misses",
+                        "sports.agy_start_time_attempts",
+                        "sports.game_referees",
+                        "sports.referee_stats",
+                    ):
+                        try:
+                            cur.execute(f"DELETE FROM {pub_tbl} WHERE id >= 50000000;")
+                            healed += cur.rowcount or 0
+                        except Exception:
+                            conn.rollback()
                     # 2. Auto-heal subscriber-local sports.tennis rows that collide with publisher sports.tennis
                     try:
                         pub_conn = psycopg2.connect("dbname='sports' user='postgres' host='127.0.0.1' port='15432' connect_timeout=4")
