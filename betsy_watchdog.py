@@ -428,19 +428,39 @@ def get_postgres_metrics():
             for srow in subs:
                 sub_pid = srow["pid"]
                 healed = 0
+                healed_tennis = 0
                 if sub_pid is None:
-                    # Auto-heal subscriber-local team_translations rows (id >= 50000000) that block betsy_data_sub
+                    # 1. Auto-heal subscriber-local team_translations rows (id >= 50000000) that block betsy_data_sub
                     cur.execute("DELETE FROM sports.team_translations WHERE id >= 50000000;")
                     healed = cur.rowcount or 0
-                    if healed > 0:
+                    # 2. Auto-heal subscriber-local sports.tennis rows that collide with publisher sports.tennis
+                    try:
+                        pub_conn = psycopg2.connect("dbname='sports' user='postgres' host='127.0.0.1' port='15432' connect_timeout=4")
+                        with pub_conn.cursor() as pcur:
+                            pcur.execute(
+                                "SELECT id, home_team, away_team, date FROM sports.tennis WHERE date >= CURRENT_DATE - INTERVAL '3 days' OR created_at >= NOW() - INTERVAL '3 days'"
+                            )
+                            for pid, ht, at, dt in pcur.fetchall():
+                                cur.execute(
+                                    "DELETE FROM sports.tennis WHERE id = %s OR (home_team = %s AND away_team = %s AND date = %s)",
+                                    (pid, ht, at, dt),
+                                )
+                                healed_tennis += cur.rowcount or 0
+                        pub_conn.close()
+                    except Exception:
+                        pass
+                    if healed > 0 or healed_tennis > 0:
                         conn.commit()
-                        print(f"[watchdog] Auto-healed {healed} subscriber-local sports.team_translations row(s) blocking {srow['subname']}")
+                        print(
+                            f"[watchdog] Auto-healed {healed} team_translations and {healed_tennis} sports.tennis subscriber conflict row(s) blocking {srow['subname']}"
+                        )
                 data["logical_subscriptions"].append({
                     "subname": srow["subname"],
                     "pid": sub_pid,
                     "received_lsn": srow["received_lsn"],
                     "latest_end_lsn": srow["latest_end_lsn"],
                     "auto_healed_translations": healed,
+                    "auto_healed_tennis": healed_tennis,
                 })
         except Exception:
             pass
@@ -927,9 +947,20 @@ def evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=None):
                 "message": f"⚠️ RECOVERED: Chrome remote debugging session on port {chrome_status.get('port', 9222)} crashed or shut down; automatically restored via 'source open_chrome_linux.sh'.",
             })
 
-    # 8. Unconfirmed 00:00:00 placeholder start times
+    # 8. Logical replication health + Unconfirmed 00:00:00 placeholder start times
+    logical_subs = pg.get("logical_subscriptions") or []
+    is_logical_subscriber = len(logical_subs) > 0
+    for lsub in logical_subs:
+        if lsub.get("pid") is None:
+            warnings.append({
+                "key": f"pg:logical_sub_down:{lsub.get('subname')}",
+                "level": "critical",
+                "category": "database",
+                "message": f"CRITICAL: PostgreSQL logical replication subscription '{lsub.get('subname')}' apply worker is DOWN (conflict or tunnel disconnect).",
+            })
+
     placeholder_games = pg.get("placeholder_start_times", [])
-    if placeholder_games:
+    if placeholder_games and not is_logical_subscriber:
         sample_names = [f"{g['away_team']} @ {g['home_team']}" for g in placeholder_games[:3]]
         sample_str = ", ".join(sample_names)
         if len(placeholder_games) > 3:
@@ -979,8 +1010,12 @@ def resolve_unfindable_tennis_placeholders(pg, dry_run=False):
     are archived by running archive_unlinked_tennis.py (moves unlinked tennis to sports.tennis).
     Archived games are removed from pg['placeholder_start_times'] so they do not alert.
 
-    Returns the number of tennis games archived.
+    Never runs on a PostgreSQL logical replication subscriber (e.g. Lightsail replica),
+    because mutating sports.data / sports.tennis on the subscriber causes replication conflicts
+    when the publisher archives the same rows.
     """
+    if pg.get("logical_subscriptions"):
+        return 0
     placeholders = pg.get("placeholder_start_times") or []
     state = load_state()
     first_seen = state.setdefault("placeholder_first_seen", {})

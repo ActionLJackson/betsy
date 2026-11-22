@@ -8,7 +8,7 @@ What is recorded & where:
 1. Raw Gzipped HTML Archive (`data_lake/covers/raw_html/<YYYY>/<league>/<YYYY-MM-DD>/*.html.gz`):
    - `sides_overall.html.gz`    : Public (`overall`) Side/ML % & pick counts + lines + `contest_uuid`
    - `sides_top10pct.html.gz`   : Top 10% Leaderboard (`top10pct`) Side/ML % & pick counts
-   - `sides_expert.html.gz`     : Covers Experts (`expert`) Side/ML % & pick counts
+   - `sides_expert.html.gz`     : Covers Experts (`expert`) Side/ML % & pick counts3
    - `totals_overall.html.gz`   : Public (`overall`) Over/Under % & pick counts + total line
    - `totals_top10pct.html.gz`  : Top 10% Leaderboard (`top10pct`) Over/Under % & pick counts
    - `totals_expert.html.gz`    : Covers Experts (`expert`) Over/Under % & pick counts
