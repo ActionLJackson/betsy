@@ -7395,6 +7395,9 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         self.assertTrue(is_neut)
 
     def test_selective_pattern_note_balancing_and_pattern_compare_view(self):
+        from django.contrib.auth.models import User
+        from django.db import connection
+        from sports.models import UserProfile
         from .board import normalize_board_row, balance_row_market_notes
 
         # 1. Exact Utah ST Aggies @ Oregon ST Beavers row height balancing:
