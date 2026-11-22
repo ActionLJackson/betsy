@@ -6,7 +6,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from django.db import connection
+from django.db import connection, transaction
 from django.utils import timezone
 
 
@@ -684,7 +684,7 @@ def get_team_alias_map():
         return _TEAM_ALIAS_MEMO["map"]
     mapping = {}
     try:
-        with connection.cursor() as cur:
+        with transaction.atomic(), connection.cursor() as cur:
             cur.execute("SELECT sport, team_key, full_display, search_aliases FROM sports.team_search_aliases;")
             for sp, tkey, disp, al in cur.fetchall():
                 mapping[(sp, tkey)] = (disp or "", al or "")
@@ -7579,7 +7579,7 @@ def get_top3_r_models_for_sport(sport):
             ("kimi", "score_kimi"),
         ]
         try:
-            with connection.cursor() as cursor:
+            with transaction.atomic(), connection.cursor() as cursor:
                 for sp_cand in ("CBB", "CFB", "NBA", "NFL", "NHL", "MLB", "WNBA", "TEN"):
                     corrs = []
                     for m_name, col in model_cols:
