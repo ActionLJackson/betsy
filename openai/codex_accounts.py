@@ -304,7 +304,7 @@ def mark_codex_working() -> bool:
     """
     Called when a Codex CLI invocation succeeds.
     If a Codex rate-limit / quota warning was active:
-      1. Deletes the last warning message(s) from #betsy-watchfrog.
+      1. Sends a message that codex rate-limit has been reset to #betsy-watchfrog
       2. Resets warning_sent = False so a future outage can alert once again.
       3. Clears cooldown on the active account.
     """
