@@ -12,6 +12,7 @@
 }
 .prop-breadcrumb {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
     font-size: 0.85rem;
@@ -330,13 +331,14 @@
         {% if is_effective_admin %}
             <a href="{% url 'props_board' %}">🎯 Player Props Hub</a>
             <span>/</span>
-            <a href="{% url 'vsin_picks' %}">VSiN Picks</a>
-            <span>/</span>
+            <a href="{% url 'vsin_picks' %}">VSiN Specialists</a>
         {% else %}
             <a href="{% url 'gpt_plays_fades' %}">🚀 Betsy GPT Plays &amp; Fades</a>
-            <span>/</span>
         {% endif %}
-        <span>Pick #{{ pick.mid }}</span>
+        {% if source_article_url %}
+            <span style="color: #64748b;">·</span>
+            <span>from: <a href="{{ source_article_url }}" target="_blank" rel="noopener noreferrer">{{ source_article_label }} ↗</a></span>
+        {% endif %}
         <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#props-pikkit-dk-fd-edge" style="margin-left: auto; font-weight: 700;">📖 Glossary</a>
     </div>
 

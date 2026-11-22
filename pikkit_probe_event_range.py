@@ -358,6 +358,9 @@ def find_matching_dk_game(db_cur, parsed, translations=None):
             OR tickets_circa IS NOT NULL
             OR tickets_sbd IS NOT NULL
             OR cash_pp IS NOT NULL
+            OR tickets_dk IS NOT NULL
+            OR tickets_covers IS NOT NULL
+            OR is_final IS TRUE
             OR start_time_confirmed IS TRUE
         )
           AND date::date BETWEEN %s::date - 1 AND %s::date + 1

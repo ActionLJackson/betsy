@@ -1146,10 +1146,11 @@ def upsert_jd_picks_to_db(
     parsed_picks: list[dict],
     target_date: str,
     slack_ts: float | None = None,
+    source_url: str | None = None,
 ) -> list[int]:
     """
     Upserts all of JD's qualifying 1+ unit plays & props into `temp.picks` (`expert_name='Jonathan Davis'`,
-    `sport='NHL'`, linked `sports_data_id`, `slack_message_id`).
+    `sport='NHL'`, linked `sports_data_id`, `slack_message_id`, `source_url`).
     Reuses existing `mid` when `vsingameid` already exists so `mid` links remain stable.
     """
     upserted_mids: list[int] = []
@@ -1168,18 +1169,19 @@ def upsert_jd_picks_to_db(
             """
             INSERT INTO temp.picks (
                 mid, vsingameid, sport, expert_name, pick_text, prop,
-                sports_data_id, slack_message_id
+                sports_data_id, slack_message_id, source_url
             )
-            VALUES (%s, %s, 'NHL', 'Jonathan Davis', %s, %s, %s, %s)
+            VALUES (%s, %s, 'NHL', 'Jonathan Davis', %s, %s, %s, %s, %s)
             ON CONFLICT (mid) DO UPDATE SET
                 vsingameid = COALESCE(NULLIF(temp.picks.vsingameid, ''), EXCLUDED.vsingameid),
                 pick_text = EXCLUDED.pick_text,
                 prop = EXCLUDED.prop,
                 sports_data_id = COALESCE(EXCLUDED.sports_data_id, temp.picks.sports_data_id),
                 slack_message_id = COALESCE(EXCLUDED.slack_message_id, temp.picks.slack_message_id),
+                source_url = COALESCE(NULLIF(EXCLUDED.source_url, ''), temp.picks.source_url),
                 modified_at = NOW()
             """,
-            (mid, vsingameid, pick_text, is_prop, sd_id, slack_ts),
+            (mid, vsingameid, pick_text, is_prop, sd_id, slack_ts, source_url),
         )
         p["mid"] = mid
         p["vsingameid"] = vsingameid
@@ -2661,6 +2663,7 @@ def run_jd_monitor(
     force_reanalyze: bool = False,
     force_post: bool = False,
     dry_run: bool = False,
+    source_url: str | None = None,
 ) -> int:
     """
     End-to-end JD pipeline (identical flow to sicscore_picks.py + monitor_chao.py):
@@ -2745,7 +2748,17 @@ def run_jd_monitor(
         f"[monitor_jd] Extracted {len(parsed_picks)} qualifying ≥1u JD pick(s) "
         f"(and {len(sub_1u_raw)} sub-1u sprinkle(s)) for slate date {target_date}."
     )
-    upsert_jd_picks_to_db(cur, parsed_picks, target_date=target_date, slack_ts=slack_ts_float)
+    eff_source_url = (source_url or "").strip() or None
+    if not eff_source_url:
+        try:
+            jd_link_p = REPO_DIR / "last_jd_link.html"
+            if jd_link_p.is_file():
+                cand_u = jd_link_p.read_text(encoding="utf-8").strip()
+                if cand_u.startswith(("http://", "https://")):
+                    eff_source_url = cand_u
+        except Exception:
+            pass
+    upsert_jd_picks_to_db(cur, parsed_picks, target_date=target_date, slack_ts=slack_ts_float, source_url=eff_source_url)
     extra_by_mid = {p["mid"]: p for p in parsed_picks if p.get("mid")}
 
     try:
@@ -3087,6 +3100,7 @@ def main():
                     force_reanalyze=args.force_reanalyze,
                     force_post=args.force_post,
                     dry_run=args.dry_run,
+                    source_url=current_url,
                 )
 
                 if not args.dry_run:

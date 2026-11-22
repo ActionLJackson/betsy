@@ -7633,6 +7633,163 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         self.assertNotContains(resp_pub, "Circa Sharp Wall")
 
 
+class SimilarHistoricalGamesCoverageTests(TestCase):
+    def test_missing_pikkit_penalized_and_covers_na_for_cbb_ml(self):
+        import json
+        from unittest.mock import patch
+        from django.contrib.auth.models import User
+        from django.db import connection
+        from sports.models import UserProfile
+
+        with connection.cursor() as cur:
+            cur.execute("CREATE SCHEMA IF NOT EXISTS sports;")
+            cur.execute("DROP TABLE IF EXISTS sports.data;")
+            cur.execute(
+                """
+                CREATE TABLE sports.data (
+                    id integer PRIMARY KEY,
+                    sport text,
+                    date timestamp without time zone,
+                    away_team text,
+                    home_team text,
+                    is_final boolean DEFAULT false,
+                    is_overtime boolean DEFAULT false,
+                    away_score numeric(6,2),
+                    home_score numeric(6,2),
+                    away_reg_score integer,
+                    home_reg_score integer,
+                    line_spread_dk double precision,
+                    line_moneyline_dk double precision,
+                    line_total_dk double precision,
+                    close_spread_pk double precision,
+                    close_ml_pk double precision,
+                    close_total_pk double precision,
+                    close double precision,
+                    close_ml double precision,
+                    close_t double precision,
+                    total double precision,
+                    total_wagered_pk double precision,
+                    num_bets_pk integer,
+                    lm_spread_change_pk double precision,
+                    lm_ml_change_pk double precision,
+                    lm_total_change_pk double precision,
+                    tickets_circa numeric, cash_circa numeric,
+                    tickets_dk integer, cash_dk integer,
+                    tickets_covers integer, top10_covers integer,
+                    tickets_pk integer, cash_pk integer,
+                    tickets_mgm integer, cash_mgm integer,
+                    tickets_sbd numeric, cash_sbd numeric,
+                    tickets_pp integer, cash_pp integer,
+                    tickets_a integer, cash_a integer,
+                    tickets_circa_ml numeric, cash_circa_ml numeric,
+                    tickets_dk_ml integer, cash_dk_ml integer,
+                    tickets_covers_ml integer, top10_covers_ml integer,
+                    tickets_pk_ml integer, cash_pk_ml integer,
+                    tickets_mgm_ml integer, cash_mgm_ml integer,
+                    tickets_sbd_ml numeric, cash_sbd_ml numeric,
+                    tickets_pp_ml integer, cash_pp_ml integer,
+                    tickets_a_ml integer, cash_a_ml integer,
+                    tickets_circa_t numeric, cash_circa_t numeric,
+                    tickets_dk_t integer, cash_dk_t integer,
+                    tickets_covers_t integer, top10_covers_t integer,
+                    tickets_pk_t integer, cash_pk_t integer,
+                    tickets_mgm_t integer, cash_mgm_t integer,
+                    tickets_sbd_t numeric, cash_sbd_t numeric,
+                    tickets_pp_t integer, cash_pp_t integer,
+                    tickets_a_t integer, cash_a_t integer
+                );
+                """
+            )
+            cur.execute(
+                """
+                INSERT INTO sports.data (
+                    id, sport, date, away_team, home_team, is_final, away_score, home_score,
+                    line_spread_dk, line_moneyline_dk, line_total_dk,
+                    tickets_dk_ml, cash_dk_ml, tickets_circa_ml, cash_circa_ml,
+                    tickets_sbd_ml, cash_sbd_ml, tickets_pp_ml, cash_pp_ml,
+                    tickets_pk_ml, cash_pk_ml, total_wagered_pk, lm_ml_change_pk,
+                    tickets_covers, top10_covers
+                ) VALUES
+                (994001, 'CBB', '2026-11-21 23:00:00', 'Washington State', 'Duke', FALSE, NULL, NULL,
+                 -25.0, -8000, 155.5, 50, 50, 50, 50, 10, 8, 10, 87, 85, 100, 124473, 14.4, 50, 69),
+                (994002, 'CBB', '2026-11-17 19:00:00', 'Lafayette', 'Syracuse', TRUE, 55, 88,
+                 -25.0, -8000, 155.5, 50, 50, 50, 50, 10, 8, 9, 96, 88, 99, 60000, 111.7, 46, 60),
+                (994003, 'CBB', '2026-11-03 18:00:00', 'Wofford', 'Tennessee', TRUE, 59, 90,
+                 -25.5, -9000, 155.5, 11, 4, 50, 50, 22, 34, 20, 86, NULL, NULL, NULL, NULL, 46, 60);
+                """
+            )
+
+        target_ctx = {
+            "id": 994001, "sport": "CBB", "away_team": "Washington State", "home_team": "Duke",
+            "line_spread_dk": -25.0, "line_moneyline_dk": -8000.0, "line_total_dk": 155.5,
+            "tickets_dk_ml": 50, "cash_dk_ml": 50, "tickets_circa_ml": 50, "cash_circa_ml": 50,
+            "tickets_sbd_ml": 10, "cash_sbd_ml": 8, "tickets_pp_ml": 10, "cash_pp_ml": 87,
+            "tickets_pk_ml": 85, "cash_pk_ml": 100, "total_wagered_pk": 124473.0, "lm_ml_change_pk": 14.4,
+            "tickets_covers": 50, "top10_covers": 69,
+        }
+        user = User.objects.create_user(username="sim_cov_user", password="pw")
+        UserProfile.objects.update_or_create(user=user, defaults={"role": "VIP"})
+        self.client.force_login(user)
+
+        url = reverse("find_similar_historical_games_api", args=[994001])
+        with patch("sports.analysis.fetch_game_context", return_value=target_ctx):
+            resp = self.client.post(
+                url,
+                data=json.dumps({"n": 5, "years": "1", "market": "moneyline", "pick": "away"}),
+                content_type="application/json",
+            )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["ok"])
+        self.assertFalse(data["covers_market_supported"])
+        self.assertEqual(data["current_profile"]["covers_gap_label"], "N/A")
+        self.assertEqual(len(data["games"]), 2)
+        # Complete Pikkit analog (994002) must rank #1 ahead of missing-Pikkit row (994003)
+        self.assertEqual(data["games"][0]["id"], 994002)
+        self.assertEqual(data["games"][0]["covers_gap_label"], "N/A")
+        self.assertNotEqual(data["games"][0]["pk_gap_label"], "—")
+
+    def test_prop_analysis_breadcrumb_specialists_and_source_article_link(self):
+        from django.contrib.auth.models import User
+        from django.db import connection
+        from sports.models import UserProfile, VsinPick
+
+        with connection.cursor() as cur:
+            cur.execute("CREATE SCHEMA IF NOT EXISTS temp;")
+            cur.execute("DROP TABLE IF EXISTS temp.picks;")
+        with connection.schema_editor() as se:
+            se.create_model(VsinPick)
+        with connection.cursor() as cur:
+            cur.execute("ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS source_url text;")
+            cur.execute(
+                """
+                INSERT INTO temp.picks (
+                    mid, vsingameid, sport, expert_name, pick_text, prop, source_url, created_at
+                ) VALUES (
+                    6180974, 'NIGEL_EPL_20261119_906676714', 'NIG', 'Nigel Seeley',
+                    'Tottenham vs Ipswich – Tottenham -1 Asian Handicap (-114)', FALSE,
+                    'https://vsin.com/soccer/epl-best-bets-and-predictions-november-21-22/',
+                    NOW()
+                );
+                """
+            )
+
+        admin_u = User.objects.create_superuser(username="admin_bc_test", email="a@b.c", password="pw")
+        UserProfile.objects.update_or_create(user=admin_u, defaults={"role": "ADMIN"})
+        self.client.force_login(admin_u)
+
+        resp = self.client.get(reverse("vsin_prop_analysis_detail", args=[6180974]))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode("utf-8")
+        self.assertIn("🎯 Player Props Hub", html)
+        self.assertIn("VSiN Specialists", html)
+        self.assertNotIn("Pick #6180974", html)
+        self.assertIn('from: <a href="https://vsin.com/soccer/epl-best-bets-and-predictions-november-21-22/"', html)
+        self.assertIn("EPL Best Bets and Predictions November 21–22", html)
+
+
+
+
 
 
 

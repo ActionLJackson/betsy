@@ -1229,7 +1229,7 @@
                                 <th title="Average Cash% - Tickets% gap per active source.">Avg/Src</th>
                                 <th title="DraftKings oriented Cash% - Tickets% gap (+ = Home/Over, - = Road/Under).">DK</th>
                                 <th title="Circa Sports sharp oriented Cash% - Tickets% gap.">Circa</th>
-                                <th title="Covers Top 10% Leaderboard vs Normal Public consensus gap.">Covers</th>
+                                <th id="similar-games-covers-th" title="Covers Top 10% Leaderboard vs Normal Public consensus gap.">Covers</th>
                                 <th title="Pikkit verified bet-slip Cash% - Tickets% gap.">Pikkit</th>
                                 <th title="Total USD handle tracked on Pikkit.">PK Vol</th>
                                 <th id="similar-games-lm-th" title="Oriented Pikkit line movement % and Reverse Line Movement flag (1-Year mode only; excluded in Multi-Year mode).">LM / RLM</th>
@@ -1782,6 +1782,14 @@
             if (lmTh) {
                 lmTh.style.display = isMultiYear ? 'none' : '';
             }
+            const coversTh = document.getElementById('similar-games-covers-th');
+            const coversUnsupported = data.covers_market_supported === false;
+            const coversNaTip = data.covers_na_reason || 'Covers does not publish this market';
+            if (coversTh) {
+                coversTh.title = coversUnsupported
+                    ? coversNaTip
+                    : 'Covers Top 10% Leaderboard vs Normal Public consensus gap.';
+            }
 
             const glowScale = data.margin_glow_scale || 14.0;
             if (marginTh && data.perspective_label) {
@@ -1861,7 +1869,7 @@
                         <td style="color: #e2e8f0; font-weight: 700;">${cp.avg_gap_label || '—'}</td>
                         <td style="font-weight: 700; color: ${gapCol(cp.dk_gap)};">${cp.dk_gap_label || '—'}</td>
                         <td style="font-weight: 700; color: ${gapCol(cp.circa_gap)};">${cp.circa_gap_label || '—'}</td>
-                        <td style="font-weight: 700; color: ${gapCol(cp.covers_gap)};">${cp.covers_gap_label || '—'}</td>
+                        <td style="font-weight: 700; color: ${coversUnsupported ? '#64748b' : gapCol(cp.covers_gap)};"${coversUnsupported ? ` title="${coversNaTip}"` : ''}>${cp.covers_gap_label || '—'}</td>
                         <td style="font-weight: 700; color: ${gapCol(cp.pk_gap)};">${cp.pk_gap_label || '—'}</td>
                         <td style="color: #93c5fd; font-weight: 700;">${cp.volume_label || '—'}</td>
                         ${cpLmCell}
@@ -1902,7 +1910,7 @@
                         <td style="color: #cbd5e1;">${g.avg_gap_label}</td>
                         <td style="font-weight: 700; color: ${gapCol(g.dk_gap)};">${g.dk_gap_label}</td>
                         <td style="font-weight: 700; color: ${gapCol(g.circa_gap)};">${g.circa_gap_label}</td>
-                        <td style="font-weight: 700; color: ${gapCol(g.covers_gap)};">${g.covers_gap_label}</td>
+                        <td style="font-weight: 700; color: ${coversUnsupported ? '#64748b' : gapCol(g.covers_gap)};"${coversUnsupported ? ` title="${coversNaTip}"` : ''}>${g.covers_gap_label}</td>
                         <td style="font-weight: 700; color: ${gapCol(g.pk_gap)};">${g.pk_gap_label}</td>
                         <td style="color: #93c5fd;">${g.volume_label}</td>
                         ${lmCell}

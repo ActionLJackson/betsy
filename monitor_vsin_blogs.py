@@ -656,6 +656,7 @@ def upsert_blog_pick_and_score_ai(
     date_str: str,
     pick_info: Dict[str, Any],
     sd_id: Optional[int],
+    source_url: Optional[str] = None,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
     """
@@ -705,15 +706,16 @@ def upsert_blog_pick_and_score_ai(
             cur.execute(
                 """
                 INSERT INTO temp.picks (
-                    mid, vsingameid, sport, expert_name, pick_text, prop, prop_source, sports_data_id
+                    mid, vsingameid, sport, expert_name, pick_text, prop, prop_source, sports_data_id, source_url
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, 'vsin_blog', %s)
+                VALUES (%s, %s, %s, %s, %s, %s, 'vsin_blog', %s, %s)
                 ON CONFLICT (mid) DO UPDATE SET
                     sports_data_id = COALESCE(EXCLUDED.sports_data_id, temp.picks.sports_data_id),
                     sport = COALESCE(temp.picks.sport, EXCLUDED.sport),
+                    source_url = COALESCE(NULLIF(EXCLUDED.source_url, ''), temp.picks.source_url),
                     modified_at = NOW()
                 """,
-                (mid, vsingameid, sport_code, expert_name, preserved_pick_text, is_prop, sd_id),
+                (mid, vsingameid, sport_code, expert_name, preserved_pick_text, is_prop, sd_id, source_url),
             )
 
         game_row = None
@@ -989,6 +991,7 @@ def run_zach_cohen_nba_blog(
                         date_str=slate_date_str,
                         pick_info=p,
                         sd_id=sd_id,
+                        source_url=url,
                         dry_run=dry_run,
                     )
                     scored_items.append(scored)
@@ -1104,6 +1107,7 @@ def run_nigel_seeley_soccer_blog(
                     date_str=pub_dt.isoformat(),
                     pick_info=p,
                     sd_id=sd_id,
+                    source_url=url,
                     dry_run=dry_run,
                 )
                 scored_items.append(scored)
@@ -1124,6 +1128,10 @@ def run_nigel_seeley_soccer_blog(
     )
 
     if not dry_run:
+        try:
+            (REPO_DIR / "last_seeley_link.txt").write_text(url.strip() + "\n", encoding="utf-8")
+        except Exception:
+            pass
         s_state.setdefault("processed_articles", {}).setdefault(url, {})["content_hash"] = content_hash
         s_state["processed_articles"][url]["processed_at"] = now_et.isoformat()
         save_state(state)

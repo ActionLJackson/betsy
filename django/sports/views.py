@@ -5843,6 +5843,8 @@ def vsin_prop_analysis_detail(request, mid):
         else "https://www.bovada.lv/sports?stake=250"
     )
 
+    source_article_url, source_article_label = _resolve_pick_source_article(pick)
+
     context = {
         "pick": pick,
         "game": game_ctx,
@@ -5866,8 +5868,119 @@ def vsin_prop_analysis_detail(request, mid):
         "discussion_history": discussion_history,
         "prop_live_telemetry": prop_live_telemetry,
         "prop_live_telemetry_url": reverse("prop_live_telemetry_api", args=[pick.mid]),
+        "source_article_url": source_article_url,
+        "source_article_label": source_article_label,
     }
     return render(request, "sports/prop_analysis.html", context)
+
+
+def _format_source_article_label(url: str) -> str:
+    """Turn an article URL into a clean readable hyperlink title."""
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    segments = [s for s in (parsed.path or "").split("/") if s]
+    slug = segments[-1] if segments else ""
+    if not slug or len(slug) < 4:
+        return f"{parsed.netloc}{parsed.path}".rstrip("/") or url
+
+    acronyms = {
+        "epl": "EPL", "nba": "NBA", "nhl": "NHL", "nfl": "NFL", "mlb": "MLB",
+        "ufc": "UFC", "cfb": "CFB", "cbb": "CBB", "wnba": "WNBA", "mls": "MLS",
+        "ucl": "UCL", "vsin": "VSiN", "ai": "AI", "atp": "ATP", "wta": "WTA",
+        "pga": "PGA", "f1": "F1", "cfl": "CFL",
+    }
+    minor_words = {"and", "for", "on", "of", "the", "to", "in", "at", "vs", "by", "with"}
+    # Keep day ranges like 21-22 joined with an en-dash before splitting words
+    normalized = re.sub(r"(\d+)-(\d+)(?=$|[-/])", r"\1–\2", slug)
+    raw_words = [w for w in normalized.split("-") if w]
+    words = []
+    for idx, w in enumerate(raw_words):
+        lw = w.lower()
+        if lw in acronyms:
+            words.append(acronyms[lw])
+        elif idx > 0 and lw in minor_words:
+            words.append(lw)
+        else:
+            words.append(w.capitalize())
+    return " ".join(words) or url
+
+
+def _resolve_pick_source_article(pick) -> tuple[str, str]:
+    """
+    Resolve the originating VSiN/specialist article URL for a `temp.picks` row:
+      1. `temp.picks.source_url` (stored in PostgreSQL and replicated to Lightsail).
+      2. `sent_vsin_blogs_state.json` (`pick_alerts[mid].url` across specialist buckets).
+      3. Latest link files (`last_seeley_link.txt`, `last_jd_link.html`, `last_somich_link.html`)
+         when the pick belongs to that specialist and was recorded within the last 7 days.
+    """
+    url = ""
+    mid = getattr(pick, "mid", None)
+    if mid is not None:
+        try:
+            with transaction.atomic(), connection.cursor() as cur:
+                cur.execute("SELECT source_url FROM temp.picks WHERE mid = %s LIMIT 1;", (mid,))
+                row = cur.fetchone()
+                if row and row[0]:
+                    cand = str(row[0]).strip()
+                    if cand.startswith(("http://", "https://")):
+                        url = cand
+        except Exception:
+            pass
+
+    repo_root = Path(settings.BASE_DIR).parent
+
+    if not url and mid is not None:
+        state_file = repo_root / "sent_vsin_blogs_state.json"
+        if state_file.is_file():
+            try:
+                st = json.loads(state_file.read_text(encoding="utf-8"))
+                if isinstance(st, dict):
+                    mid_key = str(mid)
+                    for bucket in st.values():
+                        if not isinstance(bucket, dict):
+                            continue
+                        meta = (bucket.get("pick_alerts") or {}).get(mid_key)
+                        if isinstance(meta, dict) and meta.get("url"):
+                            cand = str(meta["url"]).strip()
+                            if cand.startswith(("http://", "https://")):
+                                url = cand
+                                break
+            except Exception:
+                pass
+
+    if not url:
+        expert_low = str(getattr(pick, "expert_name", "") or "").strip().lower()
+        vsin_gid = str(getattr(pick, "vsingameid", "") or "").strip().upper()
+        created_at = getattr(pick, "created_at", None)
+        is_recent = True
+        if created_at is not None:
+            try:
+                age = timezone.now() - created_at
+                is_recent = age.days <= 7
+            except Exception:
+                is_recent = True
+
+        fallback_file = None
+        if is_recent:
+            if "seeley" in expert_low or "nigel" in expert_low or vsin_gid.startswith("NIGEL_"):
+                fallback_file = repo_root / "last_seeley_link.txt"
+            elif "jonathan davis" in expert_low or vsin_gid.startswith("JD_"):
+                fallback_file = repo_root / "last_jd_link.html"
+            elif "somich" in expert_low or vsin_gid.startswith("SOMICH_"):
+                fallback_file = repo_root / "last_somich_link.html"
+
+        if fallback_file and fallback_file.is_file():
+            try:
+                cand = fallback_file.read_text(encoding="utf-8").strip().splitlines()[0].strip()
+                if cand.startswith(("http://", "https://")):
+                    url = cand
+            except Exception:
+                pass
+
+    if not url:
+        return "", ""
+    return url, _format_source_article_label(url)
 
 
 @login_required
@@ -9771,6 +9884,23 @@ def find_similar_historical_games_api(request, sports_data_id):
     target_norm = normalize_board_row(target_raw)
     sport = (target_norm.get("sport_prefix") or target_raw.get("sport") or "").strip().upper()
 
+    # Covers Contests publishes Spread + Total for basketball/football and Moneyline + Total for MLB/NHL
+    _COVERS_SPREAD_SPORTS = {"CBB", "NBA", "WNBA", "NFL", "CFB", "CFL"}
+    _COVERS_ML_SPORTS = {"MLB", "NHL"}
+    _COVERS_ALL_SPORTS = _COVERS_SPREAD_SPORTS | _COVERS_ML_SPORTS
+    if sport not in _COVERS_ALL_SPORTS:
+        covers_market_supported = False
+        covers_na_reason = f"Covers does not publish consensus contests for {sport}"
+    elif focus_market == "moneyline" and sport not in _COVERS_ML_SPORTS:
+        covers_market_supported = False
+        covers_na_reason = f"Covers publishes Spread & Total only for {sport} (no ML consensus)"
+    elif focus_market == "spread" and sport not in _COVERS_SPREAD_SPORTS:
+        covers_market_supported = False
+        covers_na_reason = f"Covers publishes Moneyline & Total only for {sport} (no Spread consensus)"
+    else:
+        covers_market_supported = True
+        covers_na_reason = ""
+
     def _extract_quant_vector(row_dict, mkt_key, flipped=False, multi_year=False):
         def _f(k):
             v = row_dict.get(k)
@@ -10129,16 +10259,22 @@ def find_similar_historical_games_api(request, sports_data_id):
             if not same_sign:
                 avg_diff += 0.42
 
-            # Pairwise shared book diffs across available sources (DK, Circa, Covers, Pikkit; + MGM/SBD/PP in 1Y mode)
-            shared_books = set(target_vec["book_gaps"].keys()) & set(hvec["book_gaps"].keys())
+            # Pairwise shared book diffs across available sources (DK, Circa, Covers, Pikkit; + SBD/PP in 1Y mode)
+            target_books = set(target_vec["book_gaps"].keys())
+            shared_books = target_books & set(hvec["book_gaps"].keys())
+            missing_books = target_books - shared_books
             if shared_books:
                 b_diffs = [abs(target_vec["book_gaps"][b] - hvec["book_gaps"][b]) / 24.0 for b in shared_books]
                 pairwise_book_diff = sum(b_diffs) / len(b_diffs)
-                # Slight bonus when more of the core sources overlap instead of just 1 source
-                coverage_adj = max(0.0, (min(len(target_vec["book_gaps"]), 3) - len(shared_books)) * 0.06)
+                # Penalize missing target sources so incomplete historical rows don't beat fully populated analogs
+                coverage_adj = len(missing_books) * 0.08
+                if "pk" in missing_books:
+                    coverage_adj += 0.12
+                if "covers" in missing_books:
+                    coverage_adj += 0.08
                 pairwise_book_diff += coverage_adj
             else:
-                pairwise_book_diff = avg_diff + 0.15
+                pairwise_book_diff = avg_diff + 0.30
 
             # Scale-normalized Total Gap diff (adjusted if historical row had fewer active sources in 2023/2024)
             eff_src_scale = max(1, min(target_vec["src_count"], hvec["src_count"]))
@@ -10153,7 +10289,10 @@ def find_similar_historical_games_api(request, sports_data_id):
             else:
                 line_diff = abs(target_vec["sp_line"] - hvec["sp_line"]) / max(line_scale, 1.0)
 
-            # Build weighted Euclidean distance strictly over features that exist for that era & game
+            # Build weighted Euclidean distance over features available in the selected era.
+            # When the target game has Pikkit Volume or Line Movement, missing values in a candidate
+            # incur a fair neutral penalty instead of being silently dropped (which previously gave
+            # missing-Pikkit rows a lower distance than complete analogs).
             dist_terms = [
                 (0.28, pairwise_book_diff),
                 (0.24, avg_diff),
@@ -10161,15 +10300,25 @@ def find_similar_historical_games_api(request, sports_data_id):
                 (0.12, retail_diff),
                 (0.12, line_diff),
             ]
-            if target_vec["log_vol"] is not None and hvec["log_vol"] is not None:
-                vol_diff = abs(target_vec["log_vol"] - hvec["log_vol"]) / 1.45
+            if target_vec["log_vol"] is not None:
+                if hvec["log_vol"] is not None:
+                    vol_diff = min(2.0, abs(target_vec["log_vol"] - hvec["log_vol"]) / 1.45)
+                else:
+                    vol_diff = 0.85
                 dist_terms.append((0.10, vol_diff))
 
-            # Only include Pikkit Line Movement / RLM in 1-Year Mode (and when both rows actually recorded LM)
-            if not is_multi_year and target_vec["has_lm"] and hvec["has_lm"]:
-                lm_diff = abs(target_vec["lm_pct"] - hvec["lm_pct"]) / 14.0 + (
-                    0.0 if target_vec["is_rlm"] == hvec["is_rlm"] else 0.30
-                )
+            # Include Pikkit Line Movement / RLM in 1-Year Mode; use signed log1p compression
+            # so large heavy-favorite ML% moves (e.g. +111% vs +14% same direction) don't explode
+            # Euclidean distance while opposite-direction moves still get penalized heavily.
+            if not is_multi_year and target_vec["has_lm"]:
+                if hvec["has_lm"]:
+                    t_lm_log = math.copysign(math.log1p(abs(target_vec["lm_pct"])), target_vec["lm_pct"])
+                    h_lm_log = math.copysign(math.log1p(abs(hvec["lm_pct"])), hvec["lm_pct"])
+                    lm_diff = min(2.2, abs(t_lm_log - h_lm_log) / 3.0) + (
+                        0.0 if target_vec["is_rlm"] == hvec["is_rlm"] else 0.30
+                    )
+                else:
+                    lm_diff = 1.15
                 dist_terms.append((0.14, lm_diff))
 
             w_sum = sum(w for w, _ in dist_terms)
@@ -10297,7 +10446,7 @@ def find_similar_historical_games_api(request, sports_data_id):
 
             dk_lbl = f"{hvec['dk_gap']:+.0f}%" if hvec["dk_gap"] is not None else "—"
             circa_lbl = f"{hvec['circa_gap']:+.0f}%" if hvec["circa_gap"] is not None else "—"
-            covers_lbl = f"{hvec['covers_gap']:+.0f}%" if hvec["covers_gap"] is not None else "—"
+            covers_lbl = f"{hvec['covers_gap']:+.0f}%" if hvec["covers_gap"] is not None else ("N/A" if not covers_market_supported else "—")
             pk_lbl = f"{hvec['pk_gap']:+.0f}%" if hvec["pk_gap"] is not None else "—"
             lm_lbl = (f"{hvec['lm_pct']:+.1f}%{' (RLM)' if hvec['is_rlm'] else ''}") if (not is_multi_year and hvec["has_lm"]) else "—"
             vol_lbl = f"${hvec['vol']:,.0f}" if hvec["vol"] >= 1000 else ("—" if not hvec["has_vol"] else f"${hvec['vol']:.0f}")
@@ -10474,7 +10623,7 @@ def find_similar_historical_games_api(request, sports_data_id):
 
     t_dk_lbl = f"{target_vec['dk_gap']:+.0f}%" if target_vec["dk_gap"] is not None else "—"
     t_circa_lbl = f"{target_vec['circa_gap']:+.0f}%" if target_vec["circa_gap"] is not None else "—"
-    t_covers_lbl = f"{target_vec['covers_gap']:+.0f}%" if target_vec["covers_gap"] is not None else "—"
+    t_covers_lbl = f"{target_vec['covers_gap']:+.0f}%" if target_vec["covers_gap"] is not None else ("N/A" if not covers_market_supported else "—")
     t_pk_lbl = f"{target_vec['pk_gap']:+.0f}%" if target_vec["pk_gap"] is not None else "—"
     t_lm_lbl = (f"{target_vec['lm_pct']:+.1f}%{' (RLM)' if target_vec['is_rlm'] else ''}") if (not is_multi_year and target_vec["has_lm"]) else "—"
     t_vol_lbl = f"${target_vec['vol']:,.0f}" if target_vec["vol"] >= 1000 else ("—" if not target_vec["has_vol"] else f"${target_vec['vol']:.0f}")
@@ -10487,6 +10636,8 @@ def find_similar_historical_games_api(request, sports_data_id):
         "years": years_param,
         "years_label": years_label,
         "is_multi_year": is_multi_year,
+        "covers_market_supported": covers_market_supported,
+        "covers_na_reason": covers_na_reason,
         "candidate_pool_size": len(scored_candidates),
         "perspective_label": perspective_label,
         "margin_glow_scale": margin_glow_scale,
