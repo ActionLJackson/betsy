@@ -4202,7 +4202,9 @@ def compute_specialist_confidence_booster() -> dict:
             is_tonight = (latest_date is not None and g_date == latest_date)
             orig_odds = _parse_american_odds(pt or "", -110)
             g_health = health_map.get(int(sd_id)) if sd_id else None
-            is_10plus_lock = bool(g_health and g_health.get("is_10plus"))
+            is_player_prop = _is_player_prop_pick(pt or "", bool(is_prop))
+            # 10+ SIC health grade difference never-reverse lock applies ONLY to team plays, never player props
+            is_10plus_lock = bool((not is_player_prop) and g_health and g_health.get("is_10plus"))
             _, db_m = _resolve_clean_matchup_label(pt or "", away_team, home_team)
             is_fin_b = bool(is_fin) or str(g_status or "").lower() in ("final", "finished", "closed")
 
@@ -4796,6 +4798,19 @@ def _derive_fade_action_label(pick_text: str, away_team: Optional[str] = None, h
     return f"FADE / NO: {no_odds}"
 
 
+def _is_player_prop_pick(pick_text: str, is_prop: bool) -> bool:
+    """Return True when a pick is a player prop (either flagged in DB or by stat/market syntax)."""
+    if is_prop:
+        return True
+    low = _clean_pick_display_text(pick_text or "").lower()
+    return bool(
+        re.search(
+            r"\[\s*[A-Za-z ]+\s*\]|\b(?:rebounds|assists|rushing|passing|receiving|points|strikeouts|shots|saves|blocks|steals|r\+a|p\+r|anytime\s+td|total\s+tds|passing\s+tds|rushing\s+tds|receiving\s+tds)\b",
+            low,
+        )
+    )
+
+
 def _extract_bet_type_and_exact_spread(
     pick_text: str,
     is_prop: bool,
@@ -4814,7 +4829,7 @@ def _extract_bet_type_and_exact_spread(
     odds_str = f"({eff_odds:+d})"
 
     # Determine Bet Type
-    if is_prop or re.search(r"\[\s*[A-Za-z ]+\s*\]|\b(?:rebounds|assists|rushing|passing|receiving|points|strikeouts|shots|saves|blocks|steals|r\+a|p\+r)\b", low):
+    if _is_player_prop_pick(clean, bool(is_prop)):
         bet_type = "Player Prop"
     elif re.search(r"\bteam\s*total\b|\btt\b", low):
         bet_type = "Team Total"
@@ -5308,8 +5323,10 @@ def gpt_plays_fades(request):
         matchup_label, db_matches = _resolve_clean_matchup_label(pick_text or "", away_team, home_team)
         clean_pick = _clean_pick_display_text(pick_text or "")
 
+        is_player_prop = _is_player_prop_pick(pick_text or "", bool(is_prop))
         g_health = health_grade_map.get(int(sd_id)) if (sd_id and int(sd_id) > 0) else None
-        is_10plus_grade_diff = bool(g_health and g_health.get("is_10plus"))
+        # 10+ SIC Health Grade Diff "Never Reverse" lock applies ONLY to team plays, never player props
+        is_10plus_grade_diff = bool((not is_player_prop) and g_health and g_health.get("is_10plus"))
         health_pill = g_health["pill_text"] if g_health else ""
         grade_diff_val = g_health["grade_diff"] if g_health else 0.0
 

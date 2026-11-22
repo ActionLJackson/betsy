@@ -7787,6 +7787,102 @@ class SimilarHistoricalGamesCoverageTests(TestCase):
         self.assertIn('from: <a href="https://vsin.com/soccer/epl-best-bets-and-predictions-november-21-22/"', html)
         self.assertIn("EPL Best Bets and Predictions November 21–22", html)
 
+    def test_10plus_health_never_reverse_exempts_player_props(self):
+        from django.contrib.auth.models import User
+        from django.db import connection
+        from sports.models import UserProfile, VsinPick
+
+        with connection.cursor() as cur:
+            cur.execute("CREATE SCHEMA IF NOT EXISTS sports;")
+            cur.execute("CREATE SCHEMA IF NOT EXISTS temp;")
+            cur.execute("DROP TABLE IF EXISTS sports.data;")
+            cur.execute("DROP TABLE IF EXISTS sports.health_grades_gametime;")
+            cur.execute("DROP TABLE IF EXISTS temp.picks;")
+            cur.execute(
+                """
+                CREATE TABLE sports.data (
+                    id integer PRIMARY KEY,
+                    sport text,
+                    away_team text,
+                    home_team text,
+                    date timestamp without time zone,
+                    away_score numeric(6,2),
+                    home_score numeric(6,2),
+                    away_reg_score integer,
+                    home_reg_score integer,
+                    status text,
+                    is_final boolean DEFAULT false,
+                    is_overtime boolean DEFAULT false,
+                    live_clock text
+                );
+                CREATE TABLE sports.health_grades_gametime (
+                    id serial PRIMARY KEY,
+                    sports_data_id integer,
+                    sport text,
+                    team text,
+                    team_overall numeric,
+                    sic_edge numeric
+                );
+                """
+            )
+        with connection.schema_editor() as se:
+            se.create_model(VsinPick)
+        with connection.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO sports.data (id, sport, away_team, home_team, date, status, is_final)
+                VALUES (995001, 'NFL', 'Cardinals', 'Chiefs', NOW() + INTERVAL '2 hours', 'upcoming', false);
+                INSERT INTO sports.health_grades_gametime (sports_data_id, sport, team, team_overall, sic_edge)
+                VALUES
+                    (995001, 'NFL', 'ARI', 69.6, 12.6),
+                    (995001, 'NFL', 'KC', 82.2, 12.6);
+                INSERT INTO temp.picks (
+                    mid, sports_data_id, sport, expert_name, pick_text, prop, result,
+                    average_score, score_openai, score_gemini, created_at
+                ) VALUES
+                (
+                    895001, 995001, 'NFL', 'Zachary Cohen',
+                    'Trey Mcbride (Cardinals) OVER 5.5 [ Receiving Receptions ] (-139)', true, NULL,
+                    NULL, NULL, NULL, NOW()
+                ),
+                (
+                    895002, 995001, 'NFL', 'Zachary Cohen',
+                    'Josh Downs (Chiefs) OVER 35.5 [ Receiving Yards ] (-115)', true, NULL,
+                    3.20, 3.2, 3.2, NOW()
+                ),
+                (
+                    895003, 995001, 'NFL', 'DrChao',
+                    'Chiefs -6.5 (-110)', false, NULL,
+                    NULL, NULL, NULL, NOW()
+                );
+                """
+            )
+
+        vip_u = User.objects.create_user(username="vip_prop_exempt", password="pw")
+        UserProfile.objects.update_or_create(user=vip_u, defaults={"role": "VIP"})
+        self.client.force_login(vip_u)
+
+        resp = self.client.get(reverse("gpt_plays_fades"))
+        self.assertEqual(resp.status_code, 200)
+        ctx = resp.context
+        # 1. Queued player prop (895001) must show its opposite fade (UNDER 5.5), NOT Never Reverse!
+        q_by_mid = {q["mid"]: q for q in ctx["upcoming_queue"]}
+        self.assertIn(895001, q_by_mid)
+        self.assertFalse(q_by_mid[895001]["no_reverse_10plus"])
+        self.assertIn("UNDER 5.5", q_by_mid[895001]["potential_fade"])
+        self.assertNotIn("Never Reverse", q_by_mid[895001]["potential_fade"])
+        # 2. Queued team play (895003) on the SAME 12.6 grade-diff game MUST still be Never Reverse!
+        self.assertIn(895003, q_by_mid)
+        self.assertTrue(q_by_mid[895003]["no_reverse_10plus"])
+        self.assertIn("Never Reverse", q_by_mid[895003]["potential_fade"])
+        # 3. Sub-4.0 player prop (895002) on the SAME 12.6 grade-diff game MUST still be a FADE (not locked)!
+        act_by_mid = {a["mid"]: a for a in ctx["active_qualified"]}
+        self.assertIn(895002, act_by_mid)
+        self.assertEqual(act_by_mid[895002]["play_type"], "fade")
+        self.assertFalse(act_by_mid[895002]["no_reverse_10plus"])
+        self.assertIn("UNDER 35.5", act_by_mid[895002]["action_text"])
+
+
 
 
 
