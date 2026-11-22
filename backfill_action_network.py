@@ -666,11 +666,16 @@ def main() -> int:
             year_str = task["year"]
             stem = task["file_stem"]
             merged_records: List[Dict[str, Any]] = []
+            saw_future_games = False
 
             for q_idx, (slug, q_params) in enumerate(task["queries"]):
                 div_sfx = f"_{q_params['division'].lower()}" if "division" in q_params else ""
                 gz_path = RAW_JSON_DIR / year_str / slug / f"{stem}{div_sfx}.json.gz"
                 raw_games = fetcher.fetch_and_archive_json_gz(slug, q_params, gz_path)
+                for rg in raw_games:
+                    g_dt, _ = parse_action_utc_start(rg.get("start_time"))
+                    if g_dt is not None and g_dt.date() >= today_et:
+                        saw_future_games = True
                 recs = _parse_games_to_lake_records(
                     raw_games=raw_games,
                     sport=sp,
@@ -729,7 +734,8 @@ def main() -> int:
                             print(f"[backfill_action] Tunnel DB reconnect failed: {exc2}", flush=True)
 
             processed += 1
-            done_set.add(task["task_id"])
+            if not saw_future_games:
+                done_set.add(task["task_id"])
             if processed % 10 == 0:
                 _save_checkpoint(done_set)
 
