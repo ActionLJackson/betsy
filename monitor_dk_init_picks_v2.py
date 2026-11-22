@@ -34,6 +34,7 @@ import os
 import gzip
 import time
 import hashlib
+import glob
 import tarfile
 import json
 import subprocess
@@ -114,6 +115,7 @@ def extract_raw_json_from_tar(midd, tar_paths=None):
     if tar_paths is None:
         tar_paths = [
             os.path.expanduser("~/tmp/responses/raw_responses.tar.gz"),
+            *sorted(glob.glob(os.path.expanduser("~/tmp/responses/raw_responses_*.tar.gz")), reverse=True),
             "gemini/raw_responses.tar.gz",
         ]
 
@@ -125,7 +127,7 @@ def extract_raw_json_from_tar(midd, tar_paths=None):
         if not os.path.isfile(tar_path):
             continue
         try:
-            with tarfile.open(tar_path, "r:gz") as tf:
+            with tarfile.open(tar_path, "r:*") as tf:
                 members = tf.getnames()
                 # Try exact match first, then padded
                 chosen = None

@@ -23,8 +23,11 @@ import subprocess
 # Config
 # ---------------------------------------------------------------------------
 
+import glob
+
 TAR_PATHS = [
     os.path.expanduser("~/tmp/responses/raw_responses.tar.gz"),
+    *sorted(glob.glob(os.path.expanduser("~/tmp/responses/raw_responses_*.tar.gz")), reverse=True),
     os.path.join(os.path.dirname(__file__), "gemini", "raw_responses.tar.gz"),
 ]
 
