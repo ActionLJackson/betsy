@@ -2273,6 +2273,8 @@ def normalize_board_row(raw):
         "covers_matchup_url": raw.get("covers_matchup_url"),
         "raw": raw,
     }
+    balance_row_market_notes([row_dict])
+    return row_dict
 
 
 def is_actionable_game(r, window_minutes=30, now=None):
