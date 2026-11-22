@@ -3875,8 +3875,8 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertContains(response, "77.9%")
         self.assertContains(response, "playerprops-decision-tree")
         self.assertContains(response, "PlayerProps 2x-Symmetrized Multi-Book Models")
-        self.assertContains(response, "🌳 🎯 NBA PK vs PP Public")
-        self.assertContains(response, "🌳 🎯 NBA PP+PK Total")
+        self.assertContains(response, "Public Syndicate Data")
+        self.assertContains(response, "Recreational Public Book 2")
         self.assertNotContains(response, "🌳 🎾 PK vs PP Public ML")
 
     @patch("gemini.gemini_summary.summarize_analyses", return_value="• High-level wrestling control edge noted.\n• Best expression is ML.")
@@ -7617,13 +7617,14 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         resp = self.client.get(cmp_url)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Original Card")
-        self.assertContains(resp, "Circa Sharp Wall")
+        self.assertContains(resp, "Sharp Book 1")
+        self.assertNotContains(resp, "Circa Sharp Wall")
         self.assertContains(resp, "Boise ST")
         self.assertContains(resp, "Fresno ST")
         self.assertContains(resp, "1-1")
         self.assertContains(resp, "Match")
 
-        # 3. Public-Paid user gets sanitized book labels on Pattern Compare
+        # 3. Public-Paid user ALSO gets sanitized book labels on Pattern Compare
         pub_user = User.objects.create_user(username="pub_pattern_cmp", password="pw")
         UserProfile.objects.update_or_create(user=pub_user, defaults={"role": "PUBLIC_PAID"})
         self.client.force_login(pub_user)
@@ -7631,6 +7632,21 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         self.assertEqual(resp_pub.status_code, 200)
         self.assertContains(resp_pub, "Sharp Book 1")
         self.assertNotContains(resp_pub, "Circa Sharp Wall")
+
+        # 4. Admin-only /betsy/beta-record/ view renders 2026 Beta stock chart & blocks non-Admin
+        resp_forbidden = self.client.get(reverse("beta_record"))
+        self.assertEqual(resp_forbidden.status_code, 403)
+
+        admin_u = User.objects.create_user(username="admin_beta_rec", password="pw", is_staff=True)
+        UserProfile.objects.update_or_create(user=admin_u, defaults={"role": "ADMIN"})
+        self.client.force_login(admin_u)
+        resp_beta = self.client.get(reverse("beta_record"))
+        self.assertEqual(resp_beta.status_code, 200)
+        self.assertContains(resp_beta, "2027 Live Launch Reset: 0–0")
+        self.assertContains(resp_beta, "Dr. Chao Injury Edge")
+        self.assertContains(resp_beta, "Decision Trees")
+        self.assertContains(resp_beta, "Stopped Aug 2026")
+        self.assertContains(resp_beta, "Betsy</span><span class=\"gpt-word-gold\">GPT</span>")
 
 
 class SimilarHistoricalGamesCoverageTests(TestCase):

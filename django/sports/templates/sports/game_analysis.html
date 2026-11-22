@@ -1163,9 +1163,9 @@
                         Years Back:
                         <select id="similar-games-years" style="background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 6px; padding: 4px 8px; font-weight: 800; font-size: 0.78rem;" onchange="loadSimilarHistoricalGames(false)">
                             <option value="1" selected>1 Yr (Full Signals)</option>
-                            <option value="2">2 Yrs (DK/Circa/Covers/PK)</option>
-                            <option value="3">3 Yrs (DK/Circa/Covers/PK)</option>
-                            <option value="all">All Yrs (DK/Circa/Covers/PK)</option>
+                            <option value="2">2 Yrs (Core 4 Sources)</option>
+                            <option value="3">3 Yrs (Core 4 Sources)</option>
+                            <option value="all">All Yrs (Core 4 Sources)</option>
                         </select>
                     </label>
                     <label style="font-size: 0.78rem; color: #94a3b8; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;">
@@ -1227,11 +1227,11 @@
                                 <th title="Closing line oriented to the evaluated wager perspective.">Line</th>
                                 <th title="Summed Cash% - Tickets% gap across active era sources.">Tot Gap</th>
                                 <th title="Average Cash% - Tickets% gap per active source.">Avg/Src</th>
-                                <th title="DraftKings oriented Cash% - Tickets% gap (+ = Home/Over, - = Road/Under).">DK</th>
-                                <th title="Circa Sports sharp oriented Cash% - Tickets% gap.">Circa</th>
-                                <th id="similar-games-covers-th" title="Covers Top 10% Leaderboard vs Normal Public consensus gap.">Covers</th>
-                                <th title="Pikkit verified bet-slip Cash% - Tickets% gap.">Pikkit</th>
-                                <th title="Total USD handle tracked on Pikkit.">PK Vol</th>
+                                <th title="DraftKings oriented Cash% - Tickets% gap (+ = Home/Over, - = Road/Under).">Pub 1</th>
+                                <th title="Circa Sports sharp oriented Cash% - Tickets% gap.">Sharp 1</th>
+                                <th id="similar-games-covers-th" title="Covers Top 10% Leaderboard vs Normal Public consensus gap.">Contest</th>
+                                <th title="Pikkit verified bet-slip Cash% - Tickets% gap.">Syn 1</th>
+                                <th title="Total USD handle tracked on Pikkit.">Syn Vol</th>
                                 <th id="similar-games-lm-th" title="Oriented Pikkit line movement % and Reverse Line Movement flag (1-Year mode only; excluded in Multi-Year mode).">LM / RLM</th>
                                 <th title="Matched qualitative handicap &amp; market structure factors.">Main Factors</th>
                                 <th id="similar-games-margin-th" style="text-align: right;" title="Cover margin on the target wager perspective: Green = Win, Red = Loss, brighter glow = larger margin.">Cover Margin</th>
@@ -1818,8 +1818,8 @@
                 }).join(' ');
 
                 const eraBadge = isMultiYear
-                    ? `<span style="background: rgba(245, 158, 11, 0.16); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.45); padding: 2px 8px; border-radius: 5px; font-weight: 800;">🕰️ ${data.years_label || 'Multi-Year'} Core Mode: DK • Circa • Covers (Top10−Reg) • Pikkit only (excludes SBD/PP &amp; PK Line Move)</span>`
-                    : `<span style="background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4); padding: 2px 8px; border-radius: 5px; font-weight: 800;">⚡ 1-Year Modern Mode: Full 6-Source Splits (incl. Covers Top10−Reg) + Pikkit Line Move/RLM</span>`;
+                    ? `<span style="background: rgba(245, 158, 11, 0.16); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.45); padding: 2px 8px; border-radius: 5px; font-weight: 800;">🕰️ ${data.years_label || 'Multi-Year'} Core Mode: Pub 1 • Sharp 1 • Contest • Syn 1 Core Mode</span>`
+                    : `<span style="background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4); padding: 2px 8px; border-radius: 5px; font-weight: 800;">⚡ 1-Year Modern Mode: Full Multi-Source Splits + Line Move/RLM</span>`;
 
                 const postNote = data.has_post_handicap_adjustment
                     ? `<span style="color: #d8b4fe; font-weight: 700;">✨ Distance blends Quantitative Factors (82%) + AI Handicap Concepts (18%)</span>`

@@ -1724,8 +1724,8 @@
             {% if is_beta %}
             <div class="deck-row deck-controls-row" style="margin-top: 6px;">
                 <div class="refinements-group">
-                    <label class="compact-filter-label" title="Minimum independent sportsbook feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as DK, Circa, Pikkit, Covers, SBD, or PP).">
-                        <span class="filter-tag">Sources:<span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Minimum independent sportsbook feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as DK, Circa, Pikkit, Covers, SBD, or PP).">?</span></span>
+                    <label class="compact-filter-label" title="Minimum independent market feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as Pub 1, Sharp 1, Syn 1, Contest, Stakes 1, or Rec 2).">
+                        <span class="filter-tag">Sources:<span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Minimum independent market feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as Pub 1, Sharp 1, Syn 1, Contest, Stakes 1, or Rec 2).">?</span></span>
                         <select id="min-sources-select" name="min_sources" class="compact-select" onchange="submitBoardFilterForm(this)">
                             {% for count in min_source_choices %}
                                 <option value="{{ count }}" {% if count == selected_min_sources %}selected{% endif %}>{{ count }}+</option>
@@ -2072,7 +2072,7 @@ function triggerRefreshScores(btn) {
                 Auto-sync (<span id="live-countdown-sec">30</span>s)
             </label>
             <button type="button" id="btn-live-sync-now" onclick="syncLiveBoardNow()" class="primary-button" style="padding: 4px 11px; font-size: 0.76rem; background: rgba(16, 185, 129, 0.24); border: 1px solid rgba(16, 185, 129, 0.55); color: #6ee7b7;">
-                🔄 Sync Covers &amp; SofaScore Now
+                🔄 Sync Live Scores &amp; Pace Now
             </button>
         </div>
     </div>
@@ -2185,7 +2185,7 @@ function triggerRefreshScores(btn) {
                             {% if row.total_wagered_pk != "-" or row.num_bets_pk != "-" or row.total_wagered_jc and row.total_wagered_jc != "-" %}
                             <div class="sources" style="margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">
                                 {% if row.total_wagered_pk != "-" or row.num_bets_pk != "-" %}
-                                    <span class="pill pill-volume {{ row.volume_glow_class }}" title="Pikkit Volume: {{ row.total_wagered_pk }} / {{ row.num_bets_pk }} bets">
+                                    <span class="pill pill-volume {{ row.volume_glow_class }}" title="Syndicate Handle Volume: {{ row.total_wagered_pk }} / {{ row.num_bets_pk }} bets">
                                         💰 {{ row.total_wagered_pk }} ({{ row.num_bets_pk }})
                                     </span>
                                 {% endif %}
@@ -2425,7 +2425,7 @@ function triggerRefreshScores(btn) {
                                     {% endif %}
                                     <div class="line-row" style="flex-wrap: wrap; gap: 4px 6px; align-items: center;">
                                         {% if market.retail_avg_label %}
-                                            <span class="retail-avg-tag" title="Average Public Ticket % across retail books (excluding Circa)">{{ market.retail_avg_label }}</span>
+                                            <span class="retail-avg-tag" title="Average Public Ticket % across retail books (excluding Sharp Book 1)">{{ market.retail_avg_label }}</span>
                                         {% else %}
                                             <span>{{ market.pressure_label }}</span>
                                         {% endif %}
