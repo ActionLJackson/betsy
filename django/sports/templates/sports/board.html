@@ -2966,6 +2966,46 @@ async function searchMatchingGameData(btn, gameId) {
     btn.disabled = false;
     btn.textContent = origLabel;
 }
+
+function equalizeBoardMarketSquares() {
+    if (window.innerWidth < 769) return;
+    const rows = document.querySelectorAll('.board-table tbody tr.game-row-target');
+    rows.forEach((tr) => {
+        if (tr.style.display === 'none') return;
+        const cards = tr.querySelectorAll('td:not(.game-cell) > .market-card');
+        if (!cards.length) return;
+        cards.forEach((c) => { c.style.minHeight = ''; });
+        const gameCell = tr.querySelector('td.game-cell');
+        let maxH = gameCell ? gameCell.offsetHeight : 0;
+        cards.forEach((c) => {
+            if (c.offsetHeight > maxH) maxH = c.offsetHeight;
+        });
+        if (maxH > 0) {
+            cards.forEach((c) => { c.style.minHeight = `${maxH}px`; });
+        }
+    });
+}
+
+(function () {
+    let eqTimer = null;
+    const scheduleEqualize = () => {
+        if (eqTimer) cancelAnimationFrame(eqTimer);
+        eqTimer = requestAnimationFrame(equalizeBoardMarketSquares);
+    };
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', scheduleEqualize);
+    } else {
+        scheduleEqualize();
+    }
+    window.addEventListener('load', scheduleEqualize);
+    window.addEventListener('resize', scheduleEqualize);
+    document.addEventListener('click', (ev) => {
+        if (ev.target && ev.target.closest('.vsin-toggle-expand, .pagination-btn, [data-memory-page], .filter-pill')) {
+            setTimeout(scheduleEqualize, 60);
+            setTimeout(scheduleEqualize, 310);
+        }
+    });
+})();
 </script>
 {% if is_live_board %}
 <script>
