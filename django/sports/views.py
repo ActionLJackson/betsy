@@ -7600,6 +7600,14 @@ def market_pattern_compare_view(request, sports_data_id: int, market: str):
 
 
 @login_required
+def design_preview_lab(request):
+    """Admin-only interactive sign-off preview for BetsyGPT Chrome UI, Book Scrub & Beta Stock Graph."""
+    if not request.user.is_staff:
+        return HttpResponseForbidden("Admin access required.")
+    return render(request, "sports/design_preview_lab.html")
+
+
+@login_required
 @require_POST
 def cancel_all_analysis(request, snapshot_id):
     if not is_vip_user(request.user, request):
