@@ -514,7 +514,7 @@
             white-space: nowrap;
         }
 
-        /* Golden Props Pikkit Slip Meter */
+        /* Golden Props Public Syndicate Data Slip Meter */
         .m-slip-bar-track {
             height: 10px;
             border-radius: 999px;
@@ -1109,7 +1109,7 @@
         <!-- ============================================================== -->
         <section id="pane-golden_props" class="m-tab-pane {% if active_tab == 'golden_props' %}is-active{% endif %}">
             <div class="m-section-banner">
-                <span><strong>💎 Golden Props &amp; Pikkit Slip Data</strong> ({{ golden_props|length }})</span>
+                <span><strong>💎 Golden Props &amp; Public Syndicate Data Slip Data</strong> ({{ golden_props|length }})</span>
                 <a href="{% url 'props_board' %}" style="color: #d8b4fe; font-weight: 750; text-decoration: none;">Desktop Hub &rarr;</a>
             </div>
 
@@ -1135,7 +1135,7 @@
                         <span class="m-pill m-pill-sport">{{ pm.sport }}</span>
                         {% if pm.is_golden %}<span class="m-pill m-pill-amber">💎 GOLDEN</span>{% endif %}
                         {% if pm.is_live %}<span class="m-pill m-pill-live">🔴 {{ pm.live_clock|default:"LIVE" }}</span>{% endif %}
-                        <span class="m-pill">👥 {{ pm.slips }} Pikkit slips</span>
+                        <span class="m-pill">👥 {{ pm.slips }} Public Syndicate Data slips</span>
                     </div>
                     <div style="display: flex; gap: 5px; align-items: center;">
                         {% if pm.dk_edge_pct != None %}
@@ -1158,8 +1158,8 @@
                 </div>
                 {% endif %}
 
-                <!-- Pikkit Slip Over/Under Visual Bar -->
-                <div class="m-slip-bar-track" title="Pikkit Slips: {{ pm.over_pct }}% Over ({{ pm.over_picks }}) / {{ pm.under_pct }}% Under ({{ pm.under_picks }})">
+                <!-- Public Syndicate Data Slip Over/Under Visual Bar -->
+                <div class="m-slip-bar-track" title="Public Syndicate Data Slips: {{ pm.over_pct }}% Over ({{ pm.over_picks }}) / {{ pm.under_pct }}% Under ({{ pm.under_picks }})">
                     <div class="m-slip-bar-over" style="width: {{ pm.over_pct }}%;"></div>
                 </div>
                 <div style="display: flex; justify-content: space-between; font-size: 0.73rem; color: #cbd5e1; font-weight: 700;">
@@ -1179,7 +1179,7 @@
                 {% endif %}
             </a>
             {% empty %}
-            <div class="m-card" style="text-align: center; color: #94a3b8; padding: 24px;">No Pikkit prop slip rows found yet today.</div>
+            <div class="m-card" style="text-align: center; color: #94a3b8; padding: 24px;">No Public Syndicate Data prop slip rows found yet today.</div>
             {% endfor %}
         </section>
 
