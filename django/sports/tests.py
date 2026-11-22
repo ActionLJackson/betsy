@@ -7074,6 +7074,43 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         resp_vsin_preview_vip = self.client.get(reverse("vsin_picks") + "?preview=vip")
         self.assertEqual(resp_vsin_preview_vip.status_code, 302)
 
+        # 4. Verify Most Stars Aligned W-L record on Historical Board
+        from .board import summarize_rows
+        hist_rows = [
+            {
+                "id": 990010,
+                "sport": "NBA",
+                "away_team": "Celtics",
+                "home_team": "Knicks",
+                "is_final": True,
+                "markets": [
+                    {
+                        "key": "spread",
+                        "combined_gap": 110.0,
+                        "source_count": 4,
+                        "sharp_pick": "home",
+                        "winning_side": "home",
+                        "sources": [
+                            {"key": "dk", "tickets": 35, "cash": 65},
+                            {"key": "circa", "tickets": 30, "cash": 70},
+                            {"key": "pk", "tickets": 40, "cash": 65},
+                            {"key": "sbd", "tickets": 40, "cash": 55},
+                        ],
+                    }
+                ],
+            }
+        ]
+        summary_hist = summarize_rows(hist_rows, min_sources=2)
+        self.assertEqual(summary_hist["stars_aligned_wins"], 1)
+        self.assertEqual(summary_hist["stars_aligned_losses"], 0)
+        self.assertEqual(summary_hist["stars_aligned_pct"], "100.0%")
+
+        resp_hist = self.client.get(reverse("board_historical") + "?sort=stars_aligned")
+        self.assertEqual(resp_hist.status_code, 200)
+        html_hist = resp_hist.content.decode("utf-8")
+        self.assertIn("Most Stars Aligned", html_hist)
+        self.assertRegex(html_hist, r"\d+W-\d+L")
+
 
 
 

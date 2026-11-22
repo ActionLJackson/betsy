@@ -6272,6 +6272,12 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
     decision_tree_wins = 0
     decision_tree_losses = 0
 
+    stars_aligned_games = set()
+    stars_aligned_wins = 0
+    stars_aligned_losses = 0
+    stars_strong_wins = 0
+    stars_strong_losses = 0
+
     per_source_wins = 0
     per_source_losses = 0
 
@@ -6483,6 +6489,36 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
                     seen_decision_tree.add(label_str)
                     decision_tree_games_list.append(GameSummaryRef(label_str, game_id))
 
+        # Tally Stars Aligned ([B] Composite Score >= Sport >60% Floor) on all & finalized markets
+        if "max_composite_score" not in row:
+            attach_composite_scores([row])
+        for market in row.get("markets", []):
+            market_src_cnt = market.get("source_count", 0)
+            if market_src_cnt < min_src:
+                continue
+            sc_map = market.get("side_composites") or {}
+            if len(sc_map) == 2:
+                items = list(sc_map.items())
+                (s1, d1), (s2, d2) = items[0], items[1]
+                sc1 = int((d1 or {}).get("score") or 0)
+                sc2 = int((d2 or {}).get("score") or 0)
+                if sc1 != sc2:
+                    best_s, best_d = (s1, d1) if sc1 > sc2 else (s2, d2)
+                    best_sc = max(sc1, sc2)
+                    if best_d and best_d.get("clears_thresh"):
+                        stars_aligned_games.add(game_id)
+                        w_side = market.get("winning_side")
+                        if w_side and str(w_side).lower() != "push":
+                            is_sa_win = (str(w_side).lower() == str(best_s).lower())
+                            if is_sa_win:
+                                stars_aligned_wins += 1
+                                if best_sc >= 58:
+                                    stars_strong_wins += 1
+                            else:
+                                stars_aligned_losses += 1
+                                if best_sc >= 58:
+                                    stars_strong_losses += 1
+
         # Tally historical outcomes on finalized markets
         for market in row.get("markets", []):
             winning_side = market.get("winning_side")
@@ -6559,6 +6595,11 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
     dt_tot = decision_tree_wins + decision_tree_losses
     decision_tree_pct = f"{(decision_tree_wins / dt_tot * 100):.1f}%" if dt_tot > 0 else "0.0%"
 
+    sa_tot = stars_aligned_wins + stars_aligned_losses
+    stars_aligned_pct = f"{(stars_aligned_wins / sa_tot * 100):.1f}%" if sa_tot > 0 else "0.0%"
+    sa_strong_tot = stars_strong_wins + stars_strong_losses
+    stars_strong_pct = f"{(stars_strong_wins / sa_strong_tot * 100):.1f}%" if sa_strong_tot > 0 else "0.0%"
+
     ps_tot = per_source_wins + per_source_losses
     per_source_pct = f"{(per_source_wins / ps_tot * 100):.1f}%" if ps_tot > 0 else "0.0%"
 
@@ -6585,6 +6626,13 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
         "decision_tree_wins": decision_tree_wins,
         "decision_tree_losses": decision_tree_losses,
         "decision_tree_pct": decision_tree_pct,
+        "stars_aligned_game_count": len(stars_aligned_games),
+        "stars_aligned_wins": stars_aligned_wins,
+        "stars_aligned_losses": stars_aligned_losses,
+        "stars_aligned_pct": stars_aligned_pct,
+        "stars_strong_wins": stars_strong_wins,
+        "stars_strong_losses": stars_strong_losses,
+        "stars_strong_pct": stars_strong_pct,
         "vsin_wins": vsin_wins,
         "vsin_losses": vsin_losses,
         "vsin_pct": vsin_pct,
