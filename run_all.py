@@ -220,6 +220,27 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             except Exception as cov_exc:
                 print(f"⚠️ Warning running Covers.com 7:00 AM seeding: {cov_exc}")
 
+        action_script = os.path.join(repo_dir, "update_action_network.py")
+        if os.path.isfile(action_script):
+            action_log = os.path.join(repo_dir, "update_action_network.log")
+            action_cmd = [sys.executable, "-u", action_script, "--days", "4"]
+            if dry_run:
+                action_cmd.append("--dry-run")
+            try:
+                with open(action_log, "a", encoding="utf-8") as af:
+                    subprocess.run(
+                        action_cmd,
+                        stdout=af,
+                        stderr=subprocess.STDOUT,
+                        cwd=repo_dir,
+                        env=env,
+                        check=False,
+                        timeout=180,
+                    )
+                print(f"✅ Action Network 7:00 AM Soccer/Tennis/UFC seeding & T-0 splits sync finished (logged to {os.path.basename(action_log)}).")
+            except Exception as act_exc:
+                print(f"⚠️ Warning running Action Network 7:00 AM seeding: {act_exc}")
+
         playwright_linux_script = os.path.join(repo_dir, "playwright_linux.sh")
         if sys.platform != "darwin" and os.path.isfile(playwright_linux_script) and not dry_run:
             try:
@@ -573,14 +594,21 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
     #         })
 
     covers_periodic_cmd = [sys.executable, "-u", os.path.join(repo_dir, "update_covers.py"), "--days", "4"]
+    action_periodic_cmd = [sys.executable, "-u", os.path.join(repo_dir, "update_action_network.py"), "--days", "2"]
     if dry_run:
         covers_periodic_cmd.append("--dry-run")
+        action_periodic_cmd.append("--dry-run")
 
     primary_tasks.extend([
         {
             "name": "Covers.com Matchups, Consensus (Normal & Top 10%) & Live 'Trending to' Monitor",
             "cmd": covers_periodic_cmd,
             "log": "update_covers.log",
+        },
+        {
+            "name": "Action Network Soccer/Tennis/UFC Seeding & T-0 Frozen Splits Monitor",
+            "cmd": action_periodic_cmd,
+            "log": "update_action_network.log",
         },
         {
             "name": "SportsBettingDime Targeted Monitor",

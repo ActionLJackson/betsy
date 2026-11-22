@@ -87,6 +87,7 @@ MARKET_SPECS = [
             ("circa", "Circa", "tickets_circa", "cash_circa", False),
             ("pikkit", "Pikkit", "tickets_pk", "cash_pk", True),
             ("jc", "Syndicate 2", "tickets_jc", "cash_jc", True),
+            ("action", "Action", "tickets_a", "cash_a", False),
             ("sbd", "SBD", "tickets_sbd", "cash_sbd", False),
             ("pp", "PlayerProps", "tickets_pp", "cash_pp", False),
             ("covers", "Covers", "tickets_covers", "top10_covers", False),
@@ -104,6 +105,7 @@ MARKET_SPECS = [
             ("circa", "Circa", "tickets_circa_ml", "cash_circa_ml", False),
             ("pikkit", "Pikkit", "tickets_pk_ml", "cash_pk_ml", True),
             ("jc", "Syndicate 2", "tickets_jc_ml", "cash_jc_ml", True),
+            ("action", "Action", "tickets_a_ml", "cash_a_ml", False),
             ("sbd", "SBD", "tickets_sbd_ml", "cash_sbd_ml", False),
             ("pp", "PlayerProps", "tickets_pp_ml", "cash_pp_ml", False),
             ("covers", "Covers", "tickets_covers_ml", "top10_covers_ml", False),
@@ -122,6 +124,7 @@ MARKET_SPECS = [
             ("circa", "Circa", "tickets_circa_t", "cash_circa_t", False),
             ("pikkit", "Pikkit", "tickets_pk_t", "cash_pk_t", False),
             ("jc", "Syndicate 2", "tickets_jc_t", "cash_jc_t", False),
+            ("action", "Action", "tickets_a_t", "cash_a_t", False),
             ("sbd", "SBD", "tickets_sbd_t", "cash_sbd_t", False),
             ("pp", "PlayerProps", "tickets_pp_t", "cash_pp_t", False),
             ("covers", "Covers", "tickets_covers_t", "top10_covers_t", False),
@@ -227,6 +230,14 @@ BOARD_SQL = """
         d.cash_pp_ml,
         d.tickets_pp_t,
         d.cash_pp_t,
+        d.action_id,
+        d.tickets_a,
+        d.cash_a,
+        d.gap_a,
+        d.tickets_a_ml,
+        d.cash_a_ml,
+        d.tickets_a_t,
+        d.cash_a_t,
         d.tickets_covers,
         d.top10_covers,
         d.tickets_covers_ml,
@@ -277,6 +288,10 @@ BOARD_SQL = """
         OR d.tickets_covers IS NOT NULL
         OR d.tickets_covers_t IS NOT NULL
         OR d.tickets_covers_ml IS NOT NULL
+        OR d.action_id IS NOT NULL
+        OR d.tickets_a IS NOT NULL
+        OR d.tickets_a_t IS NOT NULL
+        OR d.tickets_a_ml IS NOT NULL
         OR d.id IN (SELECT sports_data_id FROM sports.health_grades_gametime UNION SELECT sports_data_id FROM sports.health_grades)
         OR d.date::date >= CURRENT_DATE
       )
@@ -383,6 +398,14 @@ BOARD_RANGE_SQL = """
         d.cash_pp_ml,
         d.tickets_pp_t,
         d.cash_pp_t,
+        d.action_id,
+        d.tickets_a,
+        d.cash_a,
+        d.gap_a,
+        d.tickets_a_ml,
+        d.cash_a_ml,
+        d.tickets_a_t,
+        d.cash_a_t,
         d.tickets_covers,
         d.top10_covers,
         d.tickets_covers_ml,
@@ -433,6 +456,10 @@ BOARD_RANGE_SQL = """
         OR d.tickets_covers IS NOT NULL
         OR d.tickets_covers_t IS NOT NULL
         OR d.tickets_covers_ml IS NOT NULL
+        OR d.action_id IS NOT NULL
+        OR d.tickets_a IS NOT NULL
+        OR d.tickets_a_t IS NOT NULL
+        OR d.tickets_a_ml IS NOT NULL
         OR d.id IN (SELECT sports_data_id FROM sports.health_grades_gametime UNION SELECT sports_data_id FROM sports.health_grades)
         OR d.date::date >= CURRENT_DATE
       )
@@ -539,6 +566,14 @@ BOARD_MULTI_DATE_SQL = """
         d.cash_pp_ml,
         d.tickets_pp_t,
         d.cash_pp_t,
+        d.action_id,
+        d.tickets_a,
+        d.cash_a,
+        d.gap_a,
+        d.tickets_a_ml,
+        d.cash_a_ml,
+        d.tickets_a_t,
+        d.cash_a_t,
         d.tickets_covers,
         d.top10_covers,
         d.tickets_covers_ml,
@@ -589,6 +624,10 @@ BOARD_MULTI_DATE_SQL = """
         OR d.tickets_covers IS NOT NULL
         OR d.tickets_covers_t IS NOT NULL
         OR d.tickets_covers_ml IS NOT NULL
+        OR d.action_id IS NOT NULL
+        OR d.tickets_a IS NOT NULL
+        OR d.tickets_a_t IS NOT NULL
+        OR d.tickets_a_ml IS NOT NULL
         OR d.id IN (SELECT sports_data_id FROM sports.health_grades_gametime UNION SELECT sports_data_id FROM sports.health_grades)
         OR d.date::date >= CURRENT_DATE
       )
@@ -2294,7 +2333,7 @@ def build_market(raw, spec):
             ):
                 continue
         # Eliminate placeholder 0%/0% on spreads and totals (means no split data yet).
-        if key in ("dk", "circa", "covers", "sbd", "pp") and spec.get("key") in ("spread", "total"):
+        if key in ("dk", "circa", "covers", "sbd", "pp", "action") and spec.get("key") in ("spread", "total"):
             if tickets == 0 and cash == 0:
                 continue
         gap = compute_gap(
@@ -8016,6 +8055,9 @@ PUBLIC_SOURCE_MAP = {
     "Retail Sportsbook 2": "Recreational Public Book 2",
     "covers": "Contest Consensus",
     "Covers": "Contest Consensus",
+    "action": "Public Consensus 1",
+    "Action": "Public Consensus 1",
+    "Action Network": "Public Consensus 1",
 }
 
 
@@ -8036,6 +8078,8 @@ def sanitize_public_book_text(text):
         ("Circa", "Sharp Book 1"),
         ("SBD", "Small Stakes Book 1"),
         ("Covers", "Contest Consensus"),
+        ("Action Network", "Public Consensus 1"),
+        ("Action", "Public Consensus 1"),
     ):
         res = res.replace(orig, repl)
     res = re.sub(r'\bPP\b', 'Recreational Public Book 2', res)
@@ -8157,6 +8201,7 @@ def sanitize_board_row_for_public(row):
         "Small Stakes Book 1": "Stakes 1",
         "Recreational Public Book 2": "Rec 2",
         "Contest Consensus": "Contest",
+        "Public Consensus 1": "Act 1",
     }
     for market in row.get("markets", []):
         for src in market.get("sources", []):

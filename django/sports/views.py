@@ -8717,6 +8717,7 @@ def find_similar_historical_games_api(request, sports_data_id):
             ("dk", f"tickets_dk{suffix}", f"cash_dk{suffix}", False),
             ("circa", f"tickets_circa{suffix}", f"cash_circa{suffix}", False),
             ("covers", f"tickets_covers{suffix}", f"top10_covers{suffix}", False),
+            ("action", f"tickets_a{suffix}", f"cash_a{suffix}", False),
             ("pk", f"tickets_pk{suffix}", f"cash_pk{suffix}", True),
         )
         modern_extra_sources = (
@@ -8942,6 +8943,7 @@ def find_similar_historical_games_api(request, sports_data_id):
                     d.tickets_mgm, d.cash_mgm,
                     d.tickets_sbd, d.cash_sbd,
                     d.tickets_pp, d.cash_pp,
+                    d.tickets_a, d.cash_a,
                     d.tickets_circa_ml, d.cash_circa_ml,
                     d.tickets_dk_ml, d.cash_dk_ml,
                     d.tickets_covers_ml, d.top10_covers_ml,
@@ -8949,13 +8951,15 @@ def find_similar_historical_games_api(request, sports_data_id):
                     d.tickets_mgm_ml, d.cash_mgm_ml,
                     d.tickets_sbd_ml, d.cash_sbd_ml,
                     d.tickets_pp_ml, d.cash_pp_ml,
+                    d.tickets_a_ml, d.cash_a_ml,
                     d.tickets_circa_t, d.cash_circa_t,
                     d.tickets_dk_t, d.cash_dk_t,
                     d.tickets_covers_t, d.top10_covers_t,
                     d.tickets_pk_t, d.cash_pk_t,
                     d.tickets_mgm_t, d.cash_mgm_t,
                     d.tickets_sbd_t, d.cash_sbd_t,
-                    d.tickets_pp_t, d.cash_pp_t
+                    d.tickets_pp_t, d.cash_pp_t,
+                    d.tickets_a_t, d.cash_a_t
                 FROM sports.data d
                 WHERE UPPER(TRIM(d.sport)) = %s
                   AND d.id != %s
@@ -8967,12 +8971,15 @@ def find_similar_historical_games_api(request, sports_data_id):
                       d.tickets_dk IS NOT NULL
                       OR d.tickets_circa IS NOT NULL
                       OR d.tickets_covers IS NOT NULL
+                      OR d.tickets_a IS NOT NULL
                       OR d.tickets_pk IS NOT NULL
                       OR d.tickets_dk_t IS NOT NULL
                       OR d.tickets_covers_t IS NOT NULL
+                      OR d.tickets_a_t IS NOT NULL
                       OR d.tickets_pk_t IS NOT NULL
                       OR d.tickets_dk_ml IS NOT NULL
                       OR d.tickets_covers_ml IS NOT NULL
+                      OR d.tickets_a_ml IS NOT NULL
                       OR d.tickets_pk_ml IS NOT NULL
                   )
                 ORDER BY d.date DESC

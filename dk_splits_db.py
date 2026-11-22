@@ -55,6 +55,26 @@ PP_SPLIT_SCHEMA_STATEMENTS = (
     "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS tickets_pp_ml integer",
 )
 
+ACTION_SCHEMA_STATEMENTS = (
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS action_id text",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_a integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS cash_a integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS gap_a integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_a_ml integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS cash_a_ml integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_a_t integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS cash_a_t integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS action_id text",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS tickets_a integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS cash_a integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS gap_a integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS tickets_a_ml integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS cash_a_ml integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS tickets_a_t integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS cash_a_t integer",
+    "CREATE INDEX IF NOT EXISTS idx_sports_data_action_id ON sports.data (action_id) WHERE action_id IS NOT NULL",
+)
+
 COVERS_SCHEMA_STATEMENTS = (
     "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS covers_id text",
     "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS covers_contest_id text",
@@ -351,6 +371,18 @@ def ensure_pp_split_columns(cursor):
     """)
     if not cursor.fetchone():
         for statement in PP_SPLIT_SCHEMA_STATEMENTS:
+            cursor.execute(statement)
+
+
+def ensure_action_columns(cursor):
+    cursor.execute("""
+        SELECT count(*) FROM information_schema.columns
+        WHERE table_schema = 'sports' AND table_name = 'data'
+          AND column_name IN ('action_id', 'tickets_a', 'cash_a', 'gap_a', 'tickets_a_ml', 'cash_a_ml', 'tickets_a_t', 'cash_a_t')
+    """)
+    row = cursor.fetchone()
+    if not row or row[0] < 8:
+        for statement in ACTION_SCHEMA_STATEMENTS:
             cursor.execute(statement)
 
 

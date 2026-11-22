@@ -446,7 +446,20 @@ def enrich_db_with_event(db_cur, event_id: str, event_data: dict, translations=N
             print(f"   ↳ [DB] Enriched DK Game ID {matched_id}: {m_away} @ {m_home} (pk_id {event_id}){final_str}{vol_str}{lm_str}")
             return True
         else:
-            # Strictly UPDATE-only: Pikkit is never allowed to INSERT games into sports.data (ONLY DK seeds games).
+            sp_up = (parsed.get("sport") or "").upper()
+            if (is_nba_preseason(parsed) or sp_up in ("TEN", "TENNIS")) and parsed.get("game_date"):
+                if sp_up == "NBA":
+                    apply_board_team_nicknames(parsed, event_data)
+                parsed["sport"] = "TEN" if sp_up == "TENNIS" else sp_up
+                if db_dry_run:
+                    print(f"   ↳ [DB DRY RUN] Would seed {parsed['sport']} event {event_id}: {parsed.get('away_team')} @ {parsed.get('home_team')} ({parsed.get('game_date')})")
+                    return True
+                db_cur.execute(INSERT_PIKKIT_UPSERT_SQL, parsed)
+                ins = db_cur.fetchone()
+                new_id = ins[0] if ins else None
+                print(f"   ↳ [DB] 🌱 Seeded {parsed['sport']} Game ID {new_id}: {parsed.get('away_team')} @ {parsed.get('home_team')} (pk_id {event_id}){final_str}{vol_str}{lm_str}")
+                return True
+            # Strictly UPDATE-only: Pikkit is never allowed to INSERT games into sports.data (ONLY DK/Covers/Action seeds games).
             print(f"   ↳ [DB] Skipping insert (DK-only seeding rule) — no matching DK game in sports.data for {parsed.get('away_team')} @ {parsed.get('home_team')} ({parsed.get('sport')})")
     except Exception as db_err:
         print(f"   ↳ [DB Error]: {db_err}", file=sys.stderr)

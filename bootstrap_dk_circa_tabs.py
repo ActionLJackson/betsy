@@ -64,7 +64,7 @@ from vsin_captcha_guard import (
 EASTERN_TZ = ZoneInfo("America/New_York")
 MARKER_FILE_DEFAULT = "/tmp/betsy_dk_circa_tabs_bootstrap_last_date.txt"
 BOOTSTRAP_LOCK_FILE = "/tmp/betsy_bootstrap_tabs_running.lock"
-OTHER_SECTION_LABELS = {"main sports", "other leagues", "other", "soccer", "tennis"}
+OTHER_SECTION_LABELS = {"main sports", "other leagues", "other"}
 EXCLUDED_SPORTS = {"BOX", "BOXING", "CBASE"}
 
 
