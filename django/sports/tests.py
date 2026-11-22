@@ -7394,6 +7394,132 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         self.assertEqual(sp_pk, 4.5) # negated spread!
         self.assertTrue(is_neut)
 
+    def test_selective_pattern_note_balancing_and_pattern_compare_view(self):
+        from .board import normalize_board_row, balance_row_market_notes
+
+        # 1. Exact Utah ST Aggies @ Oregon ST Beavers row height balancing:
+        #    Spread (DT badge + wrapped RLM + 7 bars) -> tallest -> show_pattern_note = False
+        #    Moneyline (DT badge + wrapped LM + 6 bars) -> only 26px slack -> show_pattern_note = False
+        #    Total (no DT badge + 1-line Retail Avg + 7 bars) -> 54px slack -> show_pattern_note = True!
+        utah_row = normalize_board_row({
+            "id": 993001, "sport": "CFB", "date": "2026-11-21 22:30:00",
+            "away_team": "Utah ST Aggies", "home_team": "Oregon ST Beavers",
+            "line_spread_dk": -6.5, "line_moneyline_dk": -239, "line_total_dk": 51.0,
+            "lm_spread_change_pk": -1.8, "lm_ml_change_pk": -1.1,
+            "tickets_circa": 50, "cash_circa": 92,
+            "tickets_dk": 50, "cash_dk": 92,
+            "tickets_covers": 31, "top10_covers": 45,
+            "tickets_pp": 26, "cash_pp": 32,
+            "tickets_pk": 59, "cash_pk": 56,
+            "tickets_sbd": 21, "cash_sbd": 21,
+            "tickets_a": 21, "cash_a": 21,
+            "tickets_pp_ml": 11, "cash_pp_ml": 63,
+            "tickets_pk_ml": 90, "cash_pk_ml": 92,
+            "tickets_a_ml": 96, "cash_a_ml": 94,
+            "tickets_sbd_ml": 96, "cash_sbd_ml": 94,
+            "tickets_dk_ml": 50, "cash_dk_ml": 50,
+            "tickets_circa_ml": 0, "cash_circa_ml": 0,
+            "tickets_circa_t": 24, "cash_circa_t": 12,
+            "tickets_dk_t": 24, "cash_dk_t": 12,
+            "tickets_pp_t": 82, "cash_pp_t": 91,
+            "tickets_pk_t": 69, "cash_pk_t": 77,
+            "tickets_covers_t": 35, "top10_covers_t": 27,
+            "tickets_a_t": 59, "cash_a_t": 61,
+            "tickets_sbd_t": 59, "cash_sbd_t": 61,
+        })
+        utah_mkts = {m["key"]: m for m in utah_row["markets"]}
+        utah_mkts["spread"]["dt_leaf_badge"] = "🌳 🏈 Public Fade"
+        utah_mkts["moneyline"]["dt_leaf_badge"] = "🌳 🏈 Public Fade"
+        balance_row_market_notes([utah_row])
+
+        self.assertFalse(utah_mkts["spread"]["show_pattern_note"])
+        self.assertFalse(utah_mkts["moneyline"]["show_pattern_note"])
+        self.assertTrue(utah_mkts["total"]["show_pattern_note"])
+        self.assertEqual(utah_mkts["spread"]["pattern_key"], "circa_sharp_wall")
+        self.assertEqual(utah_mkts["total"]["pattern_key"], "undecided_flat")
+
+        # 2. End-to-End GET /betsy/games/<id>/<market>/pattern-compare/
+        with connection.cursor() as cur:
+            cur.execute("CREATE SCHEMA IF NOT EXISTS sports;")
+            cur.execute("DROP TABLE IF EXISTS sports.data;")
+            cur.execute(
+                """
+                CREATE TABLE sports.data (
+                    id integer PRIMARY KEY,
+                    sport text,
+                    date timestamp without time zone,
+                    away_team text,
+                    home_team text,
+                    is_final boolean DEFAULT false,
+                    is_overtime boolean DEFAULT false,
+                    away_score numeric(6,2),
+                    home_score numeric(6,2),
+                    away_reg_score integer,
+                    home_reg_score integer,
+                    line_spread_dk double precision,
+                    line_total_dk double precision,
+                    line_moneyline_dk double precision,
+                    close_spread_pk double precision,
+                    close_total_pk double precision,
+                    close_ml_pk double precision,
+                    lm_spread_change_pk double precision,
+                    lm_total_change_pk double precision,
+                    lm_ml_change_pk double precision,
+                    total_wagered_pk double precision,
+                    num_bets_pk integer,
+                    tickets_circa numeric, cash_circa numeric,
+                    tickets_circa_ml numeric, cash_circa_ml numeric,
+                    tickets_circa_t numeric, cash_circa_t numeric,
+                    tickets_dk integer, cash_dk integer,
+                    tickets_dk_ml integer, cash_dk_ml integer,
+                    tickets_dk_t integer, cash_dk_t integer,
+                    tickets_pk integer, cash_pk integer,
+                    tickets_pk_ml integer, cash_pk_ml integer,
+                    tickets_pk_t integer, cash_pk_t integer
+                );
+                """
+            )
+            cur.execute(
+                """
+                INSERT INTO sports.data (
+                    id, sport, date, away_team, home_team, is_final,
+                    line_spread_dk, tickets_circa, cash_circa, tickets_dk, cash_dk, tickets_pk, cash_pk, total_wagered_pk
+                ) VALUES (
+                    993100, 'CFB', '2026-11-21 22:30:00', 'Utah ST Aggies', 'Oregon ST Beavers', FALSE,
+                    -6.5, 50, 92, 50, 92, 59, 56, 138771
+                );
+                INSERT INTO sports.data (
+                    id, sport, date, away_team, home_team, is_final, away_score, home_score,
+                    line_spread_dk, tickets_circa, cash_circa, tickets_dk, cash_dk, tickets_pk, cash_pk, total_wagered_pk
+                ) VALUES
+                (993101, 'CFB', '2026-11-14 20:00:00', 'Boise ST', 'San Jose ST', TRUE, 34, 21, -7.0, 48, 90, 45, 86, 55, 50, 95000),
+                (993102, 'CFB', '2026-11-07 19:30:00', 'Fresno ST', 'Air Force', TRUE, 17, 28, -5.5, 44, 88, 42, 80, 60, 52, 82000);
+                """
+            )
+
+        vip_user = User.objects.create_user(username="vip_pattern_cmp", password="pw")
+        UserProfile.objects.update_or_create(user=vip_user, defaults={"role": "VIP"})
+        self.client.force_login(vip_user)
+
+        cmp_url = reverse("market_pattern_compare", args=[993100, "spread"])
+        resp = self.client.get(cmp_url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Original Card")
+        self.assertContains(resp, "Circa Sharp Wall")
+        self.assertContains(resp, "Boise ST")
+        self.assertContains(resp, "Fresno ST")
+        self.assertContains(resp, "1-1")
+        self.assertContains(resp, "Match")
+
+        # 3. Public-Paid user gets sanitized book labels on Pattern Compare
+        pub_user = User.objects.create_user(username="pub_pattern_cmp", password="pw")
+        UserProfile.objects.update_or_create(user=pub_user, defaults={"role": "PUBLIC_PAID"})
+        self.client.force_login(pub_user)
+        resp_pub = self.client.get(cmp_url)
+        self.assertEqual(resp_pub.status_code, 200)
+        self.assertContains(resp_pub, "Sharp Book 1")
+        self.assertNotContains(resp_pub, "Circa Sharp Wall")
+
 
 
 

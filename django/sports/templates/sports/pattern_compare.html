@@ -1,0 +1,588 @@
+{% extends "sports/base.html" %}
+{% load static %}
+
+{% block title %}Pattern Comps · {{ target_row.away_team }} @ {{ target_row.home_team }} ({{ target_market.label }}) | Betsy{% endblock %}
+
+{% block extra_head %}
+<style>
+.pc-shell {
+    max-width: 1680px;
+    margin: 0 auto;
+    padding: 0.75rem 0.9rem 2.2rem;
+}
+.pc-topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 0.85rem;
+}
+.pc-nav-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.pc-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    font-weight: 750;
+    text-decoration: none;
+    color: #cbd5e1;
+    background: rgba(30, 41, 59, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    transition: all 0.15s ease;
+}
+.pc-btn:hover {
+    background: rgba(51, 65, 85, 0.88);
+    border-color: #60a5fa;
+    color: #ffffff;
+}
+.pc-btn.is-active {
+    background: rgba(37, 99, 235, 0.28);
+    border-color: #3b82f6;
+    color: #bfdbfe;
+}
+.pc-btn.is-ai {
+    background: rgba(16, 185, 129, 0.18);
+    border-color: rgba(16, 185, 129, 0.48);
+    color: #a7f3d0;
+}
+.pc-banner {
+    border-radius: 10px;
+    padding: 0.9rem 1.05rem;
+    margin-bottom: 1rem;
+    background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(17, 24, 39, 0.92));
+    border: 1px solid rgba(56, 189, 248, 0.32);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+.pc-banner-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+.pc-archetype-kicker {
+    font-size: 0.68rem;
+    font-weight: 850;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #38bdf8;
+    margin-bottom: 3px;
+}
+.pc-archetype-title {
+    font-size: 1.15rem;
+    font-weight: 850;
+    color: #f8fafc;
+    margin: 0 0 6px;
+}
+.pc-archetype-quote {
+    font-size: 0.84rem;
+    line-height: 1.42;
+    color: #e2e8f0;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: rgba(14, 116, 144, 0.18);
+    border-left: 3px solid #38bdf8;
+}
+.pc-stats-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+    gap: 10px;
+    margin-top: 0.85rem;
+}
+.pc-stat-box {
+    padding: 8px 11px;
+    border-radius: 7px;
+    background: rgba(30, 41, 59, 0.56);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+}
+.pc-stat-lbl {
+    font-size: 0.67rem;
+    font-weight: 750;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #94a3b8;
+}
+.pc-stat-val {
+    font-size: 1.08rem;
+    font-weight: 900;
+    color: #f8fafc;
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+}
+.pc-stat-val.pos { color: #4ade80; }
+.pc-stat-val.neg { color: #f87171; }
+
+.pc-layout {
+    display: grid;
+    grid-template-columns: 380px minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+}
+@media (max-width: 1080px) {
+    .pc-layout {
+        grid-template-columns: 1fr;
+    }
+}
+.pc-original-pane {
+    position: sticky;
+    top: 12px;
+    border-radius: 10px;
+    padding: 0.8rem;
+    background: rgba(15, 23, 42, 0.92);
+    border: 2px solid rgba(56, 189, 248, 0.55);
+    box-shadow: 0 0 22px rgba(56, 189, 248, 0.14);
+}
+@media (max-width: 1080px) {
+    .pc-original-pane {
+        position: static;
+    }
+}
+.pc-pane-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.68rem;
+    font-weight: 850;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.2);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    margin-bottom: 8px;
+}
+.pc-matchup-hdr {
+    margin-bottom: 8px;
+}
+.pc-matchup-teams {
+    font-size: 0.94rem;
+    font-weight: 800;
+    color: #f8fafc;
+    line-height: 1.3;
+}
+.pc-matchup-sub {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    margin-top: 4px;
+    font-size: 0.72rem;
+    color: #94a3b8;
+}
+
+.pc-comps-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-items: stretch;
+}
+@media (min-width: 1520px) {
+    .pc-comps-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+@media (max-width: 720px) {
+    .pc-comps-grid {
+        grid-template-columns: 1fr;
+    }
+}
+.pc-comp-wrap {
+    display: flex;
+    flex-direction: column;
+    border-radius: 9px;
+    padding: 0.7rem;
+    background: rgba(21, 26, 36, 0.94);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+}
+.pc-comp-wrap.is-comp-win {
+    border-color: rgba(245, 158, 11, 0.55);
+}
+.pc-comp-wrap.is-comp-loss {
+    border-color: rgba(239, 68, 68, 0.42);
+}
+.pc-comp-wrap > .market-card {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-width: 0 !important;
+    width: 100%;
+    box-sizing: border-box;
+}
+.pc-comp-meta-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+.pc-sim-pill {
+    font-size: 0.69rem;
+    font-weight: 850;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: rgba(59, 130, 246, 0.2);
+    color: #93c5fd;
+    border: 1px solid rgba(59, 130, 246, 0.42);
+}
+.pc-out-pill {
+    font-size: 0.69rem;
+    font-weight: 850;
+    padding: 2px 8px;
+    border-radius: 5px;
+}
+.pc-out-pill.win {
+    background: rgba(16, 185, 129, 0.22);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.55);
+}
+.pc-out-pill.loss {
+    background: rgba(239, 68, 68, 0.2);
+    color: #fca5a5;
+    border: 1px solid rgba(239, 68, 68, 0.5);
+}
+.pc-out-pill.push {
+    background: rgba(148, 163, 184, 0.18);
+    color: #cbd5e1;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+}
+.pc-comp-scoreline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 7px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    font-size: 0.8rem;
+    font-weight: 750;
+    color: #e2e8f0;
+}
+.pc-note-box {
+    margin-top: auto;
+    padding: 5px 8px;
+    border-radius: 5px;
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px dashed rgba(148, 163, 184, 0.24);
+    color: #cbd5e1;
+    font-size: 0.68rem;
+    line-height: 1.33;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="pc-shell">
+    <div class="pc-topbar">
+        <div class="pc-nav-group">
+            <a class="pc-btn" href="{% url 'board' %}?sport={{ target_row.sport_prefix }}#game-{{ target_row.id }}">&larr; Back to Board</a>
+            <a class="pc-btn {% if market_key == 'spread' %}is-active{% endif %}" href="{% url 'market_pattern_compare' sports_data_id 'spread' %}?n={{ selected_top_n }}">Spread Pattern</a>
+            <a class="pc-btn {% if market_key == 'moneyline' %}is-active{% endif %}" href="{% url 'market_pattern_compare' sports_data_id 'moneyline' %}?n={{ selected_top_n }}">Moneyline Pattern</a>
+            <a class="pc-btn {% if market_key == 'total' %}is-active{% endif %}" href="{% url 'market_pattern_compare' sports_data_id 'total' %}?n={{ selected_top_n }}">Total Pattern</a>
+        </div>
+        <div class="pc-nav-group">
+            <a class="pc-btn {% if selected_top_n == 8 %}is-active{% endif %}" href="?n=8">Top 8</a>
+            <a class="pc-btn {% if selected_top_n == 12 %}is-active{% endif %}" href="?n=12">Top 12</a>
+            <a class="pc-btn {% if selected_top_n == 20 %}is-active{% endif %}" href="?n=20">Top 20</a>
+            {% if not is_public_paid %}
+                <a class="pc-btn is-ai" href="{% url 'game_analysis_detail' sports_data_id market_key target_market.ai_target_pick|default:'home' %}">🤖 Full AI Analysis &rarr;</a>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="pc-banner">
+        <div class="pc-banner-top">
+            <div style="flex: 1 1 480px;">
+                <div class="pc-archetype-kicker">{{ target_row.sport_prefix }} · {{ target_market.label }} Microstructure Archetype</div>
+                <h1 class="pc-archetype-title">{{ pattern_title }}</h1>
+                {% if pattern_note %}
+                    <div class="pc-archetype-quote">{{ pattern_note }}</div>
+                {% endif %}
+            </div>
+        </div>
+        <div class="pc-stats-strip">
+            <div class="pc-stat-box">
+                <div class="pc-stat-lbl">Matched {{ target_row.sport_prefix }} Cohort</div>
+                <div class="pc-stat-val">{{ cohort_stats.total_games }} Graded Games</div>
+            </div>
+            <div class="pc-stat-box">
+                <div class="pc-stat-lbl">Pattern Side Record</div>
+                <div class="pc-stat-val {% if cohort_stats.win_pct and cohort_stats.win_pct >= 52.4 %}pos{% elif cohort_stats.win_pct and cohort_stats.win_pct < 48.0 %}neg{% endif %}">
+                    {{ cohort_stats.wins }}-{{ cohort_stats.losses }}{% if cohort_stats.pushes %}-{{ cohort_stats.pushes }}{% endif %}
+                    {% if cohort_stats.win_pct is not None %}({{ cohort_stats.win_pct }}%){% endif %}
+                </div>
+            </div>
+            <div class="pc-stat-box">
+                <div class="pc-stat-lbl">Cohort Net Units (-110)</div>
+                <div class="pc-stat-val {% if cohort_stats.net_units > 0 %}pos{% elif cohort_stats.net_units < 0 %}neg{% endif %}">
+                    {% if cohort_stats.net_units > 0 %}+{% endif %}{{ cohort_stats.net_units }}u
+                    {% if cohort_stats.roi_pct is not None %}({% if cohort_stats.roi_pct > 0 %}+{% endif %}{{ cohort_stats.roi_pct }}% ROI){% endif %}
+                </div>
+            </div>
+            <div class="pc-stat-box">
+                <div class="pc-stat-lbl">Top-{{ cohort_stats.top_count }} Closest Visual Comps</div>
+                <div class="pc-stat-val {% if cohort_stats.top_win_pct and cohort_stats.top_win_pct >= 52.4 %}pos{% elif cohort_stats.top_win_pct and cohort_stats.top_win_pct < 48.0 %}neg{% endif %}">
+                    {{ cohort_stats.top_wins }}-{{ cohort_stats.top_losses }}{% if cohort_stats.top_pushes %}-{{ cohort_stats.top_pushes }}{% endif %}
+                    {% if cohort_stats.top_win_pct is not None %}({{ cohort_stats.top_win_pct }}%){% endif %}
+                </div>
+            </div>
+            {% if cohort_stats.ot_reg_saves > 0 %}
+                <div class="pc-stat-box">
+                    <div class="pc-stat-lbl">Regulation-Under OT Saves</div>
+                    <div class="pc-stat-val pos">{{ cohort_stats.ot_reg_saves }} Wins</div>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="pc-layout">
+        <!-- Pinned Original Card -->
+        <aside class="pc-original-pane">
+            <div class="pc-pane-badge">📌 Original Card</div>
+            <div class="pc-matchup-hdr">
+                <div class="pc-matchup-teams">
+                    {{ target_row.away_team }}{% if target_row.has_scores %} ({{ target_row.away_score }}){% endif %}
+                    @
+                    {{ target_row.home_team }}{% if target_row.has_scores %} ({{ target_row.home_score }}){% endif %}
+                </div>
+                <div class="pc-matchup-sub">
+                    <span class="pill pill-green">{{ target_row.sport_prefix }}</span>
+                    <span class="pill">{{ target_row.date_label }}{% if target_row.time_label %} · {{ target_row.time_label }}{% endif %}</span>
+                    {% if target_row.is_final %}
+                        <span class="pill pill-final">FINAL{% if target_row.is_overtime %} OT{% endif %}</span>
+                    {% elif target_row.is_live %}
+                        <span class="pill pill-live">🔴 LIVE{% if target_row.live_clock %} · {{ target_row.live_clock }}{% endif %}</span>
+                    {% endif %}
+                    {% if not is_public_paid and target_row.total_wagered_pk != "-" %}
+                        <span class="pill pill-volume {{ target_row.volume_glow_class }}">💰 {{ target_row.total_wagered_pk }}</span>
+                    {% endif %}
+                </div>
+            </div>
+
+            {% with market=target_market row=target_row %}
+                <div class="market-card {{ market.level }}" style="min-width: 0 !important;">
+                    {% if market.dt_leaf_badge %}
+                        <div class="dt-corner-badge" title="{{ market.combined_badge }}">{{ market.dt_leaf_badge }}</div>
+                    {% elif market.combined_badge %}
+                        <div class="combined-signal-badge" style="font-size: 0.73rem; font-weight: 800; color: #facc15; background: rgba(234, 179, 8, 0.18); border: 1px solid rgba(234, 179, 8, 0.45); border-radius: 4px; padding: 2px 6px; margin-bottom: 6px; display: inline-block;">{{ market.combined_badge }}</div>
+                    {% endif %}
+                    <div class="market-top">
+                        <div>
+                            <div class="market-title">{{ market.label }}</div>
+                            <div class="line-row">
+                                <span>Line</span>
+                                <strong>{{ market.line_label }}</strong>
+                            </div>
+                        </div>
+                        <div class="market-top-scores">
+                            <div class="gap-dual-stack">
+                                <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}">
+                                    <span class="gap-total-lbl">Tot</span> {{ market.combined_gap_label }}
+                                </div>
+                                <div class="gap-avg-pill">Avg {{ market.avg_gap_label }}/src</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="line-row" style="flex-wrap: wrap; gap: 4px 6px; align-items: center;">
+                        {% if market.retail_avg_label %}
+                            <span class="retail-avg-tag">{{ market.retail_avg_label }}</span>
+                        {% else %}
+                            <span>{{ market.pressure_label }}</span>
+                        {% endif %}
+                        <span style="display: inline-flex; align-items: center; gap: 4px; margin-left: auto;">
+                            {% if market.lm_box_label %}
+                                <span class="lm-corner-box" style="{{ market.lm_box_style }}">{{ market.lm_box_label }}</span>
+                            {% else %}
+                                <span>{{ market.source_count }} sources</span>
+                            {% endif %}
+                        </span>
+                    </div>
+                    <div class="source-list inline-source-graph" style="margin-bottom: 8px;">
+                        {% if market.sources %}
+                            <div class="scale-0-100-list">
+                                {% for source in market.sources %}
+                                    <div class="scale-0-100-row" title="{{ source.hover_title }}">
+                                        <div class="scale-grid-30"></div>
+                                        <div class="scale-grid-50"></div>
+                                        <div class="scale-grid-70"></div>
+                                        {% if not source.has_scale_pair %}
+                                            <div class="scale-even-center">
+                                                <span class="cas-white-text">{{ source.bar_label }}</span>
+                                                {% if source.tix_only_label %}<span class="cas-white-text" style="opacity: 0.85;">{{ source.tix_only_label }}</span>{% endif %}
+                                            </div>
+                                        {% elif source.is_even_center %}
+                                            <div class="scale-even-center">
+                                                <span class="cas-white-text">{{ source.bar_label }}</span>
+                                                <span class="cas-white-text" style="opacity: 0.9;">{{ source.cas_pct_str }}</span>
+                                            </div>
+                                        {% else %}
+                                            <div class="scale-bar {{ source.bar_classes }}" style="{{ source.cas_bar_style }}">
+                                                {% if source.cas_mode == 'full_inside' %}
+                                                    <span class="cas-white-text">{{ source.cas_full_str }}</span>
+                                                {% elif source.cas_mode == 'name_inside' %}
+                                                    <span class="cas-white-text">{{ source.bar_label }}</span>
+                                                {% endif %}
+                                            </div>
+                                            {% if source.cas_mode == 'name_inside' %}
+                                                <span class="cas-white-outside" style="{{ source.cas_outside_style }}">{{ source.cas_short_pct }}</span>
+                                            {% elif source.cas_mode == 'split_sides' %}
+                                                <span class="cas-white-outside" style="{{ source.cas_outside_style }}">{{ source.bar_label }}</span>
+                                                <span class="cas-white-outside" style="{{ source.cas_opp_style }}">{{ source.cas_short_pct }}</span>
+                                            {% endif %}
+                                        {% endif %}
+                                    </div>
+                                {% endfor %}
+                            </div>
+                        {% else %}
+                            <div class="muted">No matched splits</div>
+                        {% endif %}
+                    </div>
+                    {% if market.pattern_note %}
+                        <div class="pc-note-box" style="border-color: rgba(56, 189, 248, 0.45); color: #f1f5f9;">{{ market.pattern_note }}</div>
+                    {% endif %}
+                </div>
+            {% endwith %}
+        </aside>
+
+        <!-- Similar Historical Cards Grid -->
+        <div>
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+                <span style="font-size: 0.8rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #94a3b8;">
+                    Most Similar Historical {{ target_row.sport_prefix }} {{ target_market.label }} Cards ({{ similar_cards|length }})
+                </span>
+            </div>
+
+            {% if similar_cards %}
+                <div class="pc-comps-grid">
+                    {% for comp in similar_cards %}
+                        {% with market=comp.market row=comp.row %}
+                            <div class="pc-comp-wrap {% if comp.outcome == 'WIN' %}is-comp-win{% elif comp.outcome == 'LOSS' %}is-comp-loss{% endif %}">
+                                <div class="pc-comp-meta-top">
+                                    <div style="display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                                        <span class="pc-sim-pill">{{ comp.similarity_pct }}% Match</span>
+                                        <span class="pill">{{ row.date_label }}{% if row.raw_date %}, {{ row.raw_date|date:"Y" }}{% endif %}</span>
+                                        {% if not comp.same_visual_side %}
+                                            <span class="pill" title="Same pattern archetype on the opposite venue side (Home vs Road)">⇄ Venue Mirrored</span>
+                                        {% endif %}
+                                    </div>
+                                    <span class="pc-out-pill {% if comp.outcome == 'WIN' %}win{% elif comp.outcome == 'LOSS' %}loss{% else %}push{% endif %}">
+                                        {% if comp.outcome == 'WIN' %}✅ WIN{% elif comp.outcome == 'LOSS' %}❌ LOSS{% else %}➖ PUSH{% endif %} · {{ comp.graded_pick_label }}
+                                    </span>
+                                </div>
+
+                                <div class="pc-comp-scoreline">
+                                    <span>{{ comp.score_summary|default:row.away_team }}</span>
+                                    <span style="display: inline-flex; align-items: center; gap: 5px;">
+                                        {% if comp.reg_note %}
+                                            <span class="pill" style="background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35);">{{ comp.reg_note }}</span>
+                                        {% elif row.is_overtime %}
+                                            <span class="pill">OT</span>
+                                        {% endif %}
+                                        {% if not is_public_paid %}
+                                            <a href="{% url 'market_pattern_compare' row.id market_key %}" style="font-size: 0.68rem; color: #60a5fa; text-decoration: none;" title="Pivot comparison onto this game">Pivot &rarr;</a>
+                                        {% endif %}
+                                    </span>
+                                </div>
+
+                                <div class="market-card {{ market.level }}">
+                                    {% if market.dt_leaf_badge %}
+                                        <div class="dt-corner-badge" title="{{ market.combined_badge }}">{{ market.dt_leaf_badge }}</div>
+                                    {% elif market.combined_badge %}
+                                        <div class="combined-signal-badge" style="font-size: 0.72rem; font-weight: 800; color: #facc15; background: rgba(234, 179, 8, 0.18); border: 1px solid rgba(234, 179, 8, 0.45); border-radius: 4px; padding: 2px 6px; margin-bottom: 6px; display: inline-block;">{{ market.combined_badge }}</div>
+                                    {% endif %}
+                                    <div class="market-top">
+                                        <div>
+                                            <div class="market-title">{{ market.label }}</div>
+                                            <div class="line-row">
+                                                <span>Line</span>
+                                                <strong>{{ market.line_label }}</strong>
+                                            </div>
+                                        </div>
+                                        <div class="market-top-scores">
+                                            <div class="gap-dual-stack">
+                                                <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}">
+                                                    <span class="gap-total-lbl">Tot</span> {{ market.combined_gap_label }}
+                                                </div>
+                                                <div class="gap-avg-pill">Avg {{ market.avg_gap_label }}/src</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="line-row" style="flex-wrap: wrap; gap: 4px 6px; align-items: center;">
+                                        {% if market.retail_avg_label %}
+                                            <span class="retail-avg-tag">{{ market.retail_avg_label }}</span>
+                                        {% else %}
+                                            <span>{{ market.pressure_label }}</span>
+                                        {% endif %}
+                                        <span style="display: inline-flex; align-items: center; gap: 4px; margin-left: auto;">
+                                            {% if market.lm_box_label %}
+                                                <span class="lm-corner-box" style="{{ market.lm_box_style }}">{{ market.lm_box_label }}</span>
+                                            {% else %}
+                                                <span>{{ market.source_count }} sources</span>
+                                            {% endif %}
+                                        </span>
+                                    </div>
+                                    <div class="source-list inline-source-graph" style="margin-bottom: 8px;">
+                                        {% if market.sources %}
+                                            <div class="scale-0-100-list">
+                                                {% for source in market.sources %}
+                                                    <div class="scale-0-100-row" title="{{ source.hover_title }}">
+                                                        <div class="scale-grid-30"></div>
+                                                        <div class="scale-grid-50"></div>
+                                                        <div class="scale-grid-70"></div>
+                                                        {% if not source.has_scale_pair %}
+                                                            <div class="scale-even-center">
+                                                                <span class="cas-white-text">{{ source.bar_label }}</span>
+                                                                {% if source.tix_only_label %}<span class="cas-white-text" style="opacity: 0.85;">{{ source.tix_only_label }}</span>{% endif %}
+                                                            </div>
+                                                        {% elif source.is_even_center %}
+                                                            <div class="scale-even-center">
+                                                                <span class="cas-white-text">{{ source.bar_label }}</span>
+                                                                <span class="cas-white-text" style="opacity: 0.9;">{{ source.cas_pct_str }}</span>
+                                                            </div>
+                                                        {% else %}
+                                                            <div class="scale-bar {{ source.bar_classes }}" style="{{ source.cas_bar_style }}">
+                                                                {% if source.cas_mode == 'full_inside' %}
+                                                                    <span class="cas-white-text">{{ source.cas_full_str }}</span>
+                                                                {% elif source.cas_mode == 'name_inside' %}
+                                                                    <span class="cas-white-text">{{ source.bar_label }}</span>
+                                                                {% endif %}
+                                                            </div>
+                                                            {% if source.cas_mode == 'name_inside' %}
+                                                                <span class="cas-white-outside" style="{{ source.cas_outside_style }}">{{ source.cas_short_pct }}</span>
+                                                            {% elif source.cas_mode == 'split_sides' %}
+                                                                <span class="cas-white-outside" style="{{ source.cas_outside_style }}">{{ source.bar_label }}</span>
+                                                                <span class="cas-white-outside" style="{{ source.cas_opp_style }}">{{ source.cas_short_pct }}</span>
+                                                            {% endif %}
+                                                        {% endif %}
+                                                    </div>
+                                                {% endfor %}
+                                            </div>
+                                        {% else %}
+                                            <div class="muted">No matched splits</div>
+                                        {% endif %}
+                                    </div>
+                                    {% if market.pattern_note %}
+                                        <div class="pc-note-box">{{ market.pattern_note }}</div>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        {% endwith %}
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="notice">No settled historical {{ target_row.sport_prefix }} {{ target_market.label }} cards with matched splits found yet.</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}
