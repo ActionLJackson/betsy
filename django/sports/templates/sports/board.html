@@ -9,27 +9,24 @@
     min-width: 100% !important;
     width: 100% !important;
     table-layout: fixed !important;
+    border-collapse: collapse !important;
 }
 
-.board-table th,
-.board-table td {
-    padding: 0.55rem 0.45rem !important;
-    width: 25% !important;
+.board-table th {
+    padding: 0.5rem 0.55rem !important;
     box-sizing: border-box !important;
 }
 
-.board-table th:first-child,
 .board-table td.game-cell {
-    width: 25% !important;
-    min-width: 16rem !important;
-    max-width: none !important;
+    padding: 0.5rem 0.55rem !important;
+    box-sizing: border-box !important;
 }
 
-.board-table th:not(:first-child),
-.board-table td:not(.game-cell) {
-    width: 25% !important;
-    min-width: 13rem !important;
-    max-width: none !important;
+@media (max-width: 768px) {
+    .board-table th,
+    .board-table td {
+        width: 25% !important;
+    }
 }
 
 .pill-volume {
@@ -96,37 +93,121 @@
 }
 
 .market-card {
-    min-width: 12rem !important;
-    padding: 0.55rem !important;
+    min-width: 0 !important;
+    padding: 0.52rem 0.55rem !important;
 }
 
-/* Force all 3 market squares (Spread, Moneyline, Total) in each row to identical height */
-.board-table tr.game-row-target {
-    height: 1px;
+/* Flush equal-height market squares (Spread, Moneyline, Total) with zero spaces in between */
+@media (min-width: 769px) {
+    .board-table thead tr,
+    .board-table tbody tr.game-row-target {
+        display: grid;
+        grid-template-columns: 25% 25% 25% 25%;
+        align-items: stretch;
+        width: 100%;
+    }
+    .board-table thead th {
+        width: auto !important;
+        min-width: 0 !important;
+    }
+    .board-table tbody tr.game-row-target {
+        border-bottom: 2px solid #0b0f17;
+    }
+    .board-table tbody tr.game-row-target > td.game-cell {
+        width: auto !important;
+        min-width: 0 !important;
+        border-right: 1px solid rgba(214, 221, 231, 0.09);
+    }
+    .board-table tbody tr.game-row-target > td:not(.game-cell) {
+        display: flex !important;
+        flex-direction: column !important;
+        width: auto !important;
+        min-width: 0 !important;
+        height: auto !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        border-bottom: none !important;
+    }
+    .board-table tbody tr.game-row-target > td:not(.game-cell) > .market-card {
+        flex: 1 1 auto !important;
+        display: flex !important;
+        flex-direction: column !important;
+        width: 100% !important;
+        height: 100% !important;
+        margin: 0 !important;
+        border-radius: 0 !important;
+        box-sizing: border-box !important;
+    }
+    .board-table tbody tr.ai-divider-row {
+        display: block;
+        width: 100%;
+    }
+    .board-table tbody tr.ai-divider-row > td {
+        display: block;
+        width: 100% !important;
+    }
 }
-.board-table td:not(.game-cell) {
-    height: 100% !important;
-    vertical-align: top !important;
+
+.market-card .market-card-whitespace-fill {
+    flex: 1 1 auto;
+    min-height: 0;
 }
-.board-table td:not(.game-cell) > .market-card {
-    display: flex !important;
-    flex-direction: column !important;
-    height: 100% !important;
-    box-sizing: border-box !important;
-}
-.market-card .market-pattern-note {
+
+.market-card a.market-pattern-note {
     flex: 1 1 auto;
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 6px;
     margin-top: 6px;
     padding: 5px 8px;
     border-radius: 5px;
-    background: rgba(15, 23, 42, 0.50);
-    border: 1px dashed rgba(148, 163, 184, 0.22);
+    background: rgba(15, 23, 42, 0.52);
+    border: 1px dashed rgba(148, 163, 184, 0.26);
     color: #cbd5e1;
-    font-size: 0.69rem;
-    line-height: 1.35;
+    font-size: 0.68rem;
+    line-height: 1.33;
     font-weight: 560;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.market-card a.market-pattern-note:hover {
+    background: rgba(14, 116, 144, 0.24);
+    border-color: rgba(56, 189, 248, 0.65);
+    color: #f8fafc;
+}
+.market-card .pattern-note-cta {
+    flex-shrink: 0;
+    font-size: 0.63rem;
+    font-weight: 800;
+    color: #7dd3fc;
+    white-space: nowrap;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.30);
+}
+.pattern-mini-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 4px;
+    height: 17px;
+    border-radius: 4px;
+    font-size: 0.64rem;
+    font-weight: 800;
+    color: #7dd3fc;
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    text-decoration: none;
+    line-height: 1;
+    transition: background 0.14s ease, border-color 0.14s ease;
+}
+.pattern-mini-chip:hover {
+    background: rgba(56, 189, 248, 0.28);
+    border-color: #38bdf8;
+    color: #ffffff;
 }
 .market-card .prediction-actions.prediction-actions-3col {
     margin-top: auto !important;
@@ -2289,6 +2370,9 @@ function triggerRefreshScores(btn) {
                                             {% else %}
                                                 <span>{{ market.source_count }} sources</span>
                                             {% endif %}
+                                            {% if not market.show_pattern_note and market.pattern_note and not is_free %}
+                                                <a class="pattern-mini-chip" href="{% url 'market_pattern_compare' row.id market.key %}" title="{{ market.pattern_note }} — Click to compare similar historical cards">🔎</a>
+                                            {% endif %}
                                         </span>
                                     </div>
                                     <div class="source-list inline-source-graph">
@@ -2333,8 +2417,13 @@ function triggerRefreshScores(btn) {
                                             <div class="muted">No matched splits</div>
                                         {% endif %}
                                     </div>
-                                    {% if market.pattern_note %}
-                                        <div class="market-pattern-note">{{ market.pattern_note }}</div>
+                                    {% if market.show_pattern_note and market.pattern_note %}
+                                        <a class="market-pattern-note" href="{% url 'market_pattern_compare' row.id market.key %}" title="Click to compare this card against the most similar historical {{ row.sport_prefix }} {{ market.label }} cards">
+                                            <span class="pattern-note-body">{{ market.pattern_note }}</span>
+                                            <span class="pattern-note-cta">Comps →</span>
+                                        </a>
+                                    {% else %}
+                                        <div class="market-card-whitespace-fill" aria-hidden="true"></div>
                                     {% endif %}
                                     <div class="prediction-actions prediction-actions-3col" data-consensus-group data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
                                         {% for option in market.pick_options %}
@@ -2718,7 +2807,10 @@ function triggerRefreshScores(btn) {
                                     {% endif %}
                                 </div>
                                 {% if market.pattern_note %}
-                                    <div class="market-pattern-note">{{ market.pattern_note }}</div>
+                                    <a class="market-pattern-note" href="{% url 'market_pattern_compare' row.id market.key %}" title="Click to compare similar historical {{ row.sport_prefix }} {{ market.label }} cards">
+                                        <span class="pattern-note-body">{{ market.pattern_note }}</span>
+                                        <span class="pattern-note-cta">Comps →</span>
+                                    </a>
                                 {% endif %}
                                 <div class="prediction-actions prediction-actions-3col" data-consensus-group data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
                                     {% for option in market.pick_options %}

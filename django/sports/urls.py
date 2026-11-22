@@ -49,6 +49,11 @@ urlpatterns = [
         name='game_default_analysis_redirect',
     ),
     path(
+        'games/<int:sports_data_id>/<str:market>/pattern-compare/',
+        views.market_pattern_compare_view,
+        name='market_pattern_compare',
+    ),
+    path(
         'games/<int:sports_data_id>/<str:market>/<str:pick>/',
         views.game_analysis_detail,
         name='game_analysis_detail',

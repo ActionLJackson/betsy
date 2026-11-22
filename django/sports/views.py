@@ -7320,6 +7320,48 @@ def search_matching_game_data_api(request, sports_data_id: int):
 
 
 @login_required
+def market_pattern_compare_view(request, sports_data_id: int, market: str):
+    """
+    Side-by-side visual pattern comparison page invoked when clicking a `.market-pattern-note`
+    on the Board: shows the Original Market Card next to the Top-N most similar settled
+    historical cards matching that pattern archetype, along with cohort W-L-P & ROI stats.
+    """
+    if is_free_user(request.user, request):
+        return render(request, "sports/beta_access.html")
+
+    mkt = str(market or "spread").strip().lower()
+    if mkt not in ("spread", "moneyline", "total"):
+        return render(request, "sports/analysis_invalid.html", status=404)
+
+    try:
+        top_n = max(4, min(24, int(request.GET.get("n") or 12)))
+    except (ValueError, TypeError):
+        top_n = 12
+
+    public_paid = bool(is_public_paid_request(request) or not is_vip_user(request.user, request))
+
+    from .board import find_similar_pattern_cards
+
+    result = find_similar_pattern_cards(
+        sports_data_id=sports_data_id,
+        market_key=mkt,
+        top_n=top_n,
+        is_public_paid=public_paid,
+    )
+    if not result:
+        return render(request, "sports/analysis_invalid.html", status=404)
+
+    ctx = {
+        **result,
+        "sports_data_id": sports_data_id,
+        "selected_top_n": top_n,
+        "is_public_paid": public_paid,
+        "is_effective_admin": bool(request.user.is_staff and not public_paid),
+    }
+    return render(request, "sports/pattern_compare.html", ctx)
+
+
+@login_required
 @require_POST
 def cancel_all_analysis(request, snapshot_id):
     if not is_vip_user(request.user, request):

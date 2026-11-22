@@ -2207,7 +2207,7 @@ def normalize_board_row(raw):
             tip_parts.append(f"• Syndicate 2 Volume: {_format_money(jc_vol)}")
         fdb_tooltip = "\n".join(tip_parts)
 
-    return {
+    row_dict = {
         "id": raw.get("id"),
         "date": date_value,
         "raw_date": row_date,
@@ -2482,7 +2482,7 @@ _CIRCA_WALL_EMPIRICAL_RATES = {
 }
 
 
-def _build_market_pattern_note(
+def _build_market_pattern_info(
     raw: dict,
     market_key: str,
     sources: list,
@@ -2496,24 +2496,39 @@ def _build_market_pattern_note(
     right_side_short: str,
     line_value,
     display_line_label: str,
-) -> str:
+    sharp_pick=None,
+) -> dict:
     """
-    Synthesizes a concise, empirically grounded market-microstructure comment for each
-    board square (Spread, Moneyline, Total), highlighting Circa Sharp Walls with sport
-    win rates, NHL 1P Over + Full-Game Under profiles, heavy ML chalk caveats, and
-    undecided markets with potential 💎 diamonds in the rough.
+    Synthesizes a concise, empirically grounded market-microstructure archetype + comment
+    for a board square (Spread, Moneyline, Total), returning:
+      {"key": str, "title": str, "note": str, "side": Optional[str]}
     """
     sport_raw = str(raw.get("sport") or "").strip().upper()
     sp3 = sport_raw[:3] or "PRO"
     sport_disp = "WNBA" if sp3 == "WNB" else (sport_raw if len(sport_raw) <= 4 else sp3)
     mkt_disp = "totals" if market_key == "total" else ("spreads" if market_key == "spread" else "moneylines")
 
+    def _side_code_for_sign(is_neg: bool) -> str:
+        if market_key == "total":
+            return "under" if is_neg else "over"
+        return "away" if is_neg else "home"
+
     if not sources:
-        return "⏳ Splits pending from book feeds — line posted, check back closer to game time."
+        return {
+            "key": "splits_pending",
+            "title": f"{sport_disp} Splits Pending",
+            "note": "⏳ Splits pending from book feeds — line posted, check back closer to game time.",
+            "side": sharp_pick,
+        }
 
     if len(sources) == 1:
         s0 = sources[0]
-        return f"📡 Early 1-book read ({s0.get('label', 'Book')}) — waiting on cross-book splits to confirm directional edge."
+        return {
+            "key": "single_book",
+            "title": f"{sport_disp} Early Single-Book Read",
+            "note": f"📡 Early 1-book read ({s0.get('label', 'Book')}) — waiting on cross-book splits to confirm directional edge.",
+            "side": sharp_pick,
+        }
 
     by_key = {s.get("key"): s for s in sources if s.get("key")}
     circa = by_key.get("circa")
@@ -2529,25 +2544,40 @@ def _build_market_pattern_note(
         circa_g = float(circa["gap"]) if (circa and circa.get("gap") is not None) else 0.0
         pk_g = float(pikkit["gap"]) if (pikkit and pikkit.get("gap") is not None) else 0.0
         if (retail_pub_side == "right" and (retail_pub_pct or 0) >= 58 and (cg <= -14.0 or circa_g <= -18.0)):
-            return (
-                f"🏒 NHL Totals pattern: {retail_pub_pct}% retail Over tickets met by sharp Under handle — "
-                f"looks like a 1P Over + Full-Game Under setup when comparing historical comps."
-            )
+            return {
+                "key": "nhl_1p_over_fg_under",
+                "title": "NHL 1P Over + Full-Game Under Pattern",
+                "note": (
+                    f"🏒 NHL Totals pattern: {retail_pub_pct}% retail Over tickets met by sharp Under handle — "
+                    f"looks like a 1P Over + Full-Game Under setup when comparing historical comps."
+                ),
+                "side": "under",
+            }
         if cg >= 28.0 and (circa_g >= 15.0 or pk_g >= 15.0):
-            return (
-                "🏒 NHL Totals pattern: Synchronized sharp Over handle across books — "
-                "historically favors 1P Over & full-game 60-min Over pace."
-            )
+            return {
+                "key": "nhl_sync_over",
+                "title": "NHL Synchronized Sharp Over Pattern",
+                "note": (
+                    "🏒 NHL Totals pattern: Synchronized sharp Over handle across books — "
+                    "historically favors 1P Over & full-game 60-min Over pace."
+                ),
+                "side": "over",
+            }
 
     # 2. Heavy Moneyline Chalk Distortion (`|ML| >= 400`)
     if market_key == "moneyline" and line_value is not None:
         try:
             ml_f = abs(float(line_value))
             if ml_f >= 400:
-                return (
-                    f"💡 Heavy {display_line_label} ML price: a handful of dog slips skew cash % sharply — "
-                    f"cross-check Spread & Team Total rather than raw ML %."
-                )
+                return {
+                    "key": "heavy_ml_chalk",
+                    "title": f"{sport_disp} Heavy Moneyline Chalk (400+)",
+                    "note": (
+                        f"💡 Heavy {display_line_label} ML price: a handful of dog slips skew cash % sharply — "
+                        f"cross-check Spread & Team Total rather than raw ML %."
+                    ),
+                    "side": sharp_pick,
+                }
         except (ValueError, TypeError):
             pass
 
@@ -2558,15 +2588,21 @@ def _build_market_pattern_note(
             if opp_s and opp_s.get("gap") is not None and abs(float(opp_s["gap"])) >= 18.0:
                 opp_g = float(opp_s["gap"])
                 if (cg_circa < 0) != (opp_g < 0):
-                    return (
-                        f"⚔️ Sharp tug-of-war: Circa leans {_side_for_gap(cg_circa)} while {opp_s['label']} "
-                        f"backs {_side_for_gap(opp_g)} — split rooms, look for a 💎 live entry."
-                    )
+                    return {
+                        "key": "sharp_tug_of_war",
+                        "title": f"{sport_disp} Circa vs Market Tug-of-War",
+                        "note": (
+                            f"⚔️ Sharp tug-of-war: Circa leans {_side_for_gap(cg_circa)} while {opp_s['label']} "
+                            f"backs {_side_for_gap(opp_g)} — split rooms, look for a 💎 live entry."
+                        ),
+                        "side": _side_code_for_sign(cg_circa < 0),
+                    }
 
     # 4. Circa Sharp Wall (`|Circa gap| >= 24%`) with empirical sport %
     if circa and circa.get("gap") is not None and abs(float(circa["gap"])) >= 24.0 and market_key in ("spread", "total"):
         cg_circa = float(circa["gap"])
         circa_side = _side_for_gap(cg_circa)
+        wall_side_code = _side_code_for_sign(cg_circa < 0)
         aligned = bool(combined_gap is not None and abs(float(combined_gap)) >= 50.0 and (float(combined_gap) < 0) == (cg_circa < 0))
         emp_pct = _CIRCA_WALL_EMPIRICAL_RATES.get((sp3, market_key, aligned)) or _CIRCA_WALL_EMPIRICAL_RATES.get((sp3, market_key, False))
         pct_tag = circa.get("cas_short_pct", "").split(" ")[0]
@@ -2575,20 +2611,45 @@ def _build_market_pattern_note(
             dk_ok = bool(dk and dk.get("gap") is not None and (float(dk["gap"]) < 0) == (cg_circa < 0) and abs(float(dk["gap"])) >= 10.0)
             pk_ok = bool(pikkit and pikkit.get("gap") is not None and (float(pikkit["gap"]) < 0) == (cg_circa < 0) and abs(float(pikkit["gap"])) >= 5.0)
             if dk_ok and pk_ok:
-                return f"🧱 Circa Sharp Wall on {circa_side}{pct_paren}: solo CBB walls are 49.4%, but jump to 64.8% with DK + Pikkit aligned here."
-            return f"🧱 Circa Sharp Wall on {circa_side}{pct_paren}: solo CBB spread walls are {emp_pct or '49.4%'} — best paired with DK + Pikkit."
+                return {
+                    "key": "circa_sharp_wall",
+                    "title": "CBB Circa + DK + Pikkit Aligned Spread Wall",
+                    "note": f"🧱 Circa Sharp Wall on {circa_side}{pct_paren}: solo CBB walls are 49.4%, but jump to 64.8% with DK + Pikkit aligned here.",
+                    "side": wall_side_code,
+                }
+            return {
+                "key": "circa_sharp_wall",
+                "title": "CBB Solo Circa Spread Wall",
+                "note": f"🧱 Circa Sharp Wall on {circa_side}{pct_paren}: solo CBB spread walls are {emp_pct or '49.4%'} — best paired with DK + Pikkit.",
+                "side": wall_side_code,
+            }
         if sp3 == "NHL" and market_key == "spread":
-            return f"🧱 Circa puck-line wall on {circa_side}{pct_paren}: {emp_pct or '34.7%'} ATS due to ±1.5 juice — prefer ML or 60-min regulation."
+            return {
+                "key": "circa_sharp_wall",
+                "title": "NHL Circa Puck-Line Wall",
+                "note": f"🧱 Circa puck-line wall on {circa_side}{pct_paren}: {emp_pct or '34.7%'} ATS due to ±1.5 juice — prefer ML or 60-min regulation.",
+                "side": wall_side_code,
+            }
         if emp_pct:
             align_txt = " when multi-book aligned" if aligned else ""
-            return f"🧱 Looks like a Circa Sharp Wall on {circa_side}{pct_paren} — those hit {emp_pct} in {sport_disp} {mkt_disp}{align_txt}."
+            return {
+                "key": "circa_sharp_wall",
+                "title": f"{sport_disp} Circa Sharp Wall ({market_key.title()})",
+                "note": f"🧱 Looks like a Circa Sharp Wall on {circa_side}{pct_paren} — those hit {emp_pct} in {sport_disp} {mkt_disp}{align_txt}.",
+                "side": wall_side_code,
+            }
 
     # 5. CBB 150+ High-Tempo Under Profile
     if sp3 == "CBB" and market_key == "total" and line_value is not None and combined_gap is not None:
         try:
             if float(line_value) >= 150.0 and float(combined_gap) <= -40.0:
                 pub_txt = f" against {retail_pub_pct}% Over tickets" if (retail_pub_side == "right" and retail_pub_pct) else ""
-                return f"🏀 High-tempo 150+ CBB total drawing multi-book Under money{pub_txt} (58.9% historical Under rate)."
+                return {
+                    "key": "cbb_150_under",
+                    "title": "CBB 150+ High-Tempo Sharp Under",
+                    "note": f"🏀 High-tempo 150+ CBB total drawing multi-book Under money{pub_txt} (58.9% historical Under rate).",
+                    "side": "under",
+                }
         except (ValueError, TypeError):
             pass
 
@@ -2600,20 +2661,36 @@ def _build_market_pattern_note(
         if top_outlier and abs(float(top_outlier["gap"])) >= 20.0:
             og = float(top_outlier["gap"])
             rlm_sfx = " + RLM" if is_public_rlm else ""
-            return (
-                f"💎 Looks like a very undecided market overall, but {top_outlier['label']} "
-                f"({og:+.0f}% gap{rlm_sfx}) could be a diamond in the rough on {_side_for_gap(og)}."
-            )
+            return {
+                "key": "diamond_in_rough",
+                "title": f"{sport_disp} Undecided Market — 💎 Diamond in the Rough",
+                "note": (
+                    f"💎 Looks like a very undecided market overall, but {top_outlier['label']} "
+                    f"({og:+.0f}% gap{rlm_sfx}) could be a diamond in the rough on {_side_for_gap(og)}."
+                ),
+                "side": _side_code_for_sign(og < 0),
+            }
         if is_public_rlm and lm_pct is not None:
-            lm_side = left_side_short if float(lm_pct) < 0 else right_side_short
-            return (
-                f"💎 Very undecided split totals, but {float(lm_pct):+.1f}% RLM steaming toward "
-                f"{lm_side} hints at a quiet diamond in the rough."
-            )
-        return (
-            f"⚖️ Very undecided market across {len(sources)} books — tight two-way split, "
-            f"check 1H/Team Total derivatives for a 💎 in the rough."
-        )
+            lm_f = float(lm_pct)
+            lm_side = left_side_short if lm_f < 0 else right_side_short
+            return {
+                "key": "diamond_in_rough",
+                "title": f"{sport_disp} Undecided Splits + RLM 💎 Setup",
+                "note": (
+                    f"💎 Very undecided split totals, but {lm_f:+.1f}% RLM steaming toward "
+                    f"{lm_side} hints at a quiet diamond in the rough."
+                ),
+                "side": _side_code_for_sign(lm_f < 0),
+            }
+        return {
+            "key": "undecided_flat",
+            "title": f"{sport_disp} Undecided Two-Way Market",
+            "note": (
+                f"⚖️ Very undecided market across {len(sources)} books — tight two-way split, "
+                f"check 1H/Team Total derivatives for a 💎 in the rough."
+            ),
+            "side": sharp_pick or _side_code_for_sign(float(combined_gap or 0.0) < 0),
+        }
 
     # 7. Unanimous / Multi-Book Sharp Sweep (`>= 4` books leaning same direction)
     sharp_dir_left = float(combined_gap) < 0
@@ -2624,17 +2701,96 @@ def _build_market_pattern_note(
     sharp_target = left_side_short if sharp_dir_left else right_side_short
     rlm_clause = " backed by RLM" if is_public_rlm else ""
     if len(same_dir_books) >= 4 and cg_abs >= 55.0:
-        return (
-            f"🔥 {len(same_dir_books)}-book sharp wall on {sharp_target}{rlm_clause} "
-            f"(Tot {float(combined_gap):+.0f}) — broad cross-market handle agreement."
-        )
+        return {
+            "key": "multi_book_wall",
+            "title": f"{sport_disp} Multi-Book Sharp Wall ({market_key.title()})",
+            "note": (
+                f"🔥 {len(same_dir_books)}-book sharp wall on {sharp_target}{rlm_clause} "
+                f"(Tot {float(combined_gap):+.0f}) — broad cross-market handle agreement."
+            ),
+            "side": _side_code_for_sign(sharp_dir_left),
+        }
 
     # 8. Clean directional read for standard moderate leans
     avg_str = f"{float(avg_gap):+.1f}/src" if avg_gap is not None else ""
-    return (
-        f"📊 Directional {len(same_dir_books)}/{len(sources)}-book lean toward {sharp_target}"
-        f"{f' ({avg_str})' if avg_str else ''}{rlm_clause} — compare against live/1H price."
-    )
+    return {
+        "key": "directional_lean",
+        "title": f"{sport_disp} Directional Multi-Book Lean ({market_key.title()})",
+        "note": (
+            f"📊 Directional {len(same_dir_books)}/{len(sources)}-book lean toward {sharp_target}"
+            f"{f' ({avg_str})' if avg_str else ''}{rlm_clause} — compare against live/1H price."
+        ),
+        "side": _side_code_for_sign(sharp_dir_left),
+    }
+
+
+def _build_market_pattern_note(*args, **kwargs) -> str:
+    return _build_market_pattern_info(*args, **kwargs).get("note", "")
+
+
+def estimate_market_card_height(row: dict, market: dict) -> int:
+    """
+    Estimates the natural rendered vertical height (px) of a `.market-card` BEFORE adding
+    `.market-pattern-note`, used so `balance_row_market_notes` only attaches visible text
+    comments to shorter sibling boxes that have room to balance row heights.
+    """
+    h = 88  # header + 3-col bottom button bar
+    if market.get("dt_leaf_badge") or market.get("combined_badge"):
+        h += 34
+    if row.get("is_live"):
+        if market.get("has_live_odds"):
+            h += 18
+        if market.get("current_points_label"):
+            h += 18
+        if market.get("live_cover_label") or market.get("pace_status_label"):
+            h += 24
+    left_txt = str(market.get("retail_avg_label") or market.get("pressure_label") or "")
+    right_txt = str(market.get("lm_box_label") or f"{market.get('source_count', 0)} sources")
+    if market.get("lm_box_label") and (len(left_txt) + len(right_txt) >= 38):
+        h += 42
+    else:
+        h += 22
+    srcs = market.get("sources") or []
+    h += (len(srcs) * 26) if srcs else 22
+    return h
+
+
+def estimate_game_cell_height(row: dict) -> int:
+    """Estimates the rendered vertical height (px) of the left `td.game-cell` column."""
+    h = 148
+    if row.get("health_diff") is not None:
+        h += 22
+    if row.get("has_fdb"):
+        h += 22
+    reasons = row.get("missing_feed_reasons") or []
+    if reasons or row.get("show_search_matching_btn"):
+        h += 16 + len(reasons) * 18 + (28 if row.get("show_search_matching_btn") else 0)
+    non_prop = [p for p in (row.get("vsin_picks") or []) if not p.get("is_prop")]
+    if non_prop:
+        h += min(125, 24 + len(non_prop) * 24)
+    return h
+
+
+def balance_row_market_notes(rows):
+    """
+    Decides per row which `.market-card` squares have vertical slack (`>= 40px`) relative
+    to the tallest sibling market / game cell in that row so `show_pattern_note` fills
+    shorter boxes without ever inflating the tallest box in the row.
+    """
+    if not rows:
+        return rows
+    for row in rows:
+        markets = row.get("markets") or []
+        if not markets:
+            continue
+        heights = [estimate_market_card_height(row, m) for m in markets]
+        row_target_h = max(max(heights), estimate_game_cell_height(row))
+        for m, h in zip(markets, heights):
+            slack = row_target_h - h
+            m["estimated_height_px"] = h
+            m["height_slack_px"] = slack
+            m["show_pattern_note"] = bool(m.get("pattern_note") and slack >= 40)
+    return rows
 
 
 def build_market(raw, spec):
@@ -3180,7 +3336,7 @@ def build_market(raw, spec):
     # Sort cascading bars from largest pressure at the top to smallest at the bottom
     sources.sort(key=lambda item: item.get("eff_score", -99.0), reverse=True)
 
-    pattern_note = _build_market_pattern_note(
+    pattern_info = _build_market_pattern_info(
         raw=raw,
         market_key=spec["key"],
         sources=sources,
@@ -3194,6 +3350,7 @@ def build_market(raw, spec):
         right_side_short=right_side_short,
         line_value=line_value,
         display_line_label=display_line_label,
+        sharp_pick=sharp_pick,
     )
 
     return {
@@ -3213,7 +3370,11 @@ def build_market(raw, spec):
         "sharp_pick": sharp_pick,
         "sharp_pick_label": sharp_pick_label(sharp_pick, raw),
         "sharp_reason": sharp_reason(spec["key"], combined_gap),
-        "pattern_note": pattern_note,
+        "pattern_key": pattern_info.get("key", ""),
+        "pattern_title": pattern_info.get("title", ""),
+        "pattern_side": pattern_info.get("side"),
+        "pattern_note": pattern_info.get("note", ""),
+        "show_pattern_note": False,
         "line": line_value,
         "raw_line_label": raw_line_label,
         "line_label": display_line_label,
@@ -7914,6 +8075,7 @@ def attach_composite_scores(rows):
             if best_two_sided > max_c:
                 max_c = best_two_sided
         r["max_composite_score"] = max_c
+    balance_row_market_notes(rows)
 
 
 def fetch_betsy_ai_scores(rows, model_type="moe"):
@@ -8378,6 +8540,7 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
             thresh=thresh,
         )
 
+    balance_row_market_notes(rows)
     return rows
 
 
@@ -8569,8 +8732,8 @@ def sanitize_board_row_for_public(row):
             if orig_key in PUBLIC_SOURCE_MAP:
                 src["key"] = PUBLIC_SOURCE_MAP[orig_key]
 
-        # Sanitize sharp reason, pattern note, and decision tree badges/titles
-        for text_key in ("sharp_reason", "pattern_note", "dt_leaf_title", "dt_leaf_badge", "combined_badge", "lm_box_tooltip", "lm_tooltip", "composite_tooltip"):
+        # Sanitize sharp reason, pattern note/title, and decision tree badges/titles
+        for text_key in ("sharp_reason", "pattern_note", "pattern_title", "dt_leaf_title", "dt_leaf_badge", "combined_badge", "lm_box_tooltip", "lm_tooltip", "composite_tooltip"):
             if market.get(text_key):
                 market[text_key] = sanitize_public_book_text(market[text_key])
 
@@ -8587,3 +8750,349 @@ def sanitize_board_row_for_public(row):
             market["consensus_label"] = "Consensus"
 
     return row
+
+
+def find_similar_pattern_cards(sports_data_id: int, market_key: str, top_n: int = 12, is_public_paid: bool = False):
+    """
+    Loads the target game's board card for `market_key` ('spread', 'moneyline', 'total'),
+    identifies its `pattern_key` archetype, scans settled historical games in the same sport,
+    computes the empirical W-L-P & ROI across matching archetype cards, and returns the
+    Top-N most visually & quantitatively similar historical `.market-card` objects.
+    """
+    import math
+
+    mkt_key = str(market_key or "spread").strip().lower()
+    if mkt_key not in ("spread", "moneyline", "total"):
+        mkt_key = "spread"
+    spec = next((s for s in MARKET_SPECS if s["key"] == mkt_key), MARKET_SPECS[0])
+
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT * FROM sports.data WHERE id = %s", [sports_data_id])
+        row_tuple = cursor.fetchone()
+        if not row_tuple:
+            return None
+        cols = [col[0] for col in cursor.description]
+        target_raw = dict(zip(cols, row_tuple))
+
+    available_cols = set(cols)
+    target_row = normalize_board_row(target_raw)
+    attach_consensus([target_row], {}, {})
+    # Force show_pattern_note=True on the pinned Original Card so the user sees the full comment
+    target_market = next((m for m in target_row["markets"] if m["key"] == mkt_key), target_row["markets"][0])
+    target_market["show_pattern_note"] = True
+
+    target_pkey = target_market.get("pattern_key") or "directional_lean"
+    target_pside = target_market.get("pattern_side") or target_market.get("sharp_pick")
+    sport_raw = str(target_raw.get("sport") or "").strip().upper()
+    sp3 = sport_raw[:3] or "CFB"
+
+    sfx = "_ml" if mkt_key == "moneyline" else ("_t" if mkt_key == "total" else "")
+    split_check_cols = [
+        c for c in (
+            f"tickets_circa{sfx}",
+            f"tickets_dk{sfx}",
+            f"tickets_pk{sfx}",
+            f"tickets_covers{sfx}",
+            f"tickets_a{sfx}",
+            f"tickets_pp{sfx}",
+            f"tickets_sbd{sfx}",
+        )
+        if c in available_cols
+    ]
+    split_nonnull_sql = (
+        " AND (" + " OR ".join(f"{c} IS NOT NULL" for c in split_check_cols) + ")"
+        if split_check_cols
+        else ""
+    )
+
+    candidate_by_id = {}
+    with connection.cursor() as cursor:
+        base_sql = (
+            "SELECT * FROM sports.data "
+            "WHERE id != %s AND is_final IS TRUE "
+            "AND home_score IS NOT NULL AND away_score IS NOT NULL "
+            "AND UPPER(COALESCE(sport, '')) LIKE %s"
+            f"{split_nonnull_sql} "
+        )
+        # 1. Recent settled games in same sport
+        cursor.execute(base_sql + "ORDER BY date DESC LIMIT 500", [sports_data_id, f"{sp3}%"])
+        c_cols = [c[0] for c in cursor.description]
+        for r in cursor.fetchall():
+            d = dict(zip(c_cols, r))
+            candidate_by_id[d["id"]] = d
+
+        # 2. Targeted archetype boost query so rarer walls/chalk have deep historical coverage
+        extra_clause = ""
+        t_circa = f"tickets_circa{sfx}"
+        c_circa = f"cash_circa{sfx}"
+        if target_pkey in ("circa_sharp_wall", "sharp_tug_of_war") and t_circa in available_cols and c_circa in available_cols:
+            extra_clause = f"AND {t_circa} IS NOT NULL AND {c_circa} IS NOT NULL AND ABS({c_circa} - {t_circa}) >= 20 "
+        elif target_pkey == "cbb_150_under" and "line_total_dk" in available_cols:
+            extra_clause = "AND COALESCE(close_total_pk, line_total_dk, 0) >= 149 "
+        elif target_pkey == "heavy_ml_chalk" and "line_moneyline_dk" in available_cols:
+            extra_clause = "AND ABS(COALESCE(close_ml_pk, line_moneyline_dk, 0)) >= 380 "
+
+        if extra_clause:
+            cursor.execute(base_sql + extra_clause + "ORDER BY date DESC LIMIT 350", [sports_data_id, f"{sp3}%"])
+            c_cols2 = [c[0] for c in cursor.description]
+            for r in cursor.fetchall():
+                d = dict(zip(c_cols2, r))
+                candidate_by_id.setdefault(d["id"], d)
+
+    def _extract_features(m_obj: dict, flip_sign: bool = False) -> dict:
+        sgn = -1.0 if flip_sign else 1.0
+        gaps_by_book = {}
+        for s in (m_obj.get("sources") or []):
+            if s.get("key") and s.get("gap") is not None:
+                gaps_by_book[s["key"]] = float(s["gap"]) * sgn
+        cg = float(m_obj.get("combined_gap") or 0.0) * sgn
+        ag = float(m_obj.get("avg_gap") or 0.0) * sgn
+        lm_v = float(m_obj["lm_pct"]) * sgn if m_obj.get("lm_pct") is not None else None
+        # Oriented retail ticket % on right side (Home / Over = 0..100)
+        pub_pct = m_obj.get("retail_pub_pct")
+        pub_side = m_obj.get("retail_pub_side")
+        if pub_pct is not None:
+            right_tix = float(pub_pct) if pub_side == "right" else (100.0 - float(pub_pct))
+            if flip_sign:
+                right_tix = 100.0 - right_tix
+        else:
+            right_tix = 50.0
+        line_f = None
+        if m_obj.get("line") is not None:
+            try:
+                line_f = abs(float(m_obj["line"]))
+            except (ValueError, TypeError):
+                line_f = None
+        return {
+            "cg": cg,
+            "ag": ag,
+            "books": gaps_by_book,
+            "right_tix": right_tix,
+            "lm": lm_v,
+            "line_abs": line_f,
+            "src_cnt": int(m_obj.get("source_count") or 0),
+        }
+
+    t_feat = _extract_features(target_market, flip_sign=False)
+    book_weights = {
+        "circa": 2.6,
+        "dk": 1.6,
+        "pikkit": 1.6,
+        "covers": 1.1,
+        "action": 1.1,
+        "pp": 0.9,
+        "sbd": 0.9,
+        "mgm": 1.0,
+    }
+    line_scale = 15.0 if mkt_key == "total" else (160.0 if mkt_key == "moneyline" else 5.5)
+
+    scored_candidates = []
+    cohort_wins = 0
+    cohort_losses = 0
+    cohort_pushes = 0
+    cohort_total = 0
+    cohort_ot_reg_saves = 0
+
+    for cid, cand_raw in candidate_by_id.items():
+        cand_m = build_market(cand_raw, spec)
+        if cand_m["source_count"] == 0 and target_pkey != "splits_pending":
+            continue
+        cand_pkey = cand_m.get("pattern_key") or "directional_lean"
+        cand_pside = cand_m.get("pattern_side") or cand_m.get("sharp_pick")
+
+        if mkt_key == "total":
+            exact_archetype = (cand_pkey == target_pkey and (not target_pside or cand_pside == target_pside))
+            tier = 0 if exact_archetype else 2
+            flip = False
+        else:
+            if cand_pkey == target_pkey:
+                same_side = (not target_pside) or (cand_pside == target_pside)
+                tier = 0 if same_side else 1
+                exact_archetype = True
+                flip = not same_side
+            else:
+                exact_archetype = False
+                same_side = (not target_pside) or (cand_pside == target_pside)
+                tier = 2
+                flip = not same_side
+
+        eval_pick = cand_pside or target_pside
+        graded_win_side = grade_market_outcome(cand_raw, mkt_key, cand_m.get("line"), pick=eval_pick)
+        outcome_lbl = "PUSH"
+        if graded_win_side and eval_pick:
+            if graded_win_side.lower() == "push":
+                outcome_lbl = "PUSH"
+            elif graded_win_side.lower() == eval_pick.lower():
+                outcome_lbl = "WIN"
+            else:
+                outcome_lbl = "LOSS"
+
+        if exact_archetype and graded_win_side and eval_pick:
+            cohort_total += 1
+            if outcome_lbl == "WIN":
+                cohort_wins += 1
+                if (
+                    mkt_key == "total"
+                    and eval_pick == "under"
+                    and cand_raw.get("is_overtime")
+                    and cand_m.get("line") is not None
+                ):
+                    try:
+                        full_sum = float(cand_raw["away_score"]) + float(cand_raw["home_score"])
+                        if full_sum > float(cand_m["line"]):
+                            cohort_ot_reg_saves += 1
+                    except Exception:
+                        pass
+            elif outcome_lbl == "LOSS":
+                cohort_losses += 1
+            else:
+                cohort_pushes += 1
+
+        c_feat = _extract_features(cand_m, flip_sign=flip)
+        w_sum = 0.0
+        d_sum = 0.0
+
+        # Combined & avg gap similarity
+        d_sum += 2.2 * min(4.0, abs(t_feat["cg"] - c_feat["cg"]) / 24.0)
+        w_sum += 2.2
+        d_sum += 1.8 * min(4.0, abs(t_feat["ag"] - c_feat["ag"]) / 8.0)
+        w_sum += 1.8
+
+        # Per-book bar alignment
+        all_books = set(t_feat["books"].keys()) | set(c_feat["books"].keys())
+        for bk in all_books:
+            bw = book_weights.get(bk, 1.0)
+            if bk in t_feat["books"] and bk in c_feat["books"]:
+                d_sum += bw * min(4.0, abs(t_feat["books"][bk] - c_feat["books"][bk]) / 14.0)
+                w_sum += bw
+            else:
+                d_sum += (bw * 0.35) * 1.15
+                w_sum += (bw * 0.35)
+
+        # Retail ticket % similarity
+        d_sum += 1.3 * min(4.0, abs(t_feat["right_tix"] - c_feat["right_tix"]) / 12.0)
+        w_sum += 1.3
+
+        # Line magnitude similarity
+        if t_feat["line_abs"] is not None and c_feat["line_abs"] is not None:
+            d_sum += 1.1 * min(4.0, abs(t_feat["line_abs"] - c_feat["line_abs"]) / line_scale)
+            w_sum += 1.1
+
+        # Line movement / RLM similarity
+        if t_feat["lm"] is not None and c_feat["lm"] is not None:
+            d_sum += 0.8 * min(4.0, abs(t_feat["lm"] - c_feat["lm"]) / 8.0)
+            w_sum += 0.8
+
+        norm_dist = (d_sum / w_sum) if w_sum > 0 else 2.0
+        # Slight penalty when mirrored venue so visually identical left/right bar orientation ranks first
+        if flip:
+            norm_dist += 0.12
+        sim_pct = round(max(42.0, min(99.4, 100.0 * math.exp(-0.52 * norm_dist))), 1)
+
+        scored_candidates.append({
+            "tier": tier,
+            "dist": norm_dist,
+            "sim_pct": sim_pct,
+            "exact_archetype": exact_archetype,
+            "same_visual_side": not flip,
+            "eval_pick": eval_pick,
+            "outcome": outcome_lbl,
+            "raw": cand_raw,
+        })
+
+    scored_candidates.sort(key=lambda x: (x["tier"], x["dist"]))
+    exact_matches = [c for c in scored_candidates if c["exact_archetype"]]
+    if len(exact_matches) >= min(6, top_n):
+        chosen = exact_matches[:top_n]
+    else:
+        chosen = scored_candidates[:top_n]
+
+    top_comp_cards = []
+    top_wins = 0
+    top_losses = 0
+    top_pushes = 0
+
+    for item in chosen:
+        c_raw = item["raw"]
+        c_row = normalize_board_row(c_raw)
+        attach_consensus([c_row], {}, {})
+        if is_public_paid:
+            sanitize_board_row_for_public(c_row)
+        c_mkt = next((m for m in c_row["markets"] if m["key"] == mkt_key), c_row["markets"][0])
+        c_mkt["show_pattern_note"] = True
+
+        ep = item["eval_pick"]
+        if ep == "away":
+            pick_lbl = f"{c_row['away_team']}"
+        elif ep == "home":
+            pick_lbl = f"{c_row['home_team']}"
+        elif ep in ("over", "under"):
+            pick_lbl = f"{ep.title()} {c_mkt.get('line_label') or ''}".strip()
+        else:
+            pick_lbl = c_mkt.get("sharp_pick_label") or "Pattern Side"
+
+        a_sc = c_row.get("away_score")
+        h_sc = c_row.get("home_score")
+        score_str = f"{c_row['away_team']} {a_sc} – {c_row['home_team']} {h_sc}" if (a_sc is not None and h_sc is not None) else ""
+        reg_note = ""
+        if c_raw.get("home_reg_score") is not None and c_raw.get("away_reg_score") is not None and c_raw.get("is_overtime"):
+            reg_note = f"Reg {int(c_raw['away_reg_score'])}-{int(c_raw['home_reg_score'])} (OT)"
+
+        out_lbl = item["outcome"]
+        if out_lbl == "WIN":
+            top_wins += 1
+        elif out_lbl == "LOSS":
+            top_losses += 1
+        else:
+            top_pushes += 1
+
+        top_comp_cards.append({
+            "row": c_row,
+            "market": c_mkt,
+            "similarity_pct": item["sim_pct"],
+            "exact_archetype": item["exact_archetype"],
+            "same_visual_side": item["same_visual_side"],
+            "graded_pick_side": ep,
+            "graded_pick_label": pick_lbl,
+            "outcome": out_lbl,
+            "score_summary": score_str,
+            "reg_note": reg_note,
+        })
+
+    if is_public_paid:
+        sanitize_board_row_for_public(target_row)
+        target_market = next((m for m in target_row["markets"] if m["key"] == mkt_key), target_row["markets"][0])
+        target_market["show_pattern_note"] = True
+
+    decided = cohort_wins + cohort_losses
+    win_pct = round(100.0 * cohort_wins / decided, 1) if decided > 0 else None
+    net_units = round((cohort_wins * (100.0 / 110.0)) - cohort_losses, 2) if decided > 0 else 0.0
+    roi_pct = round(100.0 * net_units / decided, 1) if decided > 0 else None
+
+    top_decided = top_wins + top_losses
+    top_win_pct = round(100.0 * top_wins / top_decided, 1) if top_decided > 0 else None
+
+    return {
+        "target_row": target_row,
+        "target_market": target_market,
+        "market_key": mkt_key,
+        "pattern_key": target_pkey,
+        "pattern_title": target_market.get("pattern_title") or "Market Microstructure Pattern",
+        "pattern_note": target_market.get("pattern_note") or "",
+        "similar_cards": top_comp_cards,
+        "cohort_stats": {
+            "total_games": cohort_total,
+            "wins": cohort_wins,
+            "losses": cohort_losses,
+            "pushes": cohort_pushes,
+            "win_pct": win_pct,
+            "net_units": net_units,
+            "roi_pct": roi_pct,
+            "ot_reg_saves": cohort_ot_reg_saves,
+            "top_wins": top_wins,
+            "top_losses": top_losses,
+            "top_pushes": top_pushes,
+            "top_win_pct": top_win_pct,
+            "top_count": len(top_comp_cards),
+        },
+    }
