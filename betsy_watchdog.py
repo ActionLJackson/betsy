@@ -39,7 +39,7 @@ REPO_DIR = os.path.dirname(os.path.realpath(__file__))
 SUMMARY_FILE = os.path.join(REPO_DIR, "health_summary.json")
 STATE_FILE = os.path.join(REPO_DIR, "watchdog_state.json")
 POST_SLACK_PY = os.path.join(REPO_DIR, "post_slack.py")
-SLACK_CHANNEL = "betsy-knn"
+SLACK_CHANNEL = os.environ.get("BETSY_WATCHDOG_CHANNEL", "betsy-watchfrog")
 
 MONITOR_LOGS = [
     "pikkit_refresh_event.log",
@@ -1289,7 +1289,12 @@ def save_state(state):
         print(f"Error saving state to {STATE_FILE}: {e}", file=sys.stderr)
 
 
-ALERT_COOLDOWN_SECONDS = 86400  # Each distinct issue posts to #betsy-knn at most once per 24h
+ALERT_COOLDOWN_SECONDS = 86400  # Each distinct issue posts to #betsy-watchfrog at most once per 24h
+
+VSIN_DOWN_LAYMAN_MSG = (
+    "VSiN data feed is broken atm — we've been temporarily banned. "
+    "We should be back up soon. For now, if you're making a big bet, check the numbers manually."
+)
 
 
 def _short(text, limit=160):
@@ -1299,17 +1304,104 @@ def _short(text, limit=160):
 
 def _strip_leading_icon(text):
     """Avoid doubled icons like '⚠️ ⚠️' when the message already starts with one."""
-    return re.sub(r"^(?:⚠️|🚨)\s*", "", text or "").strip()
+    return re.sub(r"^(?:⚠️|🚨|🛑)\s*", "", text or "").strip()
+
+
+def format_layman_warning(w: dict) -> str:
+    """
+    Translates an internal technical watchdog warning into plain, friendly layman's terms
+    suitable for non-technical members in #betsy-watchfrog (no PIDs, ports, SQL snippets,
+    script filenames, or server commands).
+    """
+    key = str(w.get("key") or "")
+    raw_msg = str(w.get("message") or "")
+    low_msg = raw_msg.lower()
+
+    if key == "test:watchdog_init":
+        return "Betsy Watchdog test check — everything is running smoothly!"
+
+    if (
+        key in ("vsin:captcha_tripped", "chrome:debugger_down")
+        or "vsin" in low_msg
+        or "dk_circa" in low_msg
+    ):
+        return VSIN_DOWN_LAYMAN_MSG
+
+    if key == "chrome:restored":
+        return "VSiN data feed had a brief hiccup and has already reconnected automatically."
+
+    if key.startswith("pipeline:late_alert:"):
+        m_match = re.search(r"for\s+([A-Z]+)\s+\(([^)]+)\)\s+completed\s+([0-9.]+)m", raw_msg)
+        if m_match:
+            sport_lbl, matchup_lbl, mins_lbl = m_match.group(1), m_match.group(2), m_match.group(3)
+            return (
+                f"Heads up: One of our AI write-ups for *{matchup_lbl}* ({sport_lbl}) "
+                f"finished ~{mins_lbl} min after game start due to heavy pre-game traffic."
+            )
+        return "Heads up: One of our pre-game AI write-ups finished shortly after game start due to heavy traffic."
+
+    if key.startswith("pipeline:slow_model:"):
+        return (
+            "AI pick grading is running a little slower than usual right now due to heavy game-time volume, "
+            "so new write-ups may take an extra minute or two to post."
+        )
+
+    if key.startswith("cron:jd_stale:"):
+        return "Jonathan Davis's (JD) NHL picks haven't updated yet for tonight's slate — refreshing the feed automatically now."
+
+    if key.startswith("cron:error:"):
+        if "pikkit" in low_msg:
+            return (
+                "Our Pikkit splits feed hit a brief hiccup and is retrying automatically. "
+                "If you're making a big bet right now, check the Pikkit numbers manually."
+            )
+        if "covers" in low_msg:
+            return "Our Covers consensus & live-clock feed hit a brief hiccup and is retrying automatically."
+        if "sbd" in low_msg:
+            return "Our SportsBettingDime splits feed hit a brief hiccup and is retrying automatically."
+        if "playerprops" in low_msg:
+            return "Our PlayerProps splits feed hit a brief hiccup and is retrying automatically."
+        if "sicscore" in low_msg or "chao" in low_msg:
+            return "Our injury grades / Dr. Chao feed hit a brief hiccup and is retrying automatically."
+        if "live_scores" in low_msg:
+            return "Our live scores feed hit a brief hiccup and is retrying automatically."
+        return (
+            "One of our background sports data feeds hit a temporary hiccup and is retrying automatically. "
+            "If you're making a big bet right now, double-check the latest numbers manually."
+        )
+
+    if key == "db:placeholder_start_times":
+        return "A few upcoming games don't have official kickoff times posted yet — checking schedules automatically."
+
+    if key == "db:down" or key.startswith("pg:logical_sub_down:"):
+        return (
+            "Board updates are briefly delayed while our database reconnects — we should be back up soon. "
+            "If you're making a big bet right now, check the numbers manually."
+        )
+
+    if key.startswith(("db:active_query:", "db:idle_tx:", "sys:")):
+        return "Betsy is handling heavy background updates right now, so pages or AI grades may take an extra moment."
+
+    if key.startswith("svc:inactive:"):
+        if "slack-listener" in key:
+            return "Our Slack @Gemini / @OpenAI chat bot is restarting and should be back shortly."
+        if "web" in key or "tunnel" in key:
+            return "The Betsy website is briefly restarting and should be back online shortly."
+        return "One of Betsy's background services is restarting and should be back up shortly."
+
+    return (
+        "Betsy hit a temporary background hiccup and is recovering automatically. "
+        "If you're making a big bet right now, double-check the numbers manually."
+    )
 
 
 def post_to_slack_if_new(warnings, dry_run=False):
     """
-    Sends warnings to #betsy-knn with a 24h per-issue cooldown.
+    Sends plain-English layman warnings to #betsy-watchfrog with a 24h per-issue cooldown.
 
     - An issue (by stable key) is posted at most once every 24 hours.
     - Nothing is posted unless at least one issue is new (not alerted in the last 24h).
-    - When a new alert does post, any other still-active issues that were already alerted
-      are summarized in a compact "Still unresolved" section instead of being re-posted.
+    - Deduplicates identical layman messages within the same Slack post.
     """
     if not warnings:
         return []
@@ -1337,20 +1429,30 @@ def post_to_slack_if_new(warnings, dry_run=False):
         state["sent_warnings"] = {k: v for k, v in sent_map.items() if (now - v) < 172800}
         save_state(state)
 
-    # Format Slack message
-    lines = ["*Betsy Health & Performance Alert* 🐕⚡"]
+    # Format plain-English Slack message for #betsy-watchfrog
+    lines = ["🐸 *Betsy Status Update*"]
+    seen_layman = set()
     for w in to_post:
+        layman_txt = format_layman_warning(w)
+        if layman_txt in seen_layman:
+            continue
+        seen_layman.add(layman_txt)
         icon = "🚨" if w["level"] == "critical" else "⚠️"
-        lines.append(f"{icon} {_strip_leading_icon(w['message'])}")
+        lines.append(f"{icon} {_strip_leading_icon(layman_txt)}")
 
-    if still_unresolved:
+    unresolved_lines = []
+    for w, last_sent in still_unresolved:
+        layman_txt = format_layman_warning(w)
+        if layman_txt in seen_layman:
+            continue
+        seen_layman.add(layman_txt)
+        hrs = (now - last_sent) / 3600.0
+        unresolved_lines.append(f"• {_short(_strip_leading_icon(layman_txt))} _(still working on it — started {hrs:.1f}h ago)_")
+
+    if unresolved_lines:
         lines.append("")
-        lines.append(f"_Still unresolved ({len(still_unresolved)}, already alerted; muted up to 24h):_")
-        for w, last_sent in still_unresolved[:10]:
-            hrs = (now - last_sent) / 3600.0
-            lines.append(f"• {_short(_strip_leading_icon(w['message']))} _(first alerted {hrs:.1f}h ago)_")
-        if len(still_unresolved) > 10:
-            lines.append(f"• …and {len(still_unresolved) - 10} more")
+        lines.append("_Still working on:_")
+        lines.extend(unresolved_lines[:5])
 
     msg = "\n".join(lines)
 
@@ -1578,7 +1680,7 @@ def main():
     parser.add_argument("--summary", action="store_true", default=False, help="Print human-readable executive briefing")
     parser.add_argument("--json", action="store_true", default=False, help="Print raw telemetry JSON")
     parser.add_argument("--dry-run", action="store_true", default=False, help="Simulate without posting to Slack")
-    parser.add_argument("--test-slack", action="store_true", default=False, help="Send a test alert to #betsy-knn")
+    parser.add_argument("--test-slack", action="store_true", default=False, help="Send a test alert to #betsy-watchfrog")
     parser.add_argument("--clear-late-alerts", action="store_true", default=False, help="Clear recorded late alert warnings from state")
     parser.add_argument("--clean-chrome", action="store_true", default=False, help="Clean up leftover orphaned Chrome processes")
     parser.add_argument("--check-chrome", action="store_true", default=False, help="Check Chrome debugger on port 9222 and restore if down")

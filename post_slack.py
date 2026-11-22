@@ -82,6 +82,15 @@ CHANNEL_ID_MAP = {
     "betsy-knn": "C02L4QT5GGZ",
     "besty-knn": "C02L4QT5GGZ",
     "betsy": "CJ6HJ8GAD",
+    **(
+        {
+            "betsy-watchfrog": os.getenv("BETSY_WATCHFROG_CHANNEL_ID"),
+            "betsy_watchfrog": os.getenv("BETSY_WATCHFROG_CHANNEL_ID"),
+            "watchfrog": os.getenv("BETSY_WATCHFROG_CHANNEL_ID"),
+        }
+        if os.getenv("BETSY_WATCHFROG_CHANNEL_ID")
+        else {}
+    ),
     "betsy-live": os.getenv("BETSY_LIVE_CHANNEL_ID", "C0C2JCDNTLK"),
     "goldmine-props": os.getenv("GOLDMINE_PROPS_CHANNEL_ID", "C0CHGFTG9AN"),
     "goldmine_props": os.getenv("GOLDMINE_PROPS_CHANNEL_ID", "C0CHGFTG9AN"),
@@ -1787,40 +1796,100 @@ def build_chunked_mrkdwn_blocks(text, max_chunk=2600):
     return [{"type": "section", "text": {"type": "mrkdwn", "text": c[:2900]}} for c in chunks[:50]]
 
 
+def _channel_cache_path() -> str:
+    return os.path.join(os.path.dirname(os.path.realpath(__file__)), ".slack_channel_cache.json")
+
+
+def _load_cached_channel_id(raw_channel: str):
+    target = (raw_channel or "").lstrip("#").strip().lower()
+    if not target:
+        return None
+    cpath = _channel_cache_path()
+    if os.path.isfile(cpath):
+        try:
+            with open(cpath, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict) and data.get(target):
+                return data[target]
+        except Exception:
+            pass
+    return None
+
+
+def _save_cached_channel_id(raw_channel: str, channel_id: str) -> None:
+    target = (raw_channel or "").lstrip("#").strip().lower()
+    if not target or not channel_id:
+        return
+    cpath = _channel_cache_path()
+    data = {}
+    if os.path.isfile(cpath):
+        try:
+            with open(cpath, "r", encoding="utf-8") as fh:
+                loaded = json.load(fh)
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception:
+            data = {}
+    data[target] = channel_id
+    try:
+        with open(cpath, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2)
+    except Exception:
+        pass
+
+
 def _discover_and_join_channel(client, raw_channel: str):
     target = (raw_channel or "").lstrip("#").strip().lower()
     if not target:
         return None
+    cached_cid = _load_cached_channel_id(target)
+    if cached_cid:
+        CHANNEL_ID_MAP[target] = cached_cid
+        return cached_cid
     alias_set = {target}
     if target in {"propawinnabaego", "propawinnabago", "propaloooza", "propalooza"}:
         alias_set = {"propawinnabaego", "propawinnabago", "propaloooza", "propalooza"}
-    try:
-        cursor = None
-        for _ in range(5):
-            kwargs = {"types": "public_channel,private_channel", "limit": 1000, "exclude_archived": True}
-            if cursor:
-                kwargs["cursor"] = cursor
-            resp = client.conversations_list(**kwargs)
-            for ch in resp.get("channels") or []:
-                ch_name = (ch.get("name") or "").lower()
-                if ch_name in alias_set:
-                    cid = ch.get("id")
-                    if cid:
-                        try:
-                            client.conversations_join(channel=cid)
-                        except Exception:
-                            pass
-                        CHANNEL_ID_MAP[target] = cid
-                        return cid
-            cursor = (resp.get("response_metadata") or {}).get("next_cursor")
-            if not cursor:
-                break
-    except Exception:
-        pass
+    elif target in {"betsy-watchfrog", "betsy_watchfrog", "watchfrog"}:
+        alias_set = {"betsy-watchfrog", "betsy_watchfrog", "watchfrog"}
+    for types_str in ("public_channel,private_channel", "public_channel"):
+        try:
+            cursor = None
+            for _ in range(5):
+                kwargs = {"types": types_str, "limit": 1000, "exclude_archived": True}
+                if cursor:
+                    kwargs["cursor"] = cursor
+                resp = client.conversations_list(**kwargs)
+                for ch in resp.get("channels") or []:
+                    ch_name = (ch.get("name") or "").lower()
+                    if ch_name in alias_set:
+                        cid = ch.get("id")
+                        if cid:
+                            try:
+                                client.conversations_join(channel=cid)
+                            except Exception:
+                                pass
+                            for al in alias_set:
+                                CHANNEL_ID_MAP[al] = cid
+                                _save_cached_channel_id(al, cid)
+                            return cid
+                cursor = (resp.get("response_metadata") or {}).get("next_cursor")
+                if not cursor:
+                    break
+            break
+        except SlackApiError as se:
+            if se.response.get("error") == "missing_scope" and types_str != "public_channel":
+                continue
+            break
+        except Exception:
+            break
     return None
 
 
 def chat_post_message(channel, text, blocks=None, thread_ts=None):
+    if isinstance(channel, str) and not (channel.startswith("C") or channel.startswith("D") or channel.startswith("G")):
+        cached_cid = _load_cached_channel_id(channel)
+        if cached_cid:
+            channel = cached_cid
     if not blocks and text and len(text) > 2600:
         blocks = build_chunked_mrkdwn_blocks(text)
     post_kwargs = {
@@ -1832,31 +1901,46 @@ def chat_post_message(channel, text, blocks=None, thread_ts=None):
     if thread_ts:
         post_kwargs["thread_ts"] = thread_ts
     try:
-        return slack_client.chat_postMessage(**post_kwargs)
+        resp = slack_client.chat_postMessage(**post_kwargs)
+        if isinstance(channel, str) and not channel.startswith("C") and resp.get("channel"):
+            _save_cached_channel_id(channel, resp["channel"])
+        return resp
     except SlackApiError as e:
         if blocks and e.response.get("error") in BLOCK_FALLBACK_ERRORS:
             print(f"Block Kit post failed ({describe_slack_error(e)}); retrying as plain text.")
             post_kwargs.pop("blocks", None)
             return slack_client.chat_postMessage(**post_kwargs)
         if e.response.get("error") in ("channel_not_found", "not_in_channel"):
-            discovered_id = _discover_and_join_channel(slack_client, channel)
+            bare_name = str(channel or "").lstrip("#").strip()
+            discovered_id = _discover_and_join_channel(slack_client, bare_name)
             if discovered_id:
                 post_kwargs["channel"] = discovered_id
                 try:
                     return slack_client.chat_postMessage(**post_kwargs)
                 except SlackApiError:
                     pass
-            for env_names in (OPENAI_SLACK_TOKEN_ENVS, GEMINI_SLACK_TOKEN_ENVS, CLAUDE_SLACK_TOKEN_ENVS):
+            for env_names in (
+                OPENAI_SLACK_TOKEN_ENVS,
+                GEMINI_SLACK_TOKEN_ENVS,
+                CLAUDE_SLACK_TOKEN_ENVS,
+                ("SLACK_READ_TOKEN",),
+            ):
                 alt_tok, _ = first_env_value(env_names)
                 if alt_tok and alt_tok != getattr(slack_client, "token", None):
                     alt_client = WebClient(token=alt_tok)
-                    alt_id = _discover_and_join_channel(alt_client, channel)
-                    if alt_id:
-                        post_kwargs["channel"] = alt_id
-                    try:
-                        return alt_client.chat_postMessage(**post_kwargs)
-                    except SlackApiError:
-                        continue
+                    alt_id = _discover_and_join_channel(alt_client, bare_name)
+                    cand_channels = [alt_id] if alt_id else [f"#{bare_name}", bare_name]
+                    for cand_ch in cand_channels:
+                        if not cand_ch:
+                            continue
+                        post_kwargs["channel"] = cand_ch
+                        try:
+                            resp = alt_client.chat_postMessage(**post_kwargs)
+                            if resp.get("channel"):
+                                _save_cached_channel_id(bare_name, resp["channel"])
+                            return resp
+                        except SlackApiError:
+                            continue
         raise
 
 

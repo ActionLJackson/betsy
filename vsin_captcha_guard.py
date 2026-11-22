@@ -142,7 +142,10 @@ _VALID_VSIN_CONTENT_MARKERS = (
 )
 
 
-def _post_slack_alert(message: str, channel: str = "betsy-knn") -> None:
+WATCHDOG_SLACK_CHANNEL = os.environ.get("BETSY_WATCHDOG_CHANNEL", "betsy-watchfrog")
+
+
+def _post_slack_alert(message: str, channel: str = WATCHDOG_SLACK_CHANNEL) -> None:
     post_slack_py = REPO_DIR / "post_slack.py"
     if not post_slack_py.is_file():
         return
@@ -233,15 +236,11 @@ def trip_vsin_captcha_guard(caller: str, url: str = "", reason: str = "", title:
 
     if should_alert:
         slack_msg = (
-            f"🚨 *VSIN CAPTCHA DETECTED — ALL VSIN SCRAPING PAUSED IMMEDIATELY* 🚨\n"
-            f"*Script:* `{caller}`\n"
-            f"*URL:* `{url or 'https://data.vsin.com/betting-splits/'}`\n"
-            f"*Reason:* {state['reason']}\n"
-            f"*Action Required:* All VSiN page loads are halted immediately so our IP does not get banned. "
-            f"Please SSH/VNC into `betsy` and click the CAPTCHA checkbox in Chrome. "
-            f"Betsy will automatically detect once the tab is cleared and resume."
+            "🐸 *Betsy Status Update*\n"
+            "⚠️ VSiN data feed is broken atm — we've been temporarily banned. "
+            "We should be back up soon. For now, if you're making a big bet, check the numbers manually."
         )
-        _post_slack_alert(slack_msg, channel="betsy-knn")
+        _post_slack_alert(slack_msg, channel=WATCHDOG_SLACK_CHANNEL)
 
     return state
 
@@ -258,8 +257,9 @@ def clear_vsin_captcha_guard(reason: str = "Manual or VNC resolution detected", 
         print(f"✅ [VSiN CAPTCHA Guard] Cleared ({reason}). Resuming normal VSiN operations.", flush=True)
         if notify_slack:
             _post_slack_alert(
-                f"✅ *VSIN CAPTCHA CLEARED*\n*Details:* {reason}\n*Status:* Resuming normal VSiN scraping.",
-                channel="betsy-knn",
+                "🐸 *Betsy Status Update*\n"
+                "✅ VSiN data feed is back up and updating normally!",
+                channel=WATCHDOG_SLACK_CHANNEL,
             )
     return was_tripped
 
