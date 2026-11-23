@@ -43,12 +43,10 @@ cp -f answer_approval.html somich_approval.md
 export API_RESPONSE=$(cat somich_approval.md)
 perl -i -pe "print \"*== OpenAI API: Mike Somich's Horse Racing Analysis ===*\n\" if $. == 1" somich_approval.md
 cp -f somich_approval.md raw_response_somich.txt
-tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_somich.txt
-rm -f raw_response_*.txt
+python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_somich.txt 2>/dev/null || rm -f raw_response_*.txt
 
 echo "$FULL_PROMPT" > full_prompt_somich.md
-tar -rvf ~/tmp/responses/raw_prompts.tar.gz full_prompt_somich.md
-rm full_prompt_somich.md
+python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_somich.md 2>/dev/null || rm -f full_prompt_somich.md
 export API_RESPONSE=$(cat somich_approval.md)
 export SLACK_API_TOKEN="xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYXJ"
 echo "printing to slack $API_RESPONSE"

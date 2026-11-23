@@ -81,12 +81,10 @@ perl -i -pe "print \"*== OpenAI (${MODEL_USED}): JD's pick analysis ===*\n\" if 
 export API_RESPONSE=$(cat jd_approval.md)
 cp -f jd_approval.md raw_response_jd.txt
 mkdir -p ~/tmp/responses
-tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_jd.txt 2>/dev/null || true
-rm -f raw_response_*.txt
+python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_jd.txt 2>/dev/null || rm -f raw_response_*.txt
 
 echo "$FULL_PROMPT" > full_prompt_jd.md
-tar -rvf ~/tmp/responses/raw_prompts.tar.gz full_prompt_jd.md 2>/dev/null || true
-rm -f full_prompt_jd.md
+python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_jd.md 2>/dev/null || rm -f full_prompt_jd.md
 
 export API_RESPONSE=$(cat jd_approval.md)
 echo "=== OpenAI JD Analysis ==="

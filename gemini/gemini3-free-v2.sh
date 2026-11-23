@@ -254,14 +254,12 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   perl -i -pe "print \"*== Gemini ${MODEL_LABEL}: $GAME ===*\n\" if $. == 1" approval.md
   cp -f approval.md raw_response_${GAME_ID}.txt
   mkdir -p ~/tmp/responses
-  tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt 2>/dev/null || true
-  rm -f raw_response_*.txt
+  python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
 
   if [ ! -f full_prompt_$GAME_ID.md ]; then
     echo "$FULL_PROMPT" > full_prompt_$GAME_ID.md
   fi
-  tar -rvf ~/tmp/responses/raw_prompts.tar.gz full_prompt_$GAME_ID.md 2>/dev/null || true
-  rm -f full_prompt_$GAME_ID.md
+  python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_$GAME_ID.md 2>/dev/null || rm -f full_prompt_$GAME_ID.md
 
   SCORE=$(grep -iE '(prediction\s*score|prediction\s*value|confidence\s*score|score|rating)' approval.md | grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' | tail -1 | sed 's/\/.*//' | tr -d ' ')
   if [ -z "$SCORE" ]; then

@@ -37,11 +37,24 @@ TAR_PATHS = [
 
 def get_text_from_tar(mid, tar_paths=None):
     """
-    Look for raw_response_<mid>.txt (and zero-padded/provider variants) in each
-    tar.gz archive.  Returns a tuple (content, filename), or (None, None) if not
-    found or empty.
+    Look for raw_response_<mid>.txt (and zero-padded/provider variants) via
+    `betsy_tar_store` (`raw_responses_*.tar.gz`) or explicit `tar_paths`.
+    Returns `(content, filename)`, or `(None, None)` if not found or empty.
     """
     if tar_paths is None:
+        try:
+            from betsy_tar_store import read_response
+            txt, src = read_response(
+                mid,
+                ext=".txt",
+                extra_archives=[os.path.join(os.path.dirname(__file__), "gemini", "raw_responses.tar.gz")],
+            )
+            if txt and txt.strip():
+                fname = src.split(":", 1)[-1] if src and ":" in src else f"raw_response_{mid}.txt"
+                print(f"  ✅ Found {fname} in {src} ({len(txt.strip())} chars)")
+                return txt.strip(), fname
+        except Exception:
+            pass
         tar_paths = TAR_PATHS
 
     mid_str = str(mid)

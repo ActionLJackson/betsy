@@ -46,12 +46,10 @@ export API_RESPONSE=$(cat jd_approval.md)
 perl -i -pe "print \"*== Gemini: JD's pick analysis ===*\n\" if $. == 1" jd_approval.md
 # Archive raw response (plain text)
 cp -f jd_approval.md raw_response_jd.txt
-tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_jd.txt
-rm -f raw_response_*.txt
+python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_jd.txt 2>/dev/null || rm -f raw_response_*.txt
 
 echo "$FULL_PROMPT" > full_prompt_jd.md
-tar -rvf ~/tmp/responses/raw_prompts.tar.gz full_prompt_jd.md
-rm full_prompt_jd.md
+python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_jd.md 2>/dev/null || rm -f full_prompt_jd.md
 export API_RESPONSE=$(cat jd_approval.md)
 
 echo "printing to slack $API_RESPONSE"

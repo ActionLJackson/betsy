@@ -109,10 +109,18 @@ def load_retry_midds(retry_path="gemini/retry_picks.txt"):
 
 def extract_raw_json_from_tar(midd, tar_paths=None):
     """
-    Try to extract raw_response_<midd>.json from a list of tar.gz archives.
-    Returns the raw JSON string on success, or None if not found.
+    Try to extract raw_response_<midd>.json from `raw_responses_*.tar.gz` via
+    `betsy_tar_store` (or explicit `tar_paths`). Returns raw JSON string or None.
     """
     if tar_paths is None:
+        try:
+            from betsy_tar_store import read_response
+            raw, src = read_response(midd, ext=".json", extra_archives=["gemini/raw_responses.tar.gz"])
+            if raw:
+                print(f"  ✅ Found in {src}")
+                return raw
+        except Exception:
+            pass
         tar_paths = [
             os.path.expanduser("~/tmp/responses/raw_responses.tar.gz"),
             *sorted(glob.glob(os.path.expanduser("~/tmp/responses/raw_responses_*.tar.gz")), reverse=True),

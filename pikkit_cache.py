@@ -69,13 +69,19 @@ def get_default_search_dirs() -> list[str]:
 
 
 def get_default_archive_paths() -> list[str]:
-    """Returns canonical list of archive tar paths to search if not found on disk."""
+    """Returns canonical list of Pikkit archive .tar.gz paths (newest quarter first)."""
     archives = []
-    # 1. ~/tmp/responses/*.tar.gz and *.tar
     resp_dir = os.path.expanduser("~/tmp/responses")
     if os.path.isdir(resp_dir):
-        archives.extend(sorted(glob.glob(os.path.join(resp_dir, "*.tar.gz"))))
-        archives.extend(sorted(glob.glob(os.path.join(resp_dir, "*.tar"))))
+        # Prioritize Pikkit response quarterly tar.gz archives first (avoid indexing prompt/AI tars unnecessarily)
+        pikkit_tars = sorted(glob.glob(os.path.join(resp_dir, "pikkit_responses_*.tar.gz")), reverse=True)
+        archives.extend(pikkit_tars)
+        for p in sorted(glob.glob(os.path.join(resp_dir, "*.tar.gz")), reverse=True):
+            base = os.path.basename(p)
+            if base.startswith(("raw_prompts", "raw_responses", "todays_splits")):
+                continue
+            if p not in archives:
+                archives.append(p)
 
     # 2. Known local archives
     extra_known = [
@@ -290,13 +296,13 @@ def save_cached_response(
     event_id: str,
     event_data: dict,
     target_dir: str = "pikkit_splits",
-    mirror_clean: bool = True,
+    mirror_clean: bool = False,
 ) -> str:
     """
-    Saves an event response to disk as a compressed .json.gz file.
+    Saves an event response to disk as a compressed .json.gz file (never raw .json),
+    which `archive_splits.py` subsequently rolls into quarterly `pikkit_responses_<YYYY>_Q*.tar.gz`.
     Automatically preserves pre-game prop markets & pre-kickoff splits inside
-    `_pregame_snapshot` if an earlier pre-game file exists on disk.
-    Optionally mirrors to pikkit_db/clean/response_{event_id}.json.gz.
+    `_pregame_snapshot` if an earlier pre-game file or `.tar.gz` archive entry exists.
 
     Returns the absolute path to the primary saved .json.gz file.
     """
@@ -313,24 +319,38 @@ def save_cached_response(
 
     os.makedirs(primary_dir, exist_ok=True)
     primary_file = os.path.join(primary_dir, f"response_{event_id_str}.json.gz")
+    legacy_raw_json = os.path.join(primary_dir, f"response_{event_id_str}.json")
     clean_dir = os.path.join(REPO_DIR, "pikkit_db", "clean")
     clean_file = os.path.join(clean_dir, f"response_{event_id_str}.json.gz")
 
-    existing_data = _read_existing_json_gz(primary_file) or _read_existing_json_gz(clean_file)
+    existing_data = (
+        _read_existing_json_gz(primary_file)
+        or _read_existing_json_gz(legacy_raw_json)
+        or _read_existing_json_gz(clean_file)
+    )
+    if existing_data is None:
+        existing_data, _ = find_cached_response(event_id_str, check_archives=True)
     data_to_save = _preserve_pregame_fields(event_data, existing_data)
 
     tmp_file = primary_file + ".tmp"
     with gzip.open(tmp_file, "wt", encoding="utf-8") as f:
-        json.dump(data_to_save, f, indent=2)
+        json.dump(data_to_save, f, separators=(",", ":"))
     os.replace(tmp_file, primary_file)
 
-    # Optional mirror to pikkit_db/clean
+    # Remove any legacy uncompressed .json duplicate if present
+    if os.path.isfile(legacy_raw_json):
+        try:
+            os.remove(legacy_raw_json)
+        except Exception:
+            pass
+
+    # Optional mirror to pikkit_db/clean (disabled by default to avoid loose duplicate files)
     if mirror_clean:
         try:
             os.makedirs(clean_dir, exist_ok=True)
             tmp_clean = clean_file + ".tmp"
             with gzip.open(tmp_clean, "wt", encoding="utf-8") as f_clean:
-                json.dump(data_to_save, f_clean)
+                json.dump(data_to_save, f_clean, separators=(",", ":"))
             os.replace(tmp_clean, clean_file)
         except Exception:
             pass
