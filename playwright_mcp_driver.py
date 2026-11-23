@@ -310,9 +310,20 @@ class PlaywrightMCPDriver:
                         const ps = card.profileState || {};
                         const srText = (card.shadowRoot && card.shadowRoot.textContent) || card.textContent || '';
                         const blob = [ps.localProfileName, ps.gaiaName, ps.userName, ps.profilePath, srText].filter(Boolean).join(' ').toLowerCase();
-                        if (blob.includes('wallst')) {
+                        if (blob.includes('pickalerts') || blob.includes('pick alerts')) {
                           chosenCard = card;
                           break;
+                        }
+                      }
+                      if (!chosenCard) {
+                        for (const card of cards) {
+                          const ps = card.profileState || {};
+                          const srText = (card.shadowRoot && card.shadowRoot.textContent) || card.textContent || '';
+                          const blob = [ps.localProfileName, ps.gaiaName, ps.userName, ps.profilePath, srText].filter(Boolean).join(' ').toLowerCase();
+                          if (blob.includes('wallst')) {
+                            chosenCard = card;
+                            break;
+                          }
                         }
                       }
                       if (!chosenCard && cards.length > 0) {
@@ -1171,7 +1182,7 @@ def sanitize_vsin_cookies(cookies: list[dict[str, Any]], max_header_bytes: int =
     has_utp = any(k[0] == "__utp" for k in by_key)
     has_ut = any(k[0] == "N1owYIiApu__ut" for k in by_key)
     if not has_utp or not has_ut:
-        for fb_name in ("jdawg.json", "julian_cookies.json", "pickalerts_cookies.json"):
+        for fb_name in ("pickalerts_cookies.json", "jdawg.json", "julian_cookies.json"):
             fb_path = REPO_DIR / fb_name
             if fb_path.is_file():
                 try:
@@ -1303,7 +1314,7 @@ def ensure_local_playwright_8933(restart: bool = False) -> bool:
 
 
 def sync_vsin_cookies_to_driver(driver: PlaywrightMCPDriver) -> int:
-    """Loads cached vsin.com cookies from disk into a secondary VSiN worker context if needed."""
+    """Loads cached pickalerts/vsin.com auth cookies from disk into a fresh VSiN browser context if needed."""
     cookies: list[dict[str, Any]] = []
     if COOKIE_JSON_PATH.is_file():
         try:
@@ -1321,11 +1332,33 @@ def sync_vsin_cookies_to_driver(driver: PlaywrightMCPDriver) -> int:
         except Exception:
             pass
     if not cookies:
+        fb_pickalerts = REPO_DIR / "pickalerts_cookies.json"
+        if fb_pickalerts.is_file():
+            try:
+                loaded_pa = json.loads(fb_pickalerts.read_text(encoding="utf-8"))
+                if isinstance(loaded_pa, list):
+                    cookies = loaded_pa
+            except Exception:
+                pass
+    if not cookies:
+        return 0
+    # Strip cross-session Cloudflare clearance/bot cookies when seeding a fresh browser context
+    # so each profile obtains its own clean Cloudflare session natively.
+    auth_cookies = [
+        c for c in cookies
+        if isinstance(c, dict) and str(c.get("name") or "").lower() not in ("cf_clearance", "__cf_bm")
+    ]
+    if not auth_cookies:
         return 0
     try:
         existing = driver.get_cookies(["https://data.vsin.com", "https://vsin.com"])
-        if len(existing) < 2:
-            return driver.add_cookies(cookies)
+        has_auth = any(
+            str(c.get("name") or "") in ("__utp", "N1owYIiApu__ut")
+            for c in existing
+            if isinstance(c, dict)
+        )
+        if not has_auth or len(existing) < 2:
+            return driver.add_cookies(auth_cookies)
     except Exception:
         pass
     return 0
@@ -1425,7 +1458,7 @@ def connect_playwright_mcp(
     """
     if mcp_url:
         drv = PlaywrightMCPDriver(mcp_url=mcp_url, host=host, port=port or VSIN_PRIMARY_PORT, strict_port=strict_port)
-        if f":{VSIN_WORKER_PORT}/" in drv.mcp_url:
+        if any(f":{p}/" in drv.mcp_url for p in VSIN_POOL_PORTS):
             sync_vsin_cookies_to_driver(drv)
         return drv
 
@@ -1446,7 +1479,7 @@ def connect_playwright_mcp(
         strict_port=strict_port,
         candidate_ports=None if strict_port else ordered_ports,
     )
-    if f":{VSIN_WORKER_PORT}/" in drv.mcp_url:
+    if any(f":{p}/" in drv.mcp_url for p in VSIN_POOL_PORTS):
         sync_vsin_cookies_to_driver(drv)
     return drv
 

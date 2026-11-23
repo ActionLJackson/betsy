@@ -2,8 +2,8 @@
 # playwright_studio_cluster.sh
 #
 # Launches and supervises a 5-server Metal-GPU-accelerated Playwright MCP cluster on Mac Studio:
-#   - Port 8932 (Headed VSiN #1 — WallSt): Dedicated to DK & Circa browser tabs (update_dk_circa_browser.py)
-#   - Port 8935 (Headless VSiN #2 — WallSt-VSiN2): Dedicated to VSiN ProPicks & JD NHL (vsin.py, monitor_jd.py)
+#   - Port 8932 (Headed VSiN #1 — PickAlerts): Dedicated to DK & Circa browser tabs (update_dk_circa_browser.py)
+#   - Port 8935 (Headless VSiN #2 — PickAlerts-VSiN2): Dedicated to VSiN ProPicks & JD NHL (vsin.py, monitor_jd.py)
 #   - Port 8931 (Headless #1 — WallSt-Headless): Dedicated primary for SICScore / Dr. Chao (sicscore_picks.py)
 #   - Port 8936 (Headless #2 — WallSt-Headless-2): Dedicated primary for TheRx Forum (get_rxforum.py)
 #   - Port 8937 (Headless #3 — WallSt-Headless-3): Dedicated primary for Somich & overflow headless scrapers
@@ -86,8 +86,11 @@ clean_stale_profile_locks() {
   fi
 }
 
-write_mcp_config "${CFG_DIR}/mcp-8932-vsin-headed.json" "${PROFILE_ROOT}/WallSt" "false"
-write_mcp_config "${CFG_DIR}/mcp-8935-vsin-worker.json" "${PROFILE_ROOT}/WallSt-VSiN2" "true"
+VSIN_PRIMARY_PROFILE_DIR="${VSIN_PRIMARY_PROFILE_DIR:-${PROFILE_ROOT}/PickAlerts}"
+VSIN_WORKER_PROFILE_DIR="${VSIN_WORKER_PROFILE_DIR:-${PROFILE_ROOT}/PickAlerts-VSiN2}"
+
+write_mcp_config "${CFG_DIR}/mcp-8932-vsin-headed.json" "${VSIN_PRIMARY_PROFILE_DIR}" "false"
+write_mcp_config "${CFG_DIR}/mcp-8935-vsin-worker.json" "${VSIN_WORKER_PROFILE_DIR}" "true"
 write_mcp_config "${CFG_DIR}/mcp-8931-headless-1.json"  "${PROFILE_ROOT}/WallSt-Headless" "true"
 write_mcp_config "${CFG_DIR}/mcp-8936-headless-2.json"  "${PROFILE_ROOT}/WallSt-Headless-2" "true"
 write_mcp_config "${CFG_DIR}/mcp-8937-headless-3.json"  "${PROFILE_ROOT}/WallSt-Headless-3" "true"
@@ -154,8 +157,8 @@ launch_supervised_mcp() {
   SUPERVISOR_PIDS+=("$!")
 }
 
-launch_supervised_mcp 8932 "VSiN-Primary-Headed" "${CFG_DIR}/mcp-8932-vsin-headed.json" "${PROFILE_ROOT}/WallSt"
-launch_supervised_mcp 8935 "VSiN-Worker-Headless" "${CFG_DIR}/mcp-8935-vsin-worker.json" "${PROFILE_ROOT}/WallSt-VSiN2"
+launch_supervised_mcp 8932 "VSiN-Primary-Headed" "${CFG_DIR}/mcp-8932-vsin-headed.json" "${VSIN_PRIMARY_PROFILE_DIR}"
+launch_supervised_mcp 8935 "VSiN-Worker-Headless" "${CFG_DIR}/mcp-8935-vsin-worker.json" "${VSIN_WORKER_PROFILE_DIR}"
 launch_supervised_mcp 8931 "Headless-1-SICScore"  "${CFG_DIR}/mcp-8931-headless-1.json"  "${PROFILE_ROOT}/WallSt-Headless"
 launch_supervised_mcp 8936 "Headless-2-RxForum"   "${CFG_DIR}/mcp-8936-headless-2.json"  "${PROFILE_ROOT}/WallSt-Headless-2"
 launch_supervised_mcp 8937 "Headless-3-General"   "${CFG_DIR}/mcp-8937-headless-3.json"  "${PROFILE_ROOT}/WallSt-Headless-3"

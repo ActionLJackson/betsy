@@ -47,8 +47,8 @@ if str(REPO_DIR) not in sys.path:
 
 PROTON_VPN_EXT_ID = "jplgfhpmjnbigmhklmmbgecoobifkmpa"
 GEMINI_PROFILE_ROOT = Path(os.environ.get("GEMINI_PROFILE_ROOT", Path.home() / ".betsy-gemini-chrome"))
-WALLST_USER_DATA_DIR = Path(os.environ.get("WALLST_USER_DATA_DIR", GEMINI_PROFILE_ROOT / "WallSt"))
-WALLST_SRC_PROFILE = os.environ.get("WALLST_SRC_PROFILE", "Profile 3")
+WALLST_USER_DATA_DIR = Path(os.environ.get("WALLST_USER_DATA_DIR", GEMINI_PROFILE_ROOT / "PickAlerts"))
+WALLST_SRC_PROFILE = os.environ.get("WALLST_SRC_PROFILE", "")
 DEFAULT_MAC_CHROME_USER_DATA_DIR = Path.home() / "Library" / "Application Support" / "Google" / "Chrome"
 PROTON_VPN_UNPACKED_DIR = GEMINI_PROFILE_ROOT / "extensions" / "proton-vpn"
 LAST_FLAVOR_STATE_FILE = Path("/tmp/betsy_vsin_chrome_flavor_state.json")
@@ -242,9 +242,20 @@ PROFILE_PICKER_WALLST_JS = """
       const ps = card.profileState || {};
       const srText = (card.shadowRoot && card.shadowRoot.textContent) || card.textContent || '';
       const blob = [ps.localProfileName, ps.gaiaName, ps.userName, ps.profilePath, srText].filter(Boolean).join(' ').toLowerCase();
-      if (blob.includes('wallst')) {
+      if (blob.includes('pickalerts') || blob.includes('pick alerts')) {
         chosenCard = card;
         break;
+      }
+    }
+    if (!chosenCard) {
+      for (const card of cards) {
+        const ps = card.profileState || {};
+        const srText = (card.shadowRoot && card.shadowRoot.textContent) || card.textContent || '';
+        const blob = [ps.localProfileName, ps.gaiaName, ps.userName, ps.profilePath, srText].filter(Boolean).join(' ').toLowerCase();
+        if (blob.includes('wallst')) {
+          chosenCard = card;
+          break;
+        }
       }
     }
     if (!chosenCard && cards.length > 0) {
@@ -432,10 +443,10 @@ def sync_wallst_profile(target_dir: Path = WALLST_USER_DATA_DIR, src_profile: st
     default_sub = target_dir / "Default"
     default_sub.mkdir(parents=True, exist_ok=True)
 
-    src_dir = DEFAULT_MAC_CHROME_USER_DATA_DIR / src_profile
+    src_dir = (DEFAULT_MAC_CHROME_USER_DATA_DIR / src_profile) if src_profile else None
     prefs_target = default_sub / "Preferences"
 
-    if force or not prefs_target.is_file():
+    if src_dir and (force or not prefs_target.is_file()):
         if src_dir.exists():
             try:
                 # Test readability (macOS TCC App Data protection requires running from iTerm/Warp or FDA)

@@ -179,10 +179,10 @@ def is_chrome_debugger_responsive(port=8932, timeout=5.0):
 
         eff_port = get_configured_playwright_port(8932)
         if is_playwright_mcp_available(port=eff_port, timeout=timeout):
-            return True, f"Playwright MCP (WallSt, port {eff_port})"
+            return True, f"Playwright MCP (PickAlerts, port {eff_port})"
         alt_port = 8931 if eff_port == 8932 else 8932
         if is_playwright_mcp_available(port=alt_port, timeout=timeout):
-            return True, f"Playwright MCP (WallSt, port {alt_port})"
+            return True, f"Playwright MCP (PickAlerts, port {alt_port})"
         if is_playwright_mcp_available(port=8933, mcp_url="http://127.0.0.1:8933/mcp", timeout=timeout):
             return True, "Playwright MCP (Betsy Local, port 8933)"
     except Exception:
