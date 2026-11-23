@@ -87,47 +87,66 @@
             -webkit-text-fill-color: transparent;
             filter: drop-shadow(0 1px 2px rgba(6, 18, 13, 0.58));
         }
-        .m-menu-btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            height: 38px;
-            width: 38px;
-            flex-shrink: 0;
-            border-radius: 0.55rem;
-            background: rgba(24, 33, 51, 0.92);
-            border: 1px solid rgba(148, 163, 184, 0.28);
-            color: #f8fafc;
-            font-size: 1.08rem;
-            font-weight: 800;
-            cursor: pointer;
-        }
-        .m-top-menu-drawer {
+        /* Slide-Up Bottom "More ▴" Drawer (Mobile Layout A) */
+        .m-more-drawer {
             display: none;
-            margin-top: 8px;
-            padding: 8px;
-            border-radius: 10px;
-            background: rgba(15, 23, 42, 0.98);
-            border: 1px solid rgba(148, 163, 184, 0.28);
-            box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65);
+            position: fixed;
+            left: 10px;
+            right: 10px;
+            bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+            max-width: 580px;
+            margin: 0 auto;
+            z-index: 160;
+            padding: 10px;
+            border-radius: 14px;
+            background: rgba(12, 18, 32, 0.98);
+            backdrop-filter: blur(22px);
+            -webkit-backdrop-filter: blur(22px);
+            border: 1px solid rgba(148, 163, 184, 0.30);
+            box-shadow: 0 -14px 36px rgba(0, 0, 0, 0.72);
+            max-height: 70vh;
+            overflow-y: auto;
         }
-        .m-top-menu-drawer.is-open {
+        .m-more-drawer.is-open {
+            display: block;
+        }
+        .m-more-drawer-hdr {
+            font-size: 0.66rem;
+            font-weight: 850;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #94a3b8;
+            padding: 2px 4px 6px;
+        }
+        .m-more-drawer-grid {
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 6px;
+        }
+        .m-more-drawer-sep {
+            height: 1px;
+            margin: 8px 0 6px;
+            background: rgba(148, 163, 184, 0.18);
         }
         .m-drawer-link {
             display: flex;
             align-items: center;
             gap: 6px;
-            padding: 7px 9px;
-            border-radius: 7px;
-            background: rgba(30, 41, 59, 0.65);
-            border: 1px solid rgba(148, 163, 184, 0.16);
+            padding: 8px 10px;
+            border-radius: 8px;
+            background: rgba(30, 41, 59, 0.72);
+            border: 1px solid rgba(148, 163, 184, 0.18);
             color: #e2e8f0;
-            font-size: 0.76rem;
+            font-size: 0.78rem;
             font-weight: 700;
             text-decoration: none;
+        }
+        .m-drawer-link:active {
+            background: rgba(59, 130, 246, 0.24);
+        }
+        .m-nav-btn.m-nav-more.is-open {
+            color: #7dd3fc;
+            background: rgba(56, 189, 248, 0.16);
         }
         .m-search-box {
             position: relative;
@@ -514,7 +533,7 @@
             white-space: nowrap;
         }
 
-        /* Golden Props Public Syndicate Data Slip Meter */
+        /* Golden Props Slip Meter */
         .m-slip-bar-track {
             height: 10px;
             border-radius: 999px;
@@ -685,19 +704,6 @@
                             style="display: {% if search_query %}inline-flex{% else %}none{% endif %};">&times;</button>
                         <div id="m-ac-dropdown" class="m-ac-dropdown"></div>
                     </div>
-                    <button type="button" class="m-menu-btn" aria-label="More Pages" onclick="document.getElementById('m-top-drawer').classList.toggle('is-open')">☰</button>
-                </div>
-                <div id="m-top-drawer" class="m-top-menu-drawer">
-                    <a href="{% url 'board' %}?classic=1" class="m-drawer-link">📊 Classic Board</a>
-                    <a href="{% url 'gpt_plays_fades' %}" class="m-drawer-link">🚀 Plays &amp; Fades</a>
-                    <a href="{% url 'board_historical' %}" class="m-drawer-link">📜 Historical</a>
-                    <a href="{% url 'analysis_queue' %}" class="m-drawer-link">⏳ AI Queue</a>
-                    <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}" class="m-drawer-link">📖❓ Glossary</a>
-                    {% if user.is_staff and not is_public_paid %}
-                        <a href="{% url 'beta_record' %}" class="m-drawer-link" style="color: #6ee7b7; border-color: rgba(52, 211, 153, 0.4);">📈 Beta Record</a>
-                        <a href="{% url 'props_board' %}" class="m-drawer-link">🎯 P &amp; A Hub</a>
-                        <a href="{% url 'ops_dashboard' %}" class="m-drawer-link">🖥️ Watchdog Ops</a>
-                    {% endif %}
                 </div>
 
                 <!-- SORT DROPDOWN + SHOW ALL TOGGLE + 2-ROW HALF-SCALE SPORT ICON GRID -->
@@ -905,13 +911,26 @@
         </main>
 
         <!-- ============================================================== -->
-        <!-- TAB 1: CHAO — DR. CHAO INJURY PLAYS & SIC HEALTH GAPS          -->
+        <!-- TAB 2: PLAYS — PLAYS & FADES + DR. CHAO + SPECIALIST PLAYS     -->
         <!-- ============================================================== -->
-        <section id="pane-chao" class="m-tab-pane {% if active_tab == 'chao' %}is-active{% endif %}">
+        <section id="pane-plays" class="m-tab-pane {% if active_tab == 'plays' %}is-active{% endif %}">
             <div class="m-section-banner">
-                <span><strong>🩺 Dr. Chao &amp; Injury Edges</strong> ({{ chao_picks|length }} plays · {{ chao_health_games|length }} health gaps)</span>
+                <span><strong>🚀 Plays &amp; Dr. Chao</strong> ({{ chao_picks|length }} Chao · {{ vsin_picks|length }} plays)</span>
+                <a href="{% url 'gpt_plays_fades' %}{% if is_vip_preview %}?preview=vip{% endif %}" style="color: #6ee7b7; font-weight: 800; text-decoration: none;">Plays &amp; Fades &rarr;</a>
             </div>
 
+            <div class="m-sport-strip" style="margin-bottom: 10px;">
+                <button type="button" class="m-sport-chip {% if plays_subfilter == 'all' or not plays_subfilter %}is-active{% endif %}" data-plays-filter="all" onclick="filterPlaysTab('all', this)">🚀 All Plays</button>
+                <button type="button" class="m-sport-chip {% if plays_subfilter == 'chao' %}is-active{% endif %}" data-plays-filter="chao" onclick="filterPlaysTab('chao', this)">🩺 Dr. Chao ({{ chao_picks|length }})</button>
+                {% if chao_health_games %}
+                <button type="button" class="m-sport-chip" data-plays-filter="health" onclick="filterPlaysTab('health', this)">🏥 Health Gaps ({{ chao_health_games|length }})</button>
+                {% endif %}
+                {% if vsin_picks %}
+                <button type="button" class="m-sport-chip {% if plays_subfilter == 'vsin' %}is-active{% endif %}" data-plays-filter="vsin" onclick="filterPlaysTab('vsin', this)">⚡ {% if scrub_books %}Specialists{% else %}VSiN{% endif %} ({{ vsin_picks|length }})</button>
+                {% endif %}
+            </div>
+
+            <div data-plays-group="chao">
             {% for item in chao_picks %}
             <a href="{{ item.url }}" class="m-card" style="display: block; text-decoration: none;" data-filterable-card data-search="{{ item.search_blob }}">
                 <div class="m-card-meta">
@@ -937,10 +956,12 @@
                 {% endif %}
             </a>
             {% endfor %}
+            </div>
 
             {% if chao_health_games %}
-            <div class="m-section-banner" style="margin-top: 14px;">
-                <span><strong>🏥 Largest SIC Roster Health Differentials Today</strong></span>
+            <div data-plays-group="health">
+            <div class="m-section-banner" style="margin-top: 12px;">
+                <span><strong>🏥 Largest {% if scrub_books %}Roster Health{% else %}SIC Roster Health{% endif %} Differentials Today</strong></span>
             </div>
             {% for row in chao_health_games %}
             <a href="{% url 'game_default_analysis_redirect' row.id %}" class="m-card" style="display: block; text-decoration: none;" data-filterable-card data-search="{{ row.away_team|lower }} {{ row.home_team|lower }} {{ row.sport_prefix|lower }}">
@@ -954,20 +975,16 @@
                 <div style="font-size: 0.78rem; color: #cbd5e1; margin-top: 4px;">{{ row.health_gap_label }}</div>
             </a>
             {% endfor %}
+            </div>
             {% endif %}
 
-            {% if not chao_picks and not chao_health_games %}
-            <div class="m-card" style="text-align: center; color: #94a3b8; padding: 24px;">No active Dr. Chao plays or ≥4.0 SIC health gaps posted yet today.</div>
-            {% endif %}
-        </section>
-
-        <!-- ============================================================== -->
-        <!-- TAB 2: VSIN — ACTIVE SPECIALIST & EXPERT CONSENSUS             -->
-        <!-- ============================================================== -->
-        <section id="pane-vsin" class="m-tab-pane {% if active_tab == 'vsin' %}is-active{% endif %}">
-            <div class="m-section-banner">
-                <span><strong>⚡ Active VSiN Expert Plays</strong> ({{ vsin_picks|length }})</span>
+            {% if vsin_picks %}
+            <div data-plays-group="vsin">
+            <div class="m-section-banner" style="margin-top: 12px;">
+                <span><strong>⚡ Active {% if scrub_books %}Specialist{% else %}VSiN Expert{% endif %} Plays</strong> ({{ vsin_picks|length }})</span>
+                {% if is_admin and not is_public_paid %}
                 <a href="{% url 'vsin_picks' %}" style="color: #c084fc; font-weight: 750; text-decoration: none;">Full Table &rarr;</a>
+                {% endif %}
             </div>
 
             {% for item in vsin_picks %}
@@ -992,9 +1009,13 @@
                     {% if item.matchup %}🏟️ {{ item.matchup }} · {% endif %}{% if item.score_str %}<strong>{{ item.score_str }}</strong> · {% endif %}<span style="color: #60a5fa;">Tap for AI Handicap &rarr;</span>
                 </div>
             </a>
-            {% empty %}
-            <div class="m-card" style="text-align: center; color: #94a3b8; padding: 24px;">No active VSiN plays right now.</div>
             {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if not chao_picks and not chao_health_games and not vsin_picks %}
+            <div class="m-card" style="text-align: center; color: #94a3b8; padding: 24px;">No active Dr. Chao or specialist plays posted yet today.</div>
+            {% endif %}
         </section>
 
         <!-- ============================================================== -->
@@ -1105,12 +1126,14 @@
         </section>
 
         <!-- ============================================================== -->
-        <!-- TAB 5: GOLDEN PROPS — PIKKIT SLIP DATA & DK DIFFERENTIALS      -->
+        <!-- TAB 4: PROPS — PIKKIT SLIP DATA & DK DIFFERENTIALS             -->
         <!-- ============================================================== -->
         <section id="pane-golden_props" class="m-tab-pane {% if active_tab == 'golden_props' %}is-active{% endif %}">
             <div class="m-section-banner">
-                <span><strong>💎 Golden Props &amp; Public Syndicate Data Slip Data</strong> ({{ golden_props|length }})</span>
+                <span><strong>💎 Golden Props &amp; {% if scrub_books %}Public Syndicate Data{% else %}Pikkit{% endif %} Slip Data</strong> ({{ golden_props|length }})</span>
+                {% if is_admin and not is_public_paid %}
                 <a href="{% url 'props_board' %}" style="color: #d8b4fe; font-weight: 750; text-decoration: none;">Desktop Hub &rarr;</a>
+                {% endif %}
             </div>
 
             <div class="m-sport-strip" style="margin-bottom: 10px;">
@@ -1135,7 +1158,7 @@
                         <span class="m-pill m-pill-sport">{{ pm.sport }}</span>
                         {% if pm.is_golden %}<span class="m-pill m-pill-amber">💎 GOLDEN</span>{% endif %}
                         {% if pm.is_live %}<span class="m-pill m-pill-live">🔴 {{ pm.live_clock|default:"LIVE" }}</span>{% endif %}
-                        <span class="m-pill">👥 {{ pm.slips }} Public Syndicate Data slips</span>
+                        <span class="m-pill">👥 {{ pm.slips }} {% if scrub_books %}Public Syndicate Data{% else %}Pikkit{% endif %} slips</span>
                     </div>
                     <div style="display: flex; gap: 5px; align-items: center;">
                         {% if pm.dk_edge_pct != None %}
@@ -1158,8 +1181,8 @@
                 </div>
                 {% endif %}
 
-                <!-- Public Syndicate Data Slip Over/Under Visual Bar -->
-                <div class="m-slip-bar-track" title="Public Syndicate Data Slips: {{ pm.over_pct }}% Over ({{ pm.over_picks }}) / {{ pm.under_pct }}% Under ({{ pm.under_picks }})">
+                <!-- Slip Over/Under Visual Bar -->
+                <div class="m-slip-bar-track" title="{% if scrub_books %}Public Syndicate Data{% else %}Pikkit{% endif %} Slips: {{ pm.over_pct }}% Over ({{ pm.over_picks }}) / {{ pm.under_pct }}% Under ({{ pm.under_picks }})">
                     <div class="m-slip-bar-over" style="width: {{ pm.over_pct }}%;"></div>
                 </div>
                 <div style="display: flex; justify-content: space-between; font-size: 0.73rem; color: #cbd5e1; font-weight: 700;">
@@ -1170,8 +1193,8 @@
                 {% if pm.dk_line or pm.fd_line %}
                 <div style="margin-top: 6px; padding-top: 5px; border-top: 1px dashed rgba(148,163,184,0.16); display: flex; justify-content: space-between; font-size: 0.73rem; color: #94a3b8;">
                     <span>
-                        {% if pm.dk_line %}DK: <strong style="color: #f8fafc;">{{ pm.dk_line }}</strong>{% endif %}
-                        {% if pm.fd_line %} · FD: <strong style="color: #f8fafc;">{{ pm.fd_line }}</strong>{% endif %}
+                        {% if pm.dk_line %}{% if scrub_books %}Pub 1{% else %}DK{% endif %}: <strong style="color: #f8fafc;">{{ pm.dk_line }}</strong>{% endif %}
+                        {% if pm.fd_line %} · {% if scrub_books %}Pub 2{% else %}FD{% endif %}: <strong style="color: #f8fafc;">{{ pm.fd_line }}</strong>{% endif %}
                         {% if pm.dk_diff %} (<span style="color: #fde047;">Δ {{ pm.dk_diff }}</span>){% endif %}
                     </span>
                     <span style="color: #60a5fa; font-weight: 750;">Goal Meter &amp; AI &rarr;</span>
@@ -1179,7 +1202,7 @@
                 {% endif %}
             </a>
             {% empty %}
-            <div class="m-card" style="text-align: center; color: #94a3b8; padding: 24px;">No Public Syndicate Data prop slip rows found yet today.</div>
+            <div class="m-card" style="text-align: center; color: #94a3b8; padding: 24px;">No {% if scrub_books %}Public Syndicate Data{% else %}Pikkit{% endif %} prop slip rows found yet today.</div>
             {% endfor %}
         </section>
 
@@ -1213,19 +1236,49 @@
         </aside>
     </div>
 
-    <!-- STICKY 5-BUTTON BOTTOM BAR (Center Red "In-Play" Slightly Bigger) -->
+    <!-- SLIDE-UP BOTTOM "MORE ▴" DRAWER (Mobile Layout A) -->
+    <div id="m-more-drawer" class="m-more-drawer" role="menu" aria-label="More Pages and Tools">
+        <div class="m-more-drawer-hdr">Pages &amp; Tools</div>
+        <div class="m-more-drawer-grid">
+            <a href="{% url 'gpt_plays_fades' %}{% if is_vip_preview %}?preview=vip{% endif %}" class="m-drawer-link">🚀 Plays &amp; Fades</a>
+            <a href="{% url 'board_historical' %}" class="m-drawer-link">📜 History</a>
+            <a href="{% url 'analysis_queue' %}" class="m-drawer-link">⏳ AI Queue</a>
+            <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}" class="m-drawer-link">📖❓ Glossary</a>
+            <a href="{% url 'betsy_picks' %}" class="m-drawer-link">🎯 Graded Record</a>
+            <a href="{% url 'board' %}?classic=1" class="m-drawer-link">📊 Desktop Board</a>
+        </div>
+        {% if is_admin and not is_public_paid and not is_vip_preview and not is_free_preview %}
+        <div class="m-more-drawer-sep"></div>
+        <div class="m-more-drawer-hdr">Admin Pages</div>
+        <div class="m-more-drawer-grid">
+            <a href="{% url 'beta_record' %}" class="m-drawer-link" style="color: #6ee7b7; border-color: rgba(52, 211, 153, 0.4);">📈 Beta Record</a>
+            <a href="{% url 'vsin_picks' %}" class="m-drawer-link">⚡ VSiN Raw Picks</a>
+            <a href="{% url 'props_board' %}" class="m-drawer-link">🎯 P &amp; A Hub</a>
+            <a href="{% url 'ops_dashboard' %}" class="m-drawer-link">🖥️ Watchdog Ops</a>
+            <a href="{% url 'user_management' %}" class="m-drawer-link">👥 User Admin</a>
+        </div>
+        {% endif %}
+        {% if user.is_authenticated %}
+        <div class="m-more-drawer-sep"></div>
+        <form method="post" action="{% url 'logout' %}" style="margin: 0;">
+            {% csrf_token %}
+            <button type="submit" class="m-drawer-link" style="width: 100%; justify-content: center; cursor: pointer; color: #fda4af; border-color: rgba(244, 63, 94, 0.35);">Sign Out ({{ user.get_username }})</button>
+        </form>
+        {% endif %}
+    </div>
+
+    <!-- STICKY 5-BUTTON BOTTOM BAR (Mobile Layout A: Board · Plays · In-Play · Props · ☰ More ▴) -->
     <nav class="m-bottom-nav" aria-label="BetsyGPT Mobile Navigation">
         <div class="m-bottom-nav-inner">
-            <button type="button" class="m-nav-btn {% if active_tab == 'chao' %}is-active{% endif %}" data-nav-tab="chao" onclick="switchMobileTab('chao')">
-                {% if chao_picks %}<span class="m-nav-badge">{{ chao_picks|length }}</span>{% endif %}
-                <span class="m-nav-icon">🩺</span>
-                <span>Chao</span>
+            <button type="button" class="m-nav-btn {% if active_tab == 'betsy_gpt' %}is-active{% endif %}" data-nav-tab="betsy_gpt" onclick="switchMobileTab('betsy_gpt')">
+                <span class="m-nav-icon">📊</span>
+                <span>Board</span>
             </button>
 
-            <button type="button" class="m-nav-btn {% if active_tab == 'vsin' %}is-active{% endif %}" data-nav-tab="vsin" onclick="switchMobileTab('vsin')">
-                {% if vsin_picks %}<span class="m-nav-badge">{{ vsin_picks|length }}</span>{% endif %}
-                <span class="m-nav-icon">⚡</span>
-                <span>VSiN</span>
+            <button type="button" class="m-nav-btn {% if active_tab == 'plays' %}is-active{% endif %}" data-nav-tab="plays" onclick="switchMobileTab('plays')">
+                {% if plays_badge_count %}<span class="m-nav-badge">{{ plays_badge_count }}</span>{% endif %}
+                <span class="m-nav-icon">🚀</span>
+                <span>Plays</span>
             </button>
 
             <button type="button" class="m-nav-btn m-nav-inplay {% if active_tab == 'in_play' %}is-active{% endif %}" data-nav-tab="in_play" onclick="switchMobileTab('in_play')">
@@ -1236,15 +1289,15 @@
                 <span>In-Play</span>
             </button>
 
-            <button type="button" class="m-nav-btn {% if active_tab == 'betsy_gpt' %}is-active{% endif %}" data-nav-tab="betsy_gpt" onclick="switchMobileTab('betsy_gpt')">
-                <span class="m-nav-icon">🅱️</span>
-                <span>Betsy GPT</span>
-            </button>
-
             <button type="button" class="m-nav-btn {% if active_tab == 'golden_props' %}is-active{% endif %}" data-nav-tab="golden_props" onclick="switchMobileTab('golden_props')">
                 {% if golden_props %}<span class="m-nav-badge">{{ golden_props|length }}</span>{% endif %}
                 <span class="m-nav-icon">💎</span>
-                <span>Golden</span>
+                <span>Props</span>
+            </button>
+
+            <button type="button" class="m-nav-btn m-nav-more" id="m-more-btn" aria-label="More Pages" aria-expanded="false" onclick="toggleMobileMoreDrawer(event)">
+                <span class="m-nav-icon">☰</span>
+                <span>More ▴</span>
             </button>
         </div>
     </nav>
@@ -1265,7 +1318,46 @@
             form.submit();
         }
 
+        function closeMobileMoreDrawer() {
+            const dr = document.getElementById('m-more-drawer');
+            const btn = document.getElementById('m-more-btn');
+            if (dr) dr.classList.remove('is-open');
+            if (btn) {
+                btn.classList.remove('is-open');
+                btn.setAttribute('aria-expanded', 'false');
+            }
+        }
+
+        function toggleMobileMoreDrawer(ev) {
+            if (ev) ev.stopPropagation();
+            const dr = document.getElementById('m-more-drawer');
+            const btn = document.getElementById('m-more-btn');
+            if (!dr) return;
+            const willOpen = !dr.classList.contains('is-open');
+            dr.classList.toggle('is-open', willOpen);
+            if (btn) {
+                btn.classList.toggle('is-open', willOpen);
+                btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+            }
+        }
+
+        function filterPlaysTab(mode, btn) {
+            document.querySelectorAll('[data-plays-filter]').forEach(b => b.classList.remove('is-active'));
+            if (btn) btn.classList.add('is-active');
+            document.querySelectorAll('[data-plays-group]').forEach(grp => {
+                const g = grp.getAttribute('data-plays-group');
+                grp.style.display = (mode === 'all' || g === mode) ? '' : 'none';
+            });
+        }
+
         function switchMobileTab(tabKey) {
+            closeMobileMoreDrawer();
+            if (tabKey === 'chao' || tabKey === 'vsin') {
+                const sub = tabKey;
+                tabKey = 'plays';
+                const chip = document.querySelector('[data-plays-filter="' + sub + '"]');
+                filterPlaysTab(sub, chip);
+            }
             document.querySelectorAll('.m-tab-pane').forEach(p => p.classList.remove('is-active'));
             const target = document.getElementById('pane-' + tabKey);
             if (target) target.classList.add('is-active');
@@ -1365,7 +1457,19 @@
             if (acBox && !ev.target.closest('.m-search-box')) {
                 acBox.style.display = 'none';
             }
+            if (!ev.target.closest('#m-more-drawer, #m-more-btn')) {
+                closeMobileMoreDrawer();
+            }
         });
+
+        // Apply initial Plays subfilter if linked via ?tab=chao or ?tab=vsin
+        (function initPlaysSubfilter() {
+            const initMode = "{{ plays_subfilter|default:'all'|escapejs }}";
+            if (initMode && initMode !== 'all') {
+                const chip = document.querySelector('[data-plays-filter="' + initMode + '"]');
+                filterPlaysTab(initMode, chip);
+            }
+        })();
 
         function filterGoldenProps(mode, btn) {
             document.querySelectorAll('[data-prop-filter]').forEach(b => b.classList.remove('is-active'));

@@ -1163,9 +1163,9 @@
                         Years Back:
                         <select id="similar-games-years" style="background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 6px; padding: 4px 8px; font-weight: 800; font-size: 0.78rem;" onchange="loadSimilarHistoricalGames(false)">
                             <option value="1" selected>1 Yr (Full Signals)</option>
-                            <option value="2">2 Yrs (Core 4 Sources)</option>
-                            <option value="3">3 Yrs (Core 4 Sources)</option>
-                            <option value="all">All Yrs (Core 4 Sources)</option>
+                            <option value="2">2 Yrs ({% if scrub_books %}Core 4 Sources{% else %}DK/Circa/Covers/PK{% endif %})</option>
+                            <option value="3">3 Yrs ({% if scrub_books %}Core 4 Sources{% else %}DK/Circa/Covers/PK{% endif %})</option>
+                            <option value="all">All Yrs ({% if scrub_books %}Core 4 Sources{% else %}DK/Circa/Covers/PK{% endif %})</option>
                         </select>
                     </label>
                     <label style="font-size: 0.78rem; color: #94a3b8; font-weight: 700; display: inline-flex; align-items: center; gap: 4px;">
@@ -1227,11 +1227,11 @@
                                 <th title="Closing line oriented to the evaluated wager perspective.">Line</th>
                                 <th title="Summed Cash% - Tickets% gap across active era sources.">Tot Gap</th>
                                 <th title="Average Cash% - Tickets% gap per active source.">Avg/Src</th>
-                                <th title="DraftKings oriented Cash% - Tickets% gap (+ = Home/Over, - = Road/Under).">Pub 1</th>
-                                <th title="Circa Sports sharp oriented Cash% - Tickets% gap.">Sharp 1</th>
-                                <th id="similar-games-covers-th" title="Covers Top 10% Leaderboard vs Normal Public consensus gap.">Contest</th>
-                                <th title="Pikkit verified bet-slip Cash% - Tickets% gap.">Syn 1</th>
-                                <th title="Total USD handle tracked on Pikkit.">Syn Vol</th>
+                                <th title="{% if scrub_books %}Public Book 1{% else %}DraftKings{% endif %} oriented Cash% - Tickets% gap (+ = Home/Over, - = Road/Under).">{% if scrub_books %}Pub 1{% else %}DK{% endif %}</th>
+                                <th title="{% if scrub_books %}Sharp Book 1{% else %}Circa Sports{% endif %} sharp oriented Cash% - Tickets% gap.">{% if scrub_books %}Sharp 1{% else %}Circa{% endif %}</th>
+                                <th id="similar-games-covers-th" title="{% if scrub_books %}Contest Consensus{% else %}Covers{% endif %} Top 10% Leaderboard vs Normal Public consensus gap.">{% if scrub_books %}Contest{% else %}Covers{% endif %}</th>
+                                <th title="{% if scrub_books %}Public Syndicate Data{% else %}Pikkit{% endif %} verified bet-slip Cash% - Tickets% gap.">{% if scrub_books %}Syn 1{% else %}Pikkit{% endif %}</th>
+                                <th title="Total USD handle tracked on {% if scrub_books %}Public Syndicate Data{% else %}Pikkit{% endif %}.">{% if scrub_books %}Syn Vol{% else %}PK Vol{% endif %}</th>
                                 <th id="similar-games-lm-th" title="Oriented Pikkit line movement % and Reverse Line Movement flag (1-Year mode only; excluded in Multi-Year mode).">LM / RLM</th>
                                 <th title="Matched qualitative handicap &amp; market structure factors.">Main Factors</th>
                                 <th id="similar-games-margin-th" style="text-align: right;" title="Cover margin on the target wager perspective: Green = Win, Red = Loss, brighter glow = larger margin.">Cover Margin</th>
@@ -1818,8 +1818,8 @@
                 }).join(' ');
 
                 const eraBadge = isMultiYear
-                    ? `<span style="background: rgba(245, 158, 11, 0.16); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.45); padding: 2px 8px; border-radius: 5px; font-weight: 800;">🕰️ ${data.years_label || 'Multi-Year'} Core Mode: Pub 1 • Sharp 1 • Contest • Syn 1 Core Mode</span>`
-                    : `<span style="background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4); padding: 2px 8px; border-radius: 5px; font-weight: 800;">⚡ 1-Year Modern Mode: Full Multi-Source Splits + Line Move/RLM</span>`;
+                    ? `<span style="background: rgba(245, 158, 11, 0.16); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.45); padding: 2px 8px; border-radius: 5px; font-weight: 800;">🕰️ ${data.years_label || 'Multi-Year'} Core Mode: {% if scrub_books %}Pub 1 • Sharp 1 • Contest • Syn 1 Core Mode{% else %}DK • Circa • Covers (Top10−Reg) • Pikkit only (excludes SBD/PP &amp; PK Line Move){% endif %}</span>`
+                    : `<span style="background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4); padding: 2px 8px; border-radius: 5px; font-weight: 800;">⚡ 1-Year Modern Mode: {% if scrub_books %}Full Multi-Source Splits + Line Move/RLM{% else %}Full 6-Source Splits (incl. Covers Top10−Reg) + Pikkit Line Move/RLM{% endif %}</span>`;
 
                 const postNote = data.has_post_handicap_adjustment
                     ? `<span style="color: #d8b4fe; font-weight: 700;">✨ Distance blends Quantitative Factors (82%) + AI Handicap Concepts (18%)</span>`

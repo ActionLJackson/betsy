@@ -92,7 +92,7 @@
             <div style="background: rgba(168, 85, 247, 0.09); border: 1px solid rgba(168, 85, 247, 0.42); border-radius: 12px; padding: 1.1rem 1.2rem;">
                 <div style="font-weight: 900; color: #d8b4fe; font-size: 0.95rem; margin-bottom: 0.4rem;">↔️ Corner RLM Box (≥60% Retail Rule)</div>
                 <p style="font-size: 0.84rem; color: #e2e8f0; line-height: 1.5; margin: 0 0 0.65rem;">
-                    <strong>RLM</strong> means the line has been moving <strong>AWAY from a ≥60% Retail Average Ticket %</strong> (<code>Retail Avg</code> averages public ticket % across retail books and <strong>subtracts Sharp Book 1</strong>). Box color intensifies with move size &amp; public %.
+                    <strong>RLM</strong> means the line has been moving <strong>AWAY from a ≥60% Retail Average Ticket %</strong> (<code>Retail Avg</code> averages public ticket % across retail books and <strong>subtracts {% if is_free or is_public_paid %}Sharp Book 1{% else %}Circa{% endif %}</strong>). Box color intensifies with move size &amp; public %.
                 </p>
                 <div style="background: rgba(168, 85, 247, 0.22); border-radius: 6px; padding: 6px 10px; font-size: 0.82rem; font-weight: 800; color: #f3e8ff;">
                     👉 Side to Take: Follow the <strong>◀ / ▶ arrow team/total</strong> inside the RLM box (fade the ≥60% retail crowd)
@@ -115,7 +115,7 @@
                 <li><strong>Low-Variance Multi-Book Splits (<code>0 to +58 pts</code>):</strong> Caps each book's aligned gap at <code>32%</code> and weights the sum by Inverse-Herfindahl effective source breadth <code>√(N_eff / k)</code> and low-variance damping <code>1 / (1 + 0.35·CV)</code>, plus <code>+4.8</code> per agreeing book (<code>−3.5</code> per opposing book) — so 5–6 balanced books agreeing at ~20% each outscore a single noisy outlier.</li>
                 <li><strong>RLM / Line Movement Confluence (<code>−2.5 to +10 pts</code>):</strong> <code>+0.45 × |LM%|</code> (up to <code>+7</code>) when line movement aligns with the sharp lean, <code>+2.0</code> True RLM bonus, and <code>+1.5</code> big-move bonus (<code>−2.5</code> penalty if the line moves <code>≥3%</code> against the sharp lean).</li>
                 <li><strong>{% if is_free or is_public_paid %}Team Health{% else %}SIC Health Grade{% endif %} Edge (<code>−2 to +6 pts</code>, Sides/ML):</strong> <code>+0.45 × ΔHealth</code> when the sharp side holds a <code>≥3.0</code> roster health advantage (<code>−2.0</code> if at a <code>≤−5.0</code> health disadvantage).</li>
-                <li><strong>{% if is_free or is_public_paid %}Contest Top 10%{% else %}Contest Consensus Top 10%{% endif %} Leaderboard (<code>0 to +6 pts</code>):</strong> Up to <code>+4.0</code> when Top 10% leaderboard cappers are <code>≥55%</code> on the sharp side, plus up to <code>+2.5</code> when Top 10% diverges <code>≥6%</code> above normal public picks.</li>
+                <li><strong>{% if is_free or is_public_paid %}Contest Top 10%{% else %}Covers Top 10%{% endif %} Leaderboard (<code>0 to +6 pts</code>):</strong> Up to <code>+4.0</code> when Top 10% leaderboard cappers are <code>≥55%</code> on the sharp side, plus up to <code>+2.5</code> when Top 10% diverges <code>≥6%</code> above normal public picks.</li>
                 <li><strong>= Pre-AI Starting Base (<code>0–80 pts</code>) ± Top-3 <em>R</em> AI Modifier (<code>−12 to +20 pts</code>):</strong> Sport-specific Top-3 highest-<em>R</em> AI models bring <code>B</code> <strong>UP</strong> (up to <code>+20</code> pts when <code>AI ≥ 5.5</code> confirms the sharp side) or <strong>DOWN</strong> (down to <code>−12</code> pts when <code>AI ≤ 4.5</code> or favors the opposite side).</li>
             </ol>
         </div>
@@ -196,7 +196,7 @@
                 </p>
             </div>
             <div style="background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.38); border-radius: 12px; padding: 1rem 1.15rem;">
-                <div style="font-weight: 900; color: #93c5fd; font-size: 0.92rem; margin-bottom: 0.35rem;">💰 Syndicate Volume Glow Tiers</div>
+                <div style="font-weight: 900; color: #93c5fd; font-size: 0.92rem; margin-bottom: 0.35rem;">💰 Pikkit Volume Glow Tiers</div>
                 <p style="font-size: 0.83rem; color: #e2e8f0; line-height: 1.5; margin: 0;">
                     Verified real-money handle &amp; bet-slip count: <strong><code>$30K+</code> Amber Glow</strong> (moderate liquidity), <strong><code>$100K+</code> Emerald Glow</strong> (Multi-Sport Decision Tree floor), and <strong><code>$1M+</code> Pulsing Emerald</strong> (institutional whale liquidity), plus <code>💎 Syndicate 2</code> handle.
                 </p>
@@ -347,7 +347,7 @@
             <div class="metric-detail" style="color: #fed7aa; font-size: 0.82rem;">23W - 10L &bull; <strong>+35.0% ROI</strong></div>
         </div>
         <div class="metric" style="border-color: rgba(236, 72, 153, 0.35); background: rgba(131, 24, 67, 0.25); border-radius: 12px; padding: 1.25rem;">
-            <div class="metric-label" style="color: #f9a8d4; font-weight: 700;">🌳 🎯 Recreational Public Book 2 Symmetrized DT</div>
+            <div class="metric-label" style="color: #f9a8d4; font-weight: 700;">🌳 🎯 {% if is_free or is_public_paid %}Recreational Public Book 2{% else %}PlayerProps{% endif %} Symmetrized DT</div>
             <div class="metric-value" style="color: #ffffff; font-size: 1.85rem; font-weight: 900; margin: 0.25rem 0;">69.4% Win</div>
             <div class="metric-detail" style="color: #fbcfe8; font-size: 0.82rem;">2x Flipped Verified &bull; <strong>+38.2% ROI</strong></div>
         </div>
@@ -361,7 +361,7 @@
                     🌳 Multi-Sport High-Volume Model (Handle &gt; $100K)
                 </h2>
                 <p style="color: var(--muted); font-size: 0.85rem; margin: 0.3rem 0 0;">
-                    Calibrated across MLB, NBA, NFL, NHL, and Major League markets requiring minimum 2 validated split sources (Public Book 1, Sharp Book 1, Public Syndicate Data, Small Stakes Book 1).
+                    Calibrated across MLB, NBA, NFL, NHL, and Major League markets requiring minimum 2 validated split sources (DraftKings, Circa, Pikkit, SBD).
                 </p>
             </div>
             <a href="{% url 'board_historical' %}?filter=decision_tree&sport=ALL" class="primary-button" style="font-size: 0.82rem; padding: 6px 14px; text-decoration: none; border-radius: 8px; background: rgba(59, 130, 246, 0.2); border: 1px solid #3b82f6; color: #93c5fd; font-weight: 700;">
@@ -480,7 +480,7 @@
                     🎾 Tennis Symmetrized Model (Sets-Graded Moneyline)
                 </h2>
                 <p style="color: var(--muted); font-size: 0.85rem; margin: 0.3rem 0 0;">
-                    Symmetrized neutral-court model combining Public Book 1 and Public Syndicate Data multi-source handle divergence. Calibrated across ATP, WTA, and Grand Slam matches graded strictly by Sets Won.
+                    Symmetrized neutral-court model combining DraftKings and Pikkit multi-source handle divergence. Calibrated across ATP, WTA, and Grand Slam matches graded strictly by Sets Won.
                 </p>
             </div>
             <a href="{% url 'board_historical' %}?filter=decision_tree&sport=TEN" class="primary-button" style="font-size: 0.82rem; padding: 6px 14px; text-decoration: none; border-radius: 8px; background: rgba(34, 197, 94, 0.2); border: 1px solid #22c55e; color: #86efac; font-weight: 700;">
@@ -540,7 +540,7 @@
                     🏀 NBA Preseason Model (Gap + Line Movement)
                 </h2>
                 <p style="color: var(--muted); font-size: 0.85rem; margin: 0.3rem 0 0;">
-                    Specialized model active during the NBA preseason window (Oct 1 - Oct 20) isolating high-conviction Public Syndicate Data sharp divergence confirmed by directional line movement.
+                    Specialized model active during the NBA preseason window (Oct 1 - Oct 20) isolating high-conviction Pikkit sharp divergence confirmed by directional line movement.
                 </p>
             </div>
             <a href="{% url 'board_historical' %}?filter=decision_tree&sport=NBA" class="primary-button" style="font-size: 0.82rem; padding: 6px 14px; text-decoration: none; border-radius: 8px; background: rgba(249, 115, 22, 0.2); border: 1px solid #f97316; color: #fdba74; font-weight: 700;">
@@ -652,12 +652,12 @@
     {% endif %}
 
     {% if pp_leaves %}
-    <!-- Section 5: Recreational Public Book 2 Multi-Book Decision Tree Models (Spreads & Totals) -->
+    <!-- Section 5: PlayerProps Multi-Book Decision Tree Models (Spreads & Totals) -->
     <div id="playerprops-decision-tree" style="margin-bottom: 3.5rem;">
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid rgba(255, 255, 255, 0.12); padding-bottom: 0.75rem; margin-bottom: 1.5rem;">
             <div>
                 <h2 style="font-size: 1.5rem; font-weight: 800; color: #ffffff; display: flex; align-items: center; gap: 8px; margin: 0;">
-                    🎯 {% if is_free or is_public_paid %}Recreational Public Book 2{% else %}Recreational Public Book 2{% endif %} 2x-Symmetrized Multi-Book Models (Spreads, Totals &amp; Tennis ML)
+                    🎯 {% if is_free or is_public_paid %}Recreational Public Book 2{% else %}PlayerProps{% endif %} 2x-Symmetrized Multi-Book Models (Spreads, Totals &amp; Tennis ML)
                 </h2>
                 <p style="color: var(--muted); font-size: 0.85rem; margin: 0.3rem 0 0;">
                     Strictly symmetrized Decision Tree leaves validated by flipping road/home teams and Over/Under sides (2x dataset). Only rules that hold up profitably across both sides and both chronological halves are retained across Point Spreads, Game Totals, and Competitive Tennis Moneylines (-200 to +200).
@@ -757,15 +757,15 @@
         </div>
     </div>
 
-    <!-- Section 7: Player Props Engine — Public Syndicate Data Splits, Pub 1 vs Pub 2 Edge, Golden Props & "All Stars Align" (proppawinnanaego) -->
+    <!-- Section 7: Player Props Engine — Pikkit Splits, DK vs FD Edge, Golden Props & "All Stars Align" (proppawinnanaego) -->
     <div id="props-pikkit-dk-fd-edge" style="margin-bottom: 3.5rem;">
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid rgba(255, 255, 255, 0.12); padding-bottom: 0.75rem; margin-bottom: 1.5rem;">
             <div>
                 <h2 style="font-size: 1.5rem; font-weight: 800; color: #ffffff; display: flex; align-items: center; gap: 8px; margin: 0;">
-                    💎 Player Props Guide: Public Syndicate Data Splits, Pub 1 vs Pub 2 Edge, Golden Cutoff &amp; 🌟 All Stars Align (<code>proppawinnanaego</code>)
+                    💎 Player Props Guide: Pikkit Splits, DK vs FD Edge, Golden Cutoff &amp; 🌟 All Stars Align (<code>proppawinnanaego</code>)
                 </h2>
                 <p style="color: var(--muted); font-size: 0.85rem; margin: 0.3rem 0 0;">
-                    Complete guide to reading every column on the Player Props Picks board, understanding how Public Book 1 vs Public Book 2 line/juice differentials create mathematical edge, and how game-script correlations trigger the <strong>🌟 All Stars Align</strong> badge.
+                    Complete guide to reading every column on the Player Props Picks board, understanding how DraftKings vs FanDuel line/juice differentials create mathematical edge, and how game-script correlations trigger the <strong>🌟 All Stars Align</strong> badge.
                 </p>
             </div>
             {% if is_effective_admin %}
@@ -782,24 +782,24 @@
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 1.5rem;">
             <div class="glossary-card" style="background: var(--panel); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 14px; padding: 1.5rem;">
                 <span class="pill" style="font-weight: 800; font-size: 0.82rem; padding: 4px 10px; border-radius: 6px; background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4);">
-                    💎 Pub 1 vs Pub 2 Differential &amp; Edge %
+                    💎 DK vs FD Differential &amp; Edge %
                 </span>
                 <h3 style="font-size: 1.15rem; font-weight: 800; color: #ffffff; margin: 0.75rem 0 0.4rem;">Cross-Book Line Cushion &amp; Implied Edge</h3>
                 <p style="font-size: 0.84rem; color: var(--muted); line-height: 1.55; margin: 0;">
-                    Compares <strong>Public Book 1 (<code>Pub 1</code>)</strong> live player prop line and American odds directly against <strong>Public Book 2 (<code>FD</code>)</strong> and market consensus:
+                    Compares <strong>DraftKings (<code>DK</code>)</strong> live player prop line and American odds directly against <strong>FanDuel (<code>FD</code>)</strong> and market consensus:
                     <br>&bull; <strong>Line Cushion (<code>Diff</code>):</strong> How many stat units better the line is in your pick&rsquo;s direction (e.g., taking <code>UNDER 24.5</code> at DK when FD sits at <code>23.5</code> gives a <code>+1.0 pt</code> cushion).
-                    <br>&bull; <strong>Line Edge %:</strong> Converts both the stat-line gap (via Poisson/normal tail probability around the stat mean) and the American juice difference into a single <strong>expected win-probability edge percentage</strong>. The board defaults to sorting from highest Edge % to lowest.
+                    <br>&bull; <strong>DK Edge %:</strong> Converts both the stat-line gap (via Poisson/normal tail probability around the stat mean) and the American juice difference into a single <strong>expected win-probability edge percentage</strong>. The board defaults to sorting from highest Edge % to lowest.
                 </p>
             </div>
 
             <div class="glossary-card" style="background: var(--panel); border: 1px solid rgba(251, 191, 36, 0.35); border-radius: 14px; padding: 1.5rem;">
                 <span class="pill" style="font-weight: 800; font-size: 0.82rem; padding: 4px 10px; border-radius: 6px; background: rgba(251, 191, 36, 0.2); color: #fde047; border: 1px solid rgba(251, 191, 36, 0.4);">
-                    📊 Public Syndicate Data Crowd Splits &amp; Contrarian Δ
+                    📊 Pikkit Crowd Splits &amp; Contrarian Δ
                 </span>
                 <h3 style="font-size: 1.15rem; font-weight: 800; color: #ffffff; margin: 0.75rem 0 0.4rem;">Fading Recreational Over Bias</h3>
                 <p style="font-size: 0.84rem; color: var(--muted); line-height: 1.55; margin: 0;">
-                    Displays verified real-money Public Syndicate Data bet-slip percentages on <strong>Over %</strong> vs. <strong>Under %</strong>, total slip count, and market odds:
-                    <br>&bull; <strong>Public Over Bias:</strong> Retail bettors overwhelmingly bet player prop <code>OVERs</code>. When 70%+ of Public Syndicate Data slips pile onto an Over while bookmakers shade juice toward the Under (or drop the line), fading the public via the <strong>UNDER</strong> captures prime contrarian value.
+                    Displays verified real-money Pikkit bet-slip percentages on <strong>Over %</strong> vs. <strong>Under %</strong>, total slip count, and market odds:
+                    <br>&bull; <strong>Public Over Bias:</strong> Retail bettors overwhelmingly bet player prop <code>OVERs</code>. When 70%+ of Pikkit slips pile onto an Over while bookmakers shade juice toward the Under (or drop the line), fading the public via the <strong>UNDER</strong> captures prime contrarian value.
                     <br>&bull; <strong>Crowd Delta (<code>&Delta;</code>):</strong> Measures contrarian strength: <code>&Delta; = (Opposing Crowd %) &minus; (Your Side Crowd %)</code>. A positive <code>&Delta; +40%</code> means 70% of public slips are on the other side (strong contrarian fade).
                 </p>
             </div>
@@ -824,7 +824,7 @@
                 </span>
                 <h3 style="font-size: 1.15rem; font-weight: 800; color: #ffffff; margin: 0.75rem 0 0.4rem;">Dual-Model Prop Consensus (0.00&ndash;10.00)</h3>
                 <p style="font-size: 0.84rem; color: var(--muted); line-height: 1.55; margin: 0;">
-                    Player props are evaluated by pairing <strong>OpenAI</strong> and <strong>Claude Opus</strong> in an equal-weight <strong><code>50/50 Composite Score</code></strong> incorporating usage rates, injury context, Public Syndicate Data crowd splits, and Pub 1 vs Pub 2 pricing:
+                    Player props are evaluated by pairing <strong>OpenAI</strong> and <strong>Claude Opus</strong> in an equal-weight <strong><code>50/50 Composite Score</code></strong> incorporating usage rates, injury context, Pikkit crowd splits, and DK vs FD pricing:
                     <br>&bull; <strong><code>&ge; 7.00</code> High Conviction:</strong> Strong dual-model agreement (highest historical ROI on <code>UNDER</code> props).
                     <br>&bull; <strong><code>&lt; 4.00</code> Low / Fade:</strong> Flags public Over traps or unfavorable minute/usage projections.
                 </p>
@@ -836,7 +836,7 @@
                 </span>
                 <h3 style="font-size: 1.15rem; font-weight: 800; color: #ffffff; margin: 0.75rem 0 0.4rem;">#goldmine-props Sniper Line &amp; 7-Column Hub</h3>
                 <p style="font-size: 0.84rem; color: var(--muted); line-height: 1.55; margin: 0;">
-                    Props meeting all <strong><code>#goldmine-props</code></strong> thresholds (positive Pub 1 vs Pub 2 Edge %, contrarian Public Syndicate Data fade <code>&Delta;</code>, and 50/50 AI backing) sit above the dotted <strong>Golden Props Cutoff Line</strong> with a gold highlight bar. Sources include <strong>💎 Public Syndicate Data/DK Diffs</strong>, <strong>🩺 Dr. Chao Injury Props</strong>, <strong>⚡ VSiN Prop Cappers</strong>, <strong><code>T-0 Frozen</code></strong> pre-game locks, and the <strong>7-Column Situational &amp; Live Hub</strong>.
+                    Props meeting all <strong><code>#goldmine-props</code></strong> thresholds (positive DK vs FD Edge %, contrarian Pikkit fade <code>&Delta;</code>, and 50/50 AI backing) sit above the dotted <strong>Golden Props Cutoff Line</strong> with a gold highlight bar. Sources include <strong>💎 Pikkit/DK Diffs</strong>, <strong>🩺 Dr. Chao Injury Props</strong>, <strong>⚡ VSiN Prop Cappers</strong>, <strong><code>T-0 Frozen</code></strong> pre-game locks, and the <strong>7-Column Situational &amp; Live Hub</strong>.
                 </p>
             </div>
         </div>
@@ -850,7 +850,7 @@
                     📋 Sides &amp; Totals Raw Split Matrix (<code>/betsy/sides/</code> &amp; <code>/betsy/total/</code>)
                 </h2>
                 <p style="color: var(--muted); font-size: 0.85rem; margin: 0.3rem 0 0;">
-                    Quick-scan numeric tables comparing raw <code>Cash %</code>, <code>Tickets %</code>, and <code>Diff</code> across Public Syndicate Data/Consensus, Public Book 1 (<code>Pub 1</code>), and Sharp Book 1 (<code>Sharp Book 1</code>).
+                    Quick-scan numeric tables comparing raw <code>Cash %</code>, <code>Tickets %</code>, and <code>Diff</code> across Pikkit/Consensus, DraftKings (<code>DK</code>), and Circa Sports (<code>Circa</code>).
                 </p>
             </div>
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">

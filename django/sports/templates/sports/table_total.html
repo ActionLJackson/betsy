@@ -166,12 +166,12 @@
                 <th>Cash <span class="betsy-q-help" tabindex="0" data-tip="Primary syndicate/consensus Cash % wagered on the OVER." title="Primary Cash % wagered on the OVER.">?</span></th>
                 <th>Tickets <span class="betsy-q-help" tabindex="0" data-tip="Primary public Ticket % placed on the OVER." title="Primary Ticket % placed on the OVER.">?</span></th>
                 <th>Diff <span class="betsy-q-help" tabindex="0" data-tip="Primary Total Gap = Cash % minus Tickets %. Positive favors OVER; Negative favors UNDER." title="Primary Total Gap = Cash % minus Tickets %.">?</span></th>
-                <th>Cash DK</th>
-                <th>Tickets DK</th>
-                <th>Diff DK <span class="betsy-q-help" tabindex="0" data-tip="Public Book 1 Total Gap = Cash DK % minus Tickets DK %. Positive = sharp handle on OVER; Negative = sharp handle on UNDER." title="Public Book 1 Total Gap = Cash DK % minus Tickets DK %.">?</span></th>
-                <th>Cash Sharp Book 1</th>
-                <th>Tickets Sharp Book 1</th>
-                <th>Diff Sharp Book 1 <span class="betsy-q-help" tabindex="0" data-tip="Sharp Book 1 Sharp Originator Total Gap = Cash Sharp Book 1 % minus Tickets Sharp Book 1 %." title="Sharp Book 1 Total Gap = Cash Sharp Book 1 % minus Tickets Sharp Book 1 %.">?</span></th>
+                <th>Cash {% if scrub_books %}Pub 1{% else %}DK{% endif %}</th>
+                <th>Tickets {% if scrub_books %}Pub 1{% else %}DK{% endif %}</th>
+                <th>Diff {% if scrub_books %}Pub 1{% else %}DK{% endif %} <span class="betsy-q-help" tabindex="0" data-tip="{% if scrub_books %}Public Book 1{% else %}DraftKings{% endif %} Total Gap = Cash % minus Tickets %. Positive = sharp handle on OVER; Negative = sharp handle on UNDER." title="{% if scrub_books %}Public Book 1{% else %}DraftKings{% endif %} Total Gap = Cash % minus Tickets %.">?</span></th>
+                <th>Cash {% if scrub_books %}Sharp 1{% else %}Circa{% endif %}</th>
+                <th>Tickets {% if scrub_books %}Sharp 1{% else %}Circa{% endif %}</th>
+                <th>Diff {% if scrub_books %}Sharp 1{% else %}Circa{% endif %} <span class="betsy-q-help" tabindex="0" data-tip="{% if scrub_books %}Sharp Book 1{% else %}Circa Sports{% endif %} Sharp Originator Total Gap = Cash % minus Tickets %." title="{% if scrub_books %}Sharp Book 1{% else %}Circa Sports{% endif %} Total Gap = Cash % minus Tickets %.">?</span></th>
                 <th>Diff ALL <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Combined Multi-Book Total Gap across all reporting feeds. Highlighted Green (> +60) = strong OVER sharp money; Red (< -60) = strong UNDER sharp money." title="Combined Multi-Book Total Gap (> +60 Green = OVER; < -60 Red = UNDER).">?</span></th>
             </tr>
         </thead>

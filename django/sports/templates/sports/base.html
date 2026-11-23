@@ -209,10 +209,130 @@
         .chrome-left-cluster {
             display: flex;
             align-items: flex-end;
-            gap: 0.85rem;
+            gap: 0.7rem;
             flex-wrap: wrap;
             min-width: 0;
+            flex: 1 1 auto;
         }
+        /* Unified Global Header Search Box (Logo -> Search -> Tabs across every page) */
+        .chrome-left-cluster .hero-search-prominent {
+            display: flex;
+            align-items: center;
+            flex: 0 1 250px;
+            min-width: 185px;
+            max-width: 310px;
+            margin: 0 0 6px 0;
+            position: relative;
+        }
+        .chrome-left-cluster .hero-search-prominent .board-search-wrap {
+            position: relative;
+            display: flex;
+            align-items: center;
+            width: 100%;
+            height: 36px;
+            border-radius: 0.55rem;
+            background: rgba(15, 20, 30, 0.92);
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+            padding: 0 8px 0 10px;
+            gap: 6px;
+            transition: border-color 0.16s ease, box-shadow 0.16s ease;
+        }
+        .chrome-left-cluster .hero-search-prominent .board-search-wrap:focus-within {
+            border-color: rgba(52, 211, 153, 0.65);
+            box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+        }
+        .chrome-left-cluster .hero-search-prominent .board-search-icon {
+            color: #94a3b8;
+            display: inline-flex;
+            align-items: center;
+            flex-shrink: 0;
+        }
+        .chrome-left-cluster .hero-search-prominent .board-search-input {
+            width: 100%;
+            min-width: 0;
+            background: transparent;
+            border: none;
+            outline: none;
+            color: #f8fafc;
+            font-size: 0.82rem;
+            font-weight: 600;
+            padding: 0;
+        }
+        .chrome-left-cluster .hero-search-prominent .board-search-input::placeholder {
+            color: #94a3b8;
+            font-weight: 500;
+        }
+        .chrome-left-cluster .hero-search-prominent .board-search-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            flex-shrink: 0;
+        }
+        .chrome-left-cluster .hero-search-prominent .board-search-badge {
+            font-size: 0.68rem;
+            font-weight: 800;
+            color: #6ee7b7;
+            background: rgba(16, 185, 129, 0.18);
+            padding: 1px 6px;
+            border-radius: 999px;
+        }
+        .chrome-left-cluster .hero-search-prominent .board-search-kbd {
+            font-size: 0.68rem;
+            font-weight: 700;
+            color: #94a3b8;
+            background: rgba(30, 41, 59, 0.9);
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            border-radius: 4px;
+            padding: 1px 5px;
+            line-height: 1.2;
+        }
+        .chrome-left-cluster .hero-search-prominent .board-search-clear {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            width: 18px;
+            height: 18px;
+            border-radius: 999px;
+            border: none;
+            background: rgba(148, 163, 184, 0.22);
+            color: #f8fafc;
+            font-size: 0.88rem;
+            line-height: 1;
+            cursor: pointer;
+            padding: 0;
+        }
+        .chrome-left-cluster .hero-search-prominent .board-autocomplete-dropdown {
+            display: none;
+            position: absolute;
+            top: calc(100% + 6px);
+            left: 0;
+            right: 0;
+            min-width: 280px;
+            max-height: 360px;
+            overflow-y: auto;
+            border-radius: 10px;
+            background: rgba(12, 18, 32, 0.98);
+            border: 1px solid rgba(148, 163, 184, 0.32);
+            box-shadow: 0 18px 38px rgba(0, 0, 0, 0.72);
+            z-index: 260;
+        }
+        .chrome-left-cluster .hero-search-prominent .board-autocomplete-dropdown.is-open {
+            display: block;
+        }
+        .chrome-ac-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 8px 11px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+            color: #f1f5f9;
+            font-size: 0.8rem;
+            text-decoration: none !important;
+        }
+        .chrome-ac-row:last-child { border-bottom: none; }
+        .chrome-ac-row:hover { background: rgba(59, 130, 246, 0.2); }
         .chrome-tab-strip {
             display: flex;
             align-items: flex-end;
@@ -348,10 +468,9 @@
             background: rgba(148, 163, 184, 0.16);
         }
 
-        /* Mobile (< 768px): Layout B Sticky Bottom Bar + Minimal Top Header with ☰ Drawer */
+        /* Mobile (< 768px): Layout A Sticky 5-Button Bottom Bar + Slide-Up ☰ More ▴ Drawer */
         .mobile-global-bottom-nav,
-        .mobile-hamburger-btn,
-        .mobile-top-drawer {
+        .mobile-more-drawer {
             display: none;
         }
         @media (max-width: 768px) {
@@ -362,40 +481,50 @@
                 padding: 8px 12px !important;
                 align-items: center;
             }
+            .chrome-left-cluster {
+                width: 100%;
+                align-items: center;
+                flex-wrap: nowrap;
+                gap: 8px;
+            }
             .betsygpt-brand-pill {
                 margin-bottom: 0;
+                flex-shrink: 0;
+            }
+            .chrome-left-cluster .hero-search-prominent {
+                flex: 1 1 auto !important;
+                min-width: 0 !important;
+                max-width: none !important;
+                margin: 0 !important;
+            }
+            .chrome-left-cluster .hero-search-prominent .board-search-kbd {
+                display: none !important;
+            }
+            .chrome-left-cluster .hero-search-prominent .board-autocomplete-dropdown {
+                min-width: 0;
             }
             .chrome-tab-strip,
             .desktop-only-actions {
                 display: none !important;
             }
-            .mobile-hamburger-btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                height: 36px;
-                width: 38px;
-                border-radius: 9px;
-                background: rgba(255, 255, 255, 0.08);
-                border: 1px solid rgba(148, 163, 184, 0.25);
-                color: #f8fafc;
-                font-size: 1.1rem;
-                font-weight: 800;
-                cursor: pointer;
-            }
-            .mobile-top-drawer.is-open {
+            .mobile-more-drawer.is-open {
                 display: block;
                 position: fixed;
-                top: 56px;
+                bottom: calc(68px + env(safe-area-inset-bottom, 0px));
                 left: 10px;
                 right: 10px;
+                max-width: 580px;
+                margin: 0 auto;
                 z-index: 180;
-                border-radius: 12px;
+                border-radius: 14px;
                 padding: 10px;
-                background: rgba(15, 23, 42, 0.98);
+                background: rgba(12, 18, 32, 0.98);
                 backdrop-filter: blur(22px);
+                -webkit-backdrop-filter: blur(22px);
                 border: 1px solid rgba(148, 163, 184, 0.30);
-                box-shadow: 0 18px 40px rgba(0, 0, 0, 0.72);
+                box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.72);
+                max-height: 70vh;
+                overflow-y: auto;
             }
             .mobile-global-bottom-nav {
                 display: block;
@@ -420,6 +549,10 @@
                 gap: 4px;
             }
             .mg-nav-btn {
+                appearance: none;
+                border: none;
+                background: transparent;
+                cursor: pointer;
                 display: flex;
                 flex-direction: column;
                 align-items: center;
@@ -435,6 +568,10 @@
             .mg-nav-btn.is-active {
                 color: #6ee7b7;
                 background: rgba(16, 185, 129, 0.15);
+            }
+            .mg-nav-btn.mg-more-btn.is-open {
+                color: #7dd3fc;
+                background: rgba(56, 189, 248, 0.16);
             }
             .mg-nav-btn.mg-inplay {
                 background: linear-gradient(145deg, #ef4444, #b91c1c);
@@ -455,6 +592,25 @@
                 <a class="betsygpt-brand-pill" href="{% url 'board' %}" title="BetsyGPT Home">
                     <span class="betsy-word-ink">Betsy</span><span class="gpt-word-gold">GPT</span>
                 </a>
+                {% if not is_free %}
+                <form class="hero-search-prominent" data-header-search="1" method="get" action="{% url 'board' %}" role="search" onsubmit="return handleGlobalHeaderSearchSubmit(event)">
+                    <div class="board-search-wrap" id="board-team-search">
+                        <span class="board-search-icon" aria-hidden="true">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                        </span>
+                        <input type="search" id="board-search-input" name="q" class="board-search-input" placeholder="Search team, player, or game..." value="{% if search_query %}{{ search_query }}{% elif header_search_query %}{{ header_search_query }}{% endif %}" autocomplete="off" spellcheck="false" aria-label="Search Road or Home teams across this week" data-autocomplete-url="{% url 'board_game_autocomplete' %}">
+                        <div class="board-search-actions">
+                            <span class="board-search-badge" id="board-search-count" style="display: none;"></span>
+                            <kbd class="board-search-kbd" id="board-search-kbd" title="Press / to search">/</kbd>
+                            <button type="button" id="board-search-clear" class="board-search-clear" onclick="if (typeof clearBoardSearch === 'function') { clearBoardSearch(); } else { clearGlobalHeaderSearch(); }" title="Clear search (Esc)" aria-label="Clear search" style="display: {% if search_query or header_search_query %}flex{% else %}none{% endif %};">&times;</button>
+                        </div>
+                        <div id="board-autocomplete-dropdown" class="board-autocomplete-dropdown" role="listbox" aria-label="Matching Road and Home team games"></div>
+                    </div>
+                </form>
+                {% endif %}
                 <nav class="chrome-tab-strip" aria-label="Primary">
                     {% if is_free %}
                         <a class="chrome-tab is-active" href="{% url 'board' %}"><span class="tab-ico">🔒</span><span>Beta Access</span></a>
@@ -534,16 +690,18 @@
                     <a class="glass-dd-btn" href="{% url 'login' %}" style="text-decoration: none;">Sign In</a>
                 {% endif %}
             </div>
-
-            <!-- Mobile Hamburger Button (Layout B) -->
-            <button type="button" class="mobile-hamburger-btn" aria-label="Open Pages Menu" onclick="document.getElementById('mobile-top-drawer').classList.toggle('is-open')">☰</button>
         </header>
 
-        <!-- Mobile Top Slide-Down Drawer (Layout B Secondary Pages & Admin) -->
-        <div id="mobile-top-drawer" class="mobile-top-drawer">
+        <main class="content">
+            {% block content %}{% endblock %}
+        </main>
+
+        <!-- Mobile Slide-Up "More ▴" Drawer (Layout A — Anchored Above Bottom Bar) -->
+        {% if user.is_authenticated and not is_free %}
+        <div id="mobile-more-drawer" class="mobile-more-drawer" role="menu" aria-label="More Pages and Tools">
             <div class="glass-dd-hdr">Pages &amp; Tools</div>
             <a href="{% url 'board' %}?classic=1" class="glass-dd-item"><span>📊 Full Desktop Board</span></a>
-            <a href="{% url 'gpt_plays_fades' %}" class="glass-dd-item"><span>🚀 Plays &amp; Fades</span></a>
+            <a href="{% url 'board' %}?mobile=1&tab=chao" class="glass-dd-item"><span>🩺 Dr. Chao &amp; Health</span></a>
             <a href="{% url 'board_historical' %}" class="glass-dd-item"><span>📜 Historical Board</span></a>
             <a href="{% url 'analysis_queue' %}" class="glass-dd-item"><span>⏳ Analysis Queue</span></a>
             <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}" class="glass-dd-item"><span>📖❓ Glossary &amp; Guide</span></a>
@@ -551,47 +709,41 @@
                 <div class="glass-dd-sep"></div>
                 <div class="glass-dd-hdr">Admin Pages</div>
                 <a href="{% url 'beta_record' %}" class="glass-dd-item"><span>📈 Beta Stock Record</span><span style="color:#34d399;">BETA</span></a>
+                <a href="{% url 'vsin_picks' %}" class="glass-dd-item"><span>⚡ VSiN Raw Picks</span></a>
                 <a href="{% url 'props_board' %}" class="glass-dd-item"><span>🎯 P &amp; A Hub</span></a>
                 <a href="{% url 'ops_dashboard' %}" class="glass-dd-item"><span>🖥️ Watchdog Ops</span></a>
                 <a href="{% url 'user_management' %}" class="glass-dd-item"><span>👥 User Admin</span></a>
             {% endif %}
-            {% if user.is_authenticated %}
-                <div class="glass-dd-sep"></div>
-                <form method="post" action="{% url 'logout' %}" style="margin: 0;">
-                    {% csrf_token %}
-                    <button type="submit" class="glass-dd-item" style="background:transparent;border:none;cursor:pointer;color:#fda4af;"><span>Sign Out ({{ user.get_username }})</span></button>
-                </form>
-            {% endif %}
+            <div class="glass-dd-sep"></div>
+            <form method="post" action="{% url 'logout' %}" style="margin: 0;">
+                {% csrf_token %}
+                <button type="submit" class="glass-dd-item" style="background:transparent;border:none;cursor:pointer;color:#fda4af;"><span>Sign Out ({{ user.get_username }})</span></button>
+            </form>
         </div>
 
-        <main class="content">
-            {% block content %}{% endblock %}
-        </main>
-
-        <!-- Mobile Sticky 5-Button Bottom Bar (Layout B) -->
-        {% if user.is_authenticated and not is_free %}
+        <!-- Mobile Sticky 5-Button Bottom Bar (Layout A: Board · Plays · In-Play · Props · ☰ More ▴) -->
         <nav class="mobile-global-bottom-nav" aria-label="Mobile Bottom Navigation">
             <div class="mobile-global-bottom-inner">
-                <a href="{% url 'board' %}?mobile=1&tab=chao" class="mg-nav-btn">
-                    <span style="font-size: 1.12rem; line-height: 1;">🩺</span>
-                    <span>Chao</span>
+                <a href="{% url 'board' %}?mobile=1&tab=betsy_gpt" class="mg-nav-btn {% if request.resolver_match.url_name == 'board' or request.resolver_match.url_name == 'board_vip' %}is-active{% endif %}">
+                    <span style="font-size: 1.12rem; line-height: 1;">📊</span>
+                    <span>Board</span>
                 </a>
-                <a href="{% url 'board' %}?mobile=1&tab=vsin" class="mg-nav-btn">
-                    <span style="font-size: 1.12rem; line-height: 1;">⚡</span>
-                    <span>VSiN</span>
+                <a href="{% url 'gpt_plays_fades' %}{% if is_vip_preview %}?preview=vip{% endif %}" class="mg-nav-btn {% if request.resolver_match.url_name == 'gpt_plays_fades' or request.resolver_match.url_name == 'gpt_plays_fades_vip' %}is-active{% endif %}">
+                    <span style="font-size: 1.12rem; line-height: 1;">🚀</span>
+                    <span>Plays</span>
                 </a>
-                <a href="{% url 'board_live' %}" class="mg-nav-btn mg-inplay">
+                <a href="{% url 'board_live' %}" class="mg-nav-btn mg-inplay {% if request.resolver_match.url_name == 'board_live' or request.resolver_match.url_name == 'board_live_vip' %}is-active{% endif %}">
                     <span style="font-size: 1.15rem; line-height: 1;">🔴</span>
                     <span>In-Play</span>
                 </a>
-                <a href="{% url 'board' %}?mobile=1&tab=betsy_gpt" class="mg-nav-btn {% if request.resolver_match.url_name == 'board' %}is-active{% endif %}">
-                    <span style="font-size: 1.12rem; line-height: 1;">🅱️</span>
-                    <span>BetsyGPT</span>
-                </a>
-                <a href="{% url 'board' %}?mobile=1&tab=golden_props" class="mg-nav-btn">
+                <a href="{% url 'board' %}?mobile=1&tab=golden_props" class="mg-nav-btn {% if request.resolver_match.url_name == 'props_board' %}is-active{% endif %}">
                     <span style="font-size: 1.12rem; line-height: 1;">💎</span>
-                    <span>Golden</span>
+                    <span>Props</span>
                 </a>
+                <button type="button" id="mobile-more-btn" class="mg-nav-btn mg-more-btn" aria-label="Open More Menu" aria-expanded="false" onclick="toggleMobileGlobalMore(event)">
+                    <span style="font-size: 1.12rem; line-height: 1;">☰</span>
+                    <span>More ▴</span>
+                </button>
             </div>
         </nav>
         {% endif %}
@@ -605,15 +757,119 @@
         var target = document.getElementById(menuId);
         if (target) target.classList.toggle('is-open');
     }
+    function toggleMobileGlobalMore(ev) {
+        if (ev) ev.stopPropagation();
+        var drawer = document.getElementById('mobile-more-drawer');
+        var btn = document.getElementById('mobile-more-btn');
+        if (!drawer) return;
+        var willOpen = !drawer.classList.contains('is-open');
+        drawer.classList.toggle('is-open', willOpen);
+        if (btn) {
+            btn.classList.toggle('is-open', willOpen);
+            btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        }
+    }
+    function clearGlobalHeaderSearch() {
+        var inp = document.getElementById('board-search-input');
+        var dd = document.getElementById('board-autocomplete-dropdown');
+        var clr = document.getElementById('board-search-clear');
+        if (inp) {
+            inp.value = '';
+            inp.focus();
+        }
+        if (dd) { dd.classList.remove('is-open'); dd.style.display = 'none'; }
+        if (clr) clr.style.display = 'none';
+    }
+    function handleGlobalHeaderSearchSubmit(ev) {
+        var boardForm = document.getElementById('board-filter-form');
+        var inp = document.getElementById('board-search-input');
+        if (boardForm && inp) {
+            ev.preventDefault();
+            var hiddenQ = document.getElementById('board-form-q-sync');
+            if (hiddenQ) hiddenQ.value = inp.value || '';
+            boardForm.submit();
+            return false;
+        }
+        return true;
+    }
+    (function initGlobalHeaderSearchFallback() {
+        var inp = document.getElementById('board-search-input');
+        var dd = document.getElementById('board-autocomplete-dropdown');
+        var clr = document.getElementById('board-search-clear');
+        if (!inp) return;
+        // Keep board-filter-form hidden q input in sync whenever on board.html
+        inp.addEventListener('input', function () {
+            var hiddenQ = document.getElementById('board-form-q-sync');
+            if (hiddenQ) hiddenQ.value = inp.value || '';
+            if (clr) clr.style.display = (inp.value || '').trim() ? 'flex' : 'none';
+        });
+        // If board.js is not loaded on this page, wire lightweight autocomplete + "/" shortcut
+        window.addEventListener('DOMContentLoaded', function () {
+            if (document.getElementById('board-filter-form')) return;
+            var acTimer = null;
+            inp.addEventListener('input', function () {
+                var q = (inp.value || '').trim();
+                if (!dd || q.length < 2) {
+                    if (dd) { dd.classList.remove('is-open'); dd.style.display = 'none'; }
+                    return;
+                }
+                clearTimeout(acTimer);
+                acTimer = setTimeout(function () {
+                    var acUrl = inp.getAttribute('data-autocomplete-url') || '/betsy/api/autocomplete/';
+                    fetch(acUrl + '?q=' + encodeURIComponent(q), { headers: { 'Accept': 'application/json' } })
+                        .then(function (r) { return r.json(); })
+                        .then(function (data) {
+                            var items = (data && (data.results || data.games)) || [];
+                            if (!items.length) {
+                                dd.classList.remove('is-open');
+                                dd.style.display = 'none';
+                                return;
+                            }
+                            dd.innerHTML = items.slice(0, 8).map(function (g) {
+                                var gid = g.id || g.sports_data_id;
+                                var label = g.matchup || ((g.away_team || '') + ' @ ' + (g.home_team || ''));
+                                var meta = (g.sport || '') + (g.date_label || g.time_label ? ' · ' + (g.date_label || g.time_label) : '');
+                                return '<a class="chrome-ac-row" href="/betsy/games/' + gid + '/"><strong>' + label + '</strong><span style="font-size:0.7rem;color:#93c5fd;">' + meta + ' &rarr;</span></a>';
+                            }).join('');
+                            dd.style.display = 'block';
+                            dd.classList.add('is-open');
+                        })
+                        .catch(function () {
+                            dd.classList.remove('is-open');
+                            dd.style.display = 'none';
+                        });
+                }, 180);
+            });
+            document.addEventListener('keydown', function (ev) {
+                if (ev.key === '/' && document.activeElement !== inp && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) {
+                    ev.preventDefault();
+                    inp.focus();
+                } else if (ev.key === 'Escape' && document.activeElement === inp) {
+                    clearGlobalHeaderSearch();
+                }
+            });
+            document.addEventListener('click', function (ev) {
+                if (dd && !ev.target.closest('#board-team-search')) {
+                    dd.classList.remove('is-open');
+                    dd.style.display = 'none';
+                }
+            });
+        });
+    })();
     document.addEventListener('click', function (ev) {
         if (!ev.target.closest('.glass-dd')) {
             document.querySelectorAll('.glass-dd-menu').forEach(function (el) {
                 el.classList.remove('is-open');
             });
         }
-        var drawer = document.getElementById('mobile-top-drawer');
-        if (drawer && drawer.classList.contains('is-open') && !ev.target.closest('#mobile-top-drawer, .mobile-hamburger-btn')) {
+        var drawer = document.getElementById('mobile-more-drawer');
+        var moreBtn = document.getElementById('mobile-more-btn');
+        if (drawer && drawer.classList.contains('is-open') && !ev.target.closest('#mobile-more-drawer, #mobile-more-btn')) {
             drawer.classList.remove('is-open');
+            if (moreBtn) {
+                moreBtn.classList.remove('is-open');
+                moreBtn.setAttribute('aria-expanded', 'false');
+            }
         }
     });
     </script>

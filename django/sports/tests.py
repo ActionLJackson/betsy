@@ -3874,9 +3874,9 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertContains(response, "83.9%")
         self.assertContains(response, "77.9%")
         self.assertContains(response, "playerprops-decision-tree")
-        self.assertContains(response, "2x-Symmetrized Multi-Book Models")
-        self.assertContains(response, "Public Syndicate Data")
-        self.assertContains(response, "Recreational Public Book 2")
+        self.assertContains(response, "PlayerProps 2x-Symmetrized Multi-Book Models")
+        self.assertContains(response, "🌳 🎯 NBA PK vs PP Public")
+        self.assertContains(response, "🌳 🎯 NBA PP+PK Total")
         self.assertNotContains(response, "🌳 🎾 PK vs PP Public ML")
 
     @patch("gemini.gemini_summary.summarize_analyses", return_value="• High-level wrestling control edge noted.\n• Best expression is ML.")
@@ -7617,14 +7617,13 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         resp = self.client.get(cmp_url)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Original Card")
-        self.assertContains(resp, "Sharp Book 1")
-        self.assertNotContains(resp, "Circa Sharp Wall")
+        self.assertContains(resp, "Circa Sharp Wall")
         self.assertContains(resp, "Boise ST")
         self.assertContains(resp, "Fresno ST")
         self.assertContains(resp, "1-1")
         self.assertContains(resp, "Match")
 
-        # 3. Public-Paid user ALSO gets sanitized book labels on Pattern Compare
+        # 3. Public-Paid user (below VIP) gets sanitized book labels on Pattern Compare
         pub_user = User.objects.create_user(username="pub_pattern_cmp", password="pw")
         UserProfile.objects.update_or_create(user=pub_user, defaults={"role": "PUBLIC_PAID"})
         self.client.force_login(pub_user)
@@ -7647,6 +7646,64 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         self.assertContains(resp_beta, "Decision Trees")
         self.assertContains(resp_beta, "Stopped Aug 2026")
         self.assertContains(resp_beta, "Betsy</span><span class=\"gpt-word-gold\">GPT</span>")
+
+    def test_mobile_layout_a_unified_header_and_role_book_scrub(self):
+        from django.contrib.auth import get_user_model
+        from sports.models import UserProfile
+        from sports.views import should_scrub_book_names
+
+        User = get_user_model()
+        admin_u = User.objects.create_user(username="admin_mob_a", password="pw", is_staff=True)
+        UserProfile.objects.update_or_create(user=admin_u, defaults={"role": "ADMIN"})
+        vip_u = User.objects.create_user(username="vip_mob_a", password="pw")
+        UserProfile.objects.update_or_create(user=vip_u, defaults={"role": "VIP"})
+        pub_u = User.objects.create_user(username="pub_mob_a", password="pw")
+        UserProfile.objects.update_or_create(user=pub_u, defaults={"role": "PUBLIC_PAID"})
+
+        # 1. Mobile front page renders Layout A (Board · Plays · In-Play · Props · ☰ More ▴) with NO top ☰
+        self.client.force_login(vip_u)
+        resp_mob = self.client.get(reverse("mobile_prototype"))
+        self.assertEqual(resp_mob.status_code, 200)
+        self.assertContains(resp_mob, 'data-nav-tab="betsy_gpt"')
+        self.assertContains(resp_mob, 'data-nav-tab="plays"')
+        self.assertContains(resp_mob, 'data-nav-tab="in_play"')
+        self.assertContains(resp_mob, 'data-nav-tab="golden_props"')
+        self.assertContains(resp_mob, 'id="m-more-btn"')
+        self.assertContains(resp_mob, 'id="m-more-drawer"')
+        self.assertContains(resp_mob, "More ▴")
+        self.assertNotContains(resp_mob, 'id="m-top-drawer"')
+        self.assertNotContains(resp_mob, 'class="m-menu-btn"')
+        # VIP sees real bookmaker names on mobile (Pikkit, not Public Syndicate Data)
+        self.assertContains(resp_mob, "Pikkit")
+        self.assertNotContains(resp_mob, "Public Syndicate Data")
+
+        # 2. Sub-page (base.html) has unified Logo + Search + Tabs header & Layout A bottom bar
+        resp_gloss = self.client.get(reverse("decision_tree_glossary"))
+        self.assertEqual(resp_gloss.status_code, 200)
+        self.assertContains(resp_gloss, 'data-header-search="1"')
+        self.assertContains(resp_gloss, 'id="board-search-input"')
+        self.assertContains(resp_gloss, 'id="mobile-more-btn"')
+        self.assertContains(resp_gloss, 'id="mobile-more-drawer"')
+        self.assertNotContains(resp_gloss, 'class="mobile-hamburger-btn"')
+
+        # 3. Public-Paid (below VIP) gets scrubbed book names on mobile and public glossary
+        self.client.force_login(pub_u)
+        resp_pub_mob = self.client.get(reverse("mobile_prototype"))
+        self.assertEqual(resp_pub_mob.status_code, 200)
+        self.assertContains(resp_pub_mob, "Public Syndicate Data")
+        self.assertNotContains(resp_pub_mob, "Pikkit")
+
+        # 4. Admin normal & Admin ?preview=vip keep real names; Admin ?preview=public scrubs
+        self.client.force_login(admin_u)
+        resp_adm = self.client.get(reverse("mobile_prototype"))
+        self.assertContains(resp_adm, "Pikkit")
+        self.assertNotContains(resp_adm, "Public Syndicate Data")
+        resp_adm_vip = self.client.get(reverse("mobile_prototype") + "?preview=vip")
+        self.assertContains(resp_adm_vip, "Pikkit")
+        self.assertNotContains(resp_adm_vip, "Public Syndicate Data")
+        resp_adm_pub = self.client.get(reverse("mobile_prototype") + "?preview=public")
+        self.assertContains(resp_adm_pub, "Public Syndicate Data")
+        self.assertNotContains(resp_adm_pub, "Pikkit")
 
 
 class SimilarHistoricalGamesCoverageTests(TestCase):

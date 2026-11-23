@@ -572,18 +572,18 @@
     {% if pick.prop and pick.pk_over_pct is not None or pick.dk_prop_line is not None or pick.dk_edge_pct is not None %}
     <section class="market-context-card" style="border-color: rgba(168, 85, 247, 0.38);">
         <div class="market-context-title" style="color: #d8b4fe;">
-            <span>🎯 Syndicate Prop Crowd Splits &amp; Line Differential</span>
+            <span>🎯 {% if scrub_books %}Syndicate Prop Crowd Splits &amp; Line Differential{% else %}Pikkit Prop Crowd Splits &amp; DraftKings Differential{% endif %}</span>
         </div>
         <div class="market-grid">
             <div class="market-item">
-                <div class="market-item-label">Syndicate Pre-Game Crowd Split <span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Verified real-money Pikkit bet-slip percentages on Over % vs Under % and total slip count." title="Verified Pikkit bet-slip Over % vs Under % and slip count.">?</span></div>
+                <div class="market-item-label">{% if scrub_books %}Syndicate{% else %}Pikkit{% endif %} Pre-Game Crowd Split <span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Verified real-money {% if scrub_books %}Syndicate{% else %}Pikkit{% endif %} bet-slip percentages on Over % vs Under % and total slip count." title="Verified {% if scrub_books %}Syndicate{% else %}Pikkit{% endif %} bet-slip Over % vs Under % and slip count.">?</span></div>
                 <div class="market-item-val">
                     {% if pick.pk_over_pct is not None %}
                         <span style="color: #fbbf24;">OVER {{ pick.pk_over_pct|floatformat:1 }}%</span> /
                         <span style="color: #34d399;">UNDER {{ pick.pk_under_pct|floatformat:1 }}%</span>
                         <div style="font-size: 0.78rem; color: #94a3b8; font-weight: 500; margin-top: 2px;">{{ pick.pk_total_picks|default:0 }} slips ({{ pick.pk_over_picks|default:0 }}O / {{ pick.pk_under_picks|default:0 }}U)</div>
                     {% else %}
-                        No Syndicate prop split matched
+                        No {% if scrub_books %}Syndicate{% else %}Pikkit{% endif %} prop split matched
                     {% endif %}
                 </div>
             </div>
@@ -599,10 +599,10 @@
                 </div>
             </div>
             <div class="market-item">
-                <div class="market-item-label">Public Book 1 Prop Line &amp; Odds</div>
+                <div class="market-item-label">{% if scrub_books %}Public Book 1{% else %}DraftKings{% endif %} Prop Line &amp; Odds</div>
                 <div class="market-item-val">
                     {% if pick.dk_prop_line is not None %}
-                        DK {{ pick.dk_prop_line }}{% if pick.dk_prop_odds %} ({{ pick.dk_prop_odds }}){% endif %}
+                        {% if scrub_books %}Pub 1{% else %}DK{% endif %} {{ pick.dk_prop_line }}{% if pick.dk_prop_odds %} ({{ pick.dk_prop_odds }}){% endif %}
                         {% if pick.dk_consensus_line is not None %}<div style="font-size: 0.78rem; color: #94a3b8; font-weight: 500; margin-top: 2px;">Consensus: {{ pick.dk_consensus_line }}</div>{% endif %}
                     {% else %}
                         {{ pick.prop_line|default:"—" }}
@@ -610,7 +610,7 @@
                 </div>
             </div>
             <div class="market-item">
-                <div class="market-item-label">Pub 1 Line Cushion &amp; Edge <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Cushion = stat units better on DraftKings vs FanDuel/Consensus; Edge % = implied win-probability advantage." title="DraftKings vs FanDuel line cushion and implied Edge %.">?</span></div>
+                <div class="market-item-label">{% if scrub_books %}Pub 1{% else %}DK{% endif %} Line Cushion &amp; Edge <span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Cushion = stat units better on {% if scrub_books %}Pub 1 vs Pub 2{% else %}DraftKings vs FanDuel{% endif %}/Consensus; Edge % = implied win-probability advantage." title="{% if scrub_books %}Pub 1 vs Pub 2{% else %}DraftKings vs FanDuel{% endif %} line cushion and implied Edge %.">?</span></div>
                 <div class="market-item-val">
                     {% if pick.dk_line_diff is not None %}Cushion: {{ pick.dk_line_diff|floatformat:1 }}{% endif %}
                     {% if pick.dk_edge_pct is not None %}<span style="color: #38bdf8; margin-left: 6px;">+{{ pick.dk_edge_pct|floatformat:1 }}% Edge</span>{% endif %}
@@ -624,7 +624,7 @@
     {% if game %}
     <section class="market-context-card">
         <div class="market-context-title">
-            <span>📊 Game Market Context & Sharp Splits (Pub 1 / Sharp 1)</span>
+            <span>📊 Game Market Context &amp; Sharp Splits ({% if scrub_books %}Pub 1 / Sharp 1{% else %}DK / Circa{% endif %})</span>
         </div>
         <div class="market-grid">
             <div class="market-item">

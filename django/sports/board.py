@@ -9070,8 +9070,6 @@ def find_similar_pattern_cards(sports_data_id: int, market_key: str, top_n: int 
         attach_consensus([c_row], {}, {})
         if is_public_paid:
             sanitize_board_row_for_public(c_row)
-        else:
-            scrub_book_names_on_row(c_row)
         c_mkt = next((m for m in c_row["markets"] if m["key"] == mkt_key), c_row["markets"][0])
         c_mkt["show_pattern_note"] = True
 
@@ -9115,8 +9113,6 @@ def find_similar_pattern_cards(sports_data_id: int, market_key: str, top_n: int 
 
     if is_public_paid:
         sanitize_board_row_for_public(target_row)
-    else:
-        scrub_book_names_on_row(target_row)
     target_market = next((m for m in target_row["markets"] if m["key"] == mkt_key), target_row["markets"][0])
     target_market["show_pattern_note"] = True
 

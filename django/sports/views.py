@@ -537,6 +537,22 @@ def is_vip_user(user, request=None):
     return False
 
 
+def should_scrub_book_names(request) -> bool:
+    """
+    Returns True ONLY for tiers below VIP (PUBLIC_PAID, FREE, anonymous, or Admin
+    explicitly previewing public/free). Admin and VIP (including Admin ?preview=vip)
+    always see real sportsbook names.
+    """
+    if not request:
+        return True
+    if is_public_paid_request(request):
+        return True
+    user = getattr(request, "user", None)
+    if is_free_user(user, request):
+        return True
+    return not is_vip_user(user, request)
+
+
 def root_redirect(request):
     from .mobile_proto import is_mobile_proto_host, mobile_prototype
     if is_mobile_proto_host(request):
@@ -1404,11 +1420,9 @@ def _render_board(request, is_historical=False, is_beta=False, is_live_board=Fal
         }
 
     is_public_paid = is_public_paid_request(request)
-    from .board import sanitize_board_row_for_public, scrub_book_names_on_row
-    if is_public_paid or is_free_user(request.user, request):
+    from .board import sanitize_board_row_for_public
+    if should_scrub_book_names(request):
         rows = [sanitize_board_row_for_public(r) for r in rows]
-    else:
-        rows = [scrub_book_names_on_row(r) for r in rows]
 
     # Sport metadata mapping for Screenshot 1 card buttons
     SPORT_META = [
@@ -6833,12 +6847,10 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         logger.warning("Failed building preview live telemetry for %s: %s", sports_data_id, lt_err)
 
     is_public_paid = is_public_paid_request(request)
-    from .board import sanitize_board_row_for_public, scrub_book_names_on_row
-    if is_public_paid:
+    from .board import sanitize_board_row_for_public
+    if should_scrub_book_names(request):
         game = sanitize_board_row_for_public(copy.deepcopy(game))
         vsin_picks = []
-    else:
-        game = scrub_book_names_on_row(copy.deepcopy(game))
     selected_market = next(
         (item for item in game.get("markets", []) if item.get("key") == market),
         {},
@@ -7057,12 +7069,10 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
     ) if snapshot and snapshot.id else []
 
     is_public_paid = is_public_paid_request(request)
-    from .board import sanitize_board_row_for_public, scrub_book_names_on_row
-    if is_public_paid:
+    from .board import sanitize_board_row_for_public
+    if should_scrub_book_names(request):
         game = sanitize_board_row_for_public(copy.deepcopy(game))
         vsin_picks = []
-    else:
-        game = scrub_book_names_on_row(copy.deepcopy(game))
     selected_market = next(
         (item for item in game.get("markets", []) if item.get("key") == snapshot.market),
         {},
@@ -9161,7 +9171,8 @@ def decision_tree_glossary(request):
         },
     ]
 
-    pp_leaves = _build_pp_decision_tree_leaves(sanitize_for_public=True)
+    scrub_books = should_scrub_book_names(request)
+    pp_leaves = _build_pp_decision_tree_leaves(sanitize_for_public=scrub_books)
 
     euro_leaves = [
         {
@@ -9233,6 +9244,8 @@ def decision_tree_glossary(request):
     from .board import sanitize_public_book_text
 
     def _scrub_leaves(leaves_list):
+        if not scrub_books:
+            return leaves_list
         out = []
         for lf in leaves_list:
             item = dict(lf)

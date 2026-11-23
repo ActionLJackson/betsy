@@ -361,7 +361,7 @@ def _fetch_golden_pikkit_props(limit: int = 120, is_public_paid: bool = False) -
     }
 
     try:
-        with connection.cursor() as cur:
+        with transaction.atomic(), connection.cursor() as cur:
             cur.execute(
                 """
                 SELECT pm.id, pm.sports_data_id, pm.sport, pm.game_date,
@@ -501,10 +501,11 @@ def _fetch_chao_and_vsin_tabs(is_public_paid: bool = False) -> Dict[str, List[Di
         cutoff_dt = timezone.now() - timedelta(days=7)
         markdown_rows, _, _ = load_vsin_markdown_stream(limit=500)
         md_mids = [r.get("mid") for r in markdown_rows if r.get("mid")]
-        db_rows = list(
-            VsinPick.objects.filter(Q(created_at__gte=cutoff_dt) | Q(mid__in=md_mids))
-            .order_by("-created_at", "-mid")[:800]
-        )
+        with transaction.atomic():
+            db_rows = list(
+                VsinPick.objects.filter(Q(created_at__gte=cutoff_dt) | Q(mid__in=md_mids))
+                .order_by("-created_at", "-mid")[:800]
+            )
         sd_ids = {p.sports_data_id for p in db_rows if p.sports_data_id and p.sports_data_id > 0}
         for mr in markdown_rows:
             if mr.get("sports_data_id"):
@@ -600,18 +601,17 @@ def _fetch_in_play_hub_data(is_public_paid: bool = False) -> Dict[str, Any]:
     live_rows: List[Dict[str, Any]] = []
     nhl_period_games: List[Dict[str, Any]] = []
     try:
-        cand_rows = fetch_board_rows(
-            sport="ALL",
-            is_historical=False,
-            board_dates=[yest_est, today_est],
-            ai_model="moe",
-        )
+        with transaction.atomic():
+            cand_rows = fetch_board_rows(
+                sport="ALL",
+                is_historical=False,
+                board_dates=[yest_est, today_est],
+                ai_model="moe",
+            )
         live_rows = [r for r in cand_rows if r.get("is_live") and not r.get("is_final")]
         attach_composite_scores(live_rows)
         if is_public_paid:
             live_rows = [sanitize_board_row_for_public(r) for r in live_rows]
-        else:
-            live_rows = [scrub_book_names_on_row(r) for r in live_rows]
         for lr in live_rows:
             _decorate_board_row_for_mobile(lr, "starting_soon")
             if (lr.get("sport") or lr.get("sport_prefix") or "").upper() == "NHL":
@@ -643,7 +643,7 @@ def _fetch_in_play_hub_data(is_public_paid: bool = False) -> Dict[str, Any]:
             pass
 
         try:
-            with connection.cursor() as cur:
+            with transaction.atomic(), connection.cursor() as cur:
                 cur.execute(
                     """
                     SELECT game_id, sport, away_team, home_team, fav_team, details, alerted_at
@@ -717,7 +717,7 @@ def _fetch_in_play_hub_data(is_public_paid: bool = False) -> Dict[str, Any]:
         # Batch fetch latest `sports.data` state for all qualified games + also check today's started games with high Pre-AI [B]
         q_gids = list({k[0] for k in qual_map.keys() if k[0]})
         db_games: Dict[int, Dict[str, Any]] = {}
-        with connection.cursor() as cur:
+        with transaction.atomic(), connection.cursor() as cur:
             if q_gids:
                 cur.execute("SELECT * FROM sports.data WHERE id = ANY(%s);", (q_gids,))
                 cols = [d[0] for d in cur.description]
@@ -894,9 +894,21 @@ def mobile_prototype(request):
     is_public_paid = is_public_paid_request(request)
     is_vip = is_vip_user(request.user, request)
     is_admin = is_admin_user(request.user)
+    scrub_books = bool(is_public_paid or not is_vip)
 
-    active_tab = (request.GET.get("tab") or "betsy_gpt").strip().lower()
-    if active_tab not in ("betsy_gpt", "chao", "vsin", "in_play", "golden_props"):
+    raw_tab = (request.GET.get("tab") or "betsy_gpt").strip().lower()
+    plays_subfilter = "all"
+    if raw_tab == "chao":
+        active_tab = "plays"
+        plays_subfilter = "chao"
+    elif raw_tab == "vsin":
+        active_tab = "plays"
+        plays_subfilter = "vsin"
+    elif raw_tab in ("betsy_gpt", "board"):
+        active_tab = "betsy_gpt"
+    elif raw_tab in ("plays", "in_play", "golden_props"):
+        active_tab = raw_tab
+    else:
         active_tab = "betsy_gpt"
 
     selected_sort = (request.GET.get("sort") or "stars_aligned").strip().lower()
@@ -967,10 +979,8 @@ def mobile_prototype(request):
             )
             eff_sort_key = "total_combined" if selected_sort == "decision_tree" else selected_sort
             board_rows = sort_board_rows(board_rows, eff_sort_key)
-            if is_public_paid:
+            if scrub_books:
                 board_rows = [sanitize_board_row_for_public(r) for r in board_rows]
-            else:
-                board_rows = [scrub_book_names_on_row(r) for r in board_rows]
     except Exception as exc:
         print(f"[mobile-proto] Warning loading board rows: {exc}")
 
@@ -1026,9 +1036,9 @@ def mobile_prototype(request):
     display_board_rows = board_rows if (show_all_games or search_query) else filtered_focus_rows
 
     # 2. Load Chao, VSiN, In-Play, and Golden Props tabs
-    cv_tabs = _fetch_chao_and_vsin_tabs(is_public_paid=is_public_paid)
-    in_play_data = _fetch_in_play_hub_data(is_public_paid=is_public_paid)
-    golden_props = _fetch_golden_pikkit_props(limit=120, is_public_paid=is_public_paid)
+    cv_tabs = _fetch_chao_and_vsin_tabs(is_public_paid=scrub_books)
+    in_play_data = _fetch_in_play_hub_data(is_public_paid=scrub_books)
+    golden_props = _fetch_golden_pikkit_props(limit=120, is_public_paid=scrub_books)
 
     feedback_summary = _load_feedback_summary(username=request.user.username if request.user.is_authenticated else "")
 
@@ -1037,7 +1047,10 @@ def mobile_prototype(request):
         "is_public_paid": is_public_paid,
         "is_vip": is_vip,
         "is_admin": is_admin,
+        "scrub_books": scrub_books,
         "active_tab": active_tab,
+        "plays_subfilter": plays_subfilter,
+        "plays_badge_count": len(cv_tabs["chao"]) + len(cv_tabs["vsin"]),
         "selected_sort": selected_sort,
         "sort_choices": MOBILE_SORT_CHOICES,
         "selected_sport": norm_selected_sport,

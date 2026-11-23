@@ -459,7 +459,7 @@
     flex: 1 1 26rem !important;
 }
 
-.hero-search-prominent {
+.hero-search-prominent:not([data-header-search="1"]) {
     display: flex !important;
     align-items: center !important;
     justify-content: flex-start !important;
@@ -1475,8 +1475,8 @@
 
 /* Mobile-First Responsive Layout for Top Control Bar, Autocomplete, Cascading Bars & 3-Col Buttons */
 @media (max-width: 767px) {
-    .hero-search-prominent,
-    #board-team-search {
+    .hero-search-prominent:not([data-header-search="1"]),
+    .hero-search-prominent:not([data-header-search="1"]) #board-team-search {
         width: 100% !important;
         flex: 1 1 100% !important;
         max-width: 100% !important;
@@ -1743,28 +1743,9 @@
                 </div>
             </div>
 
-            <!-- ROW 2: Search Box Underneath Sharpest Block & Above Sport Icons (~50% of User Viewport Width) -->
-            <div class="deck-row deck-search-row" style="margin-top: 8px; display: flex; align-items: center; justify-content: flex-start; width: 100%;">
-                <div class="hero-search-prominent">
-                    <div class="board-search-wrap" id="board-team-search">
-                        <span class="board-search-icon" aria-hidden="true">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                                <circle cx="11" cy="11" r="8"></circle>
-                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                            </svg>
-                        </span>
-                        <input type="search" id="board-search-input" name="q" class="board-search-input" placeholder="Search Road or Home team (city, mascot)..." value="{{ search_query|default:'' }}" autocomplete="off" spellcheck="false" aria-label="Search Road or Home teams across this week" data-autocomplete-url="{% url 'board_game_autocomplete' %}">
-                        <div class="board-search-actions">
-                            <span class="board-search-badge" id="board-search-count" style="display: none;"></span>
-                            <kbd class="board-search-kbd" id="board-search-kbd" title="Press / to search">/</kbd>
-                            <button type="button" id="board-search-clear" class="board-search-clear" onclick="clearBoardSearch()" title="Clear search (Esc)" aria-label="Clear search" style="display: {% if search_query %}flex{% else %}none{% endif %};">&times;</button>
-                        </div>
-                        <div id="board-autocomplete-dropdown" class="board-autocomplete-dropdown" role="listbox" aria-label="Matching Road and Home team games"></div>
-                    </div>
-                </div>
-            </div>
+            <input type="hidden" name="q" id="board-form-q-sync" value="{{ search_query|default:'' }}">
 
-            <!-- ROW 3: Sport Selector Buttons (Left) + Historical [B] Thresholds Legend Table (Right) -->
+            <!-- ROW 2: Sport Selector Buttons (Left) + Historical [B] Thresholds Legend Table (Right) -->
             <div class="deck-row deck-sport-row" style="margin-top: 8px;">
                 <div class="deck-sport-with-legend">
                     <div class="sport-deck-container">
@@ -1820,8 +1801,8 @@
             {% if is_beta %}
             <div class="deck-row deck-controls-row" style="margin-top: 6px;">
                 <div class="refinements-group">
-                    <label class="compact-filter-label" title="Minimum independent market feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as Pub 1, Sharp 1, Syn 1, Contest, Stakes 1, or Rec 2).">
-                        <span class="filter-tag">Sources:<span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Minimum independent market feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as Pub 1, Sharp 1, Syn 1, Contest, Stakes 1, or Rec 2).">?</span></span>
+                    <label class="compact-filter-label" title="Minimum independent {% if scrub_books %}market feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as Pub 1, Sharp 1, Syn 1, Contest, Stakes 1, or Rec 2){% else %}sportsbook feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as DK, Circa, Pikkit, Covers, SBD, or PP){% endif %}.">
+                        <span class="filter-tag">Sources:<span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Minimum independent {% if scrub_books %}market feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as Pub 1, Sharp 1, Syn 1, Contest, Stakes 1, or Rec 2){% else %}sportsbook feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as DK, Circa, Pikkit, Covers, SBD, or PP){% endif %}.">?</span></span>
                         <select id="min-sources-select" name="min_sources" class="compact-select" onchange="submitBoardFilterForm(this)">
                             {% for count in min_source_choices %}
                                 <option value="{{ count }}" {% if count == selected_min_sources %}selected{% endif %}>{{ count }}+</option>
@@ -2168,7 +2149,7 @@ function triggerRefreshScores(btn) {
                 Auto-sync (<span id="live-countdown-sec">30</span>s)
             </label>
             <button type="button" id="btn-live-sync-now" onclick="syncLiveBoardNow()" class="primary-button" style="padding: 4px 11px; font-size: 0.76rem; background: rgba(16, 185, 129, 0.24); border: 1px solid rgba(16, 185, 129, 0.55); color: #6ee7b7;">
-                🔄 Sync Live Scores &amp; Pace Now
+                🔄 {% if scrub_books %}Sync Live Scores &amp; Pace Now{% else %}Sync Covers &amp; SofaScore Now{% endif %}
             </button>
         </div>
     </div>
@@ -2236,7 +2217,7 @@ function triggerRefreshScores(btn) {
         <table class="board-table">
             <thead>
                 <tr>
-                    <th><a class="glossary-hover-link" href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend" title="Matchup, kickoff time, Public Syndicate Data volume glow ($30K amber, $100K green, $1M pulsing), Team Health (0-100) &amp; Health Gap (SIC Edge), VSiN expert consensus, and Live 'Trending to' pace. (Click to view Glossary)">Game</a></th>
+                    <th><a class="glossary-hover-link" href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend" title="Matchup, kickoff time, {% if scrub_books %}Public Syndicate Data{% else %}Pikkit{% endif %} volume glow ($30K amber, $100K green, $1M pulsing), Team Health (0-100) &amp; Health Gap (SIC Edge), VSiN expert consensus, and {% if scrub_books %}Live{% else %}Live Covers{% endif %} 'Trending to' pace. (Click to view Glossary)">Game</a></th>
                     <th><a class="glossary-hover-link" href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend" title="Point Spread Cascading Pressure from 50% Centerline: Green (-Gap, left of 50%) = sharp Cash % favors ROAD; Orange (+Gap, right of 50%) = sharp Cash % favors HOME. Directional [B] Composite Score (0-99) is shown on each side button. (Click to view Glossary)">Spread Gap</a></th>
                     <th><a class="glossary-hover-link" href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend" title="Outright Win (ML) Cascading Pressure from 50% Centerline: Green (-Gap, left of 50%) = sharp money on ROAD ML; Orange (+Gap, right of 50%) = sharp money on HOME ML. NHL ML sweet spot: Pre-AI [B] &gt;= 36 (62.4% Win). (Click to view Glossary)">Moneyline Gap</a></th>
                     <th><a class="glossary-hover-link" href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend" title="Over/Under Total Cascading Pressure from 50% Centerline: Green (-Gap, left of 50%) = sharp Cash % favors UNDER; Orange (+Gap, right of 50%) = sharp Cash % favors OVER. Directional [B] Composite Score (0-99) is shown on each side button. (Click to view Glossary)">Total Gap</a></th>
@@ -2251,9 +2232,9 @@ function triggerRefreshScores(btn) {
                                 {% if is_live_board and row.is_live %}
                                     <span class="pill pill-live">🔴 LIVE{% if row.live_clock %} • {{ row.live_clock }}{% endif %}</span>
                                     {% if row.total_pace_badge %}
-                                        <span class="pill pill-trending" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="Live Total Pace{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">{{ row.total_pace_badge }}<span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Live 'Trending to': Real-time full-game total points pace projected from current score & game clock vs. the O/U total line." title="Live 'Trending to': Real-time full-game total pace projection vs. O/U line.">?</span></span>
+                                        <span class="pill pill-trending" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="{% if scrub_books %}Live{% else %}Covers Live{% endif %} Total Pace{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">{{ row.total_pace_badge }}<span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="{% if scrub_books %}Live{% else %}Covers Live{% endif %} 'Trending to': Real-time full-game total points pace projected from current score & game clock vs. the O/U total line." title="{% if scrub_books %}Live{% else %}Covers Live{% endif %} 'Trending to': Real-time full-game total pace projection vs. O/U line.">?</span></span>
                                     {% elif row.trending_to %}
-                                        <span class="pill pill-trending" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="Live Total Projection{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">📈 {{ row.trending_to }}<span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Live 'Trending to': Real-time full-game total points pace projected from current score & game clock vs. the O/U total line." title="Live 'Trending to': Real-time full-game total pace projection vs. O/U line.">?</span></span>
+                                        <span class="pill pill-trending" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="{% if scrub_books %}Live{% else %}Covers Live{% endif %} Total Projection{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">📈 {{ row.trending_to }}<span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="{% if scrub_books %}Live{% else %}Covers Live{% endif %} 'Trending to': Real-time full-game total points pace projected from current score & game clock vs. the O/U total line." title="{% if scrub_books %}Live{% else %}Covers Live{% endif %} 'Trending to': Real-time full-game total pace projection vs. O/U line.">?</span></span>
                                     {% endif %}
                                 {% elif row.is_final %}
                                     <span class="pill pill-final">FINAL{% if row.is_overtime %} OT{% endif %}</span>
@@ -2281,7 +2262,7 @@ function triggerRefreshScores(btn) {
                             {% if row.total_wagered_pk != "-" or row.num_bets_pk != "-" or row.total_wagered_jc and row.total_wagered_jc != "-" %}
                             <div class="sources" style="margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">
                                 {% if row.total_wagered_pk != "-" or row.num_bets_pk != "-" %}
-                                    <span class="pill pill-volume {{ row.volume_glow_class }}" title="Syndicate Handle Volume: {{ row.total_wagered_pk }} / {{ row.num_bets_pk }} bets">
+                                    <span class="pill pill-volume {{ row.volume_glow_class }}" title="{% if scrub_books %}Syndicate Handle{% else %}Pikkit{% endif %} Volume: {{ row.total_wagered_pk }} / {{ row.num_bets_pk }} bets">
                                         💰 {{ row.total_wagered_pk }} ({{ row.num_bets_pk }})
                                     </span>
                                 {% endif %}
@@ -2510,7 +2491,7 @@ function triggerRefreshScores(btn) {
                                     {% if is_live_board and market.live_cover_label %}
                                         <div class="live-status-strip {{ market.live_cover_class }}">
                                             <span>{{ market.live_cover_label }}</span>
-                                            <span style="display: inline-flex; align-items: center; gap: 3px;">{% if market.covers_cover_by %}<small style="opacity: 0.85;">{{ market.covers_cover_by }}</small>{% endif %}<span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Live 'Cover By': Real-time point margin by which the team is currently covering or trailing the spread." title="Live 'Cover By': Real-time ATS cover margin.">?</span></span>
+                                            <span style="display: inline-flex; align-items: center; gap: 3px;">{% if market.covers_cover_by %}<small style="opacity: 0.85;">{{ market.covers_cover_by }}</small>{% endif %}<span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="{% if scrub_books %}Live{% else %}Covers Live{% endif %} 'Cover By': Real-time point margin by which the team is currently covering or trailing the spread." title="{% if scrub_books %}Live{% else %}Covers Live{% endif %} 'Cover By': Real-time ATS cover margin.">?</span></span>
                                         </div>
                                     {% endif %}
                                     {% if is_live_board and market.pace_status_label %}
@@ -2521,7 +2502,7 @@ function triggerRefreshScores(btn) {
                                     {% endif %}
                                     <div class="line-row" style="flex-wrap: wrap; gap: 4px 6px; align-items: center;">
                                         {% if market.retail_avg_label %}
-                                            <span class="retail-avg-tag" title="Average Public Ticket % across retail books (excluding Sharp Book 1)">{{ market.retail_avg_label }}</span>
+                                            <span class="retail-avg-tag" title="Average Public Ticket % across retail books (excluding {% if scrub_books %}Sharp Book 1{% else %}Circa{% endif %})">{{ market.retail_avg_label }}</span>
                                         {% else %}
                                             <span>{{ market.pressure_label }}</span>
                                         {% endif %}
@@ -2647,7 +2628,7 @@ function triggerRefreshScores(btn) {
                         {% if row.is_live %}
                             <span class="pill pill-live">🔴 LIVE{% if row.live_clock %} • {{ row.live_clock }}{% endif %}</span>
                             {% if row.trending_to %}
-                                <span class="pill pill-trending" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="Live Total Projection{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">📈 {{ row.trending_to }}<span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="Live 'Trending to': Real-time full-game total pace projection vs. O/U line." title="Live 'Trending to': Real-time full-game total pace projection.">?</span></span>
+                                <span class="pill pill-trending" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="{% if scrub_books %}Live{% else %}Covers Live{% endif %} Total Projection{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">📈 {{ row.trending_to }}<span class="betsy-q-help betsy-q-left" tabindex="0" data-tip="{% if scrub_books %}Live{% else %}Covers Live{% endif %} 'Trending to': Real-time full-game total pace projection vs. O/U line." title="{% if scrub_books %}Live{% else %}Covers Live{% endif %} 'Trending to': Real-time full-game total pace projection.">?</span></span>
                             {% endif %}
                         {% elif row.is_final %}
                             <span class="pill pill-final">FINAL{% if row.is_overtime %} OT{% endif %}</span>
@@ -2741,7 +2722,7 @@ function triggerRefreshScores(btn) {
                     {% if not is_public_paid %}
                     <div class="mobile-card-submeta" style="display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">
                         {% if row.total_wagered_pk != "-" or row.num_bets_pk != "-" %}
-                            <span class="pill pill-volume {{ row.volume_glow_class }}" title="Syndicate Handle Volume: {{ row.total_wagered_pk }} / {{ row.num_bets_pk }} bets">
+                            <span class="pill pill-volume {{ row.volume_glow_class }}" title="{% if scrub_books %}Syndicate Handle{% else %}Pikkit{% endif %} Volume: {{ row.total_wagered_pk }} / {{ row.num_bets_pk }} bets">
                                 💰 {{ row.total_wagered_pk }} ({{ row.num_bets_pk }})
                             </span>
                         {% endif %}
@@ -2903,7 +2884,7 @@ function triggerRefreshScores(btn) {
                                 {% if is_live_board and market.live_cover_label %}
                                     <div class="live-status-strip {{ market.live_cover_class }}">
                                         <span>{{ market.live_cover_label }}</span>
-                                        <span style="display: inline-flex; align-items: center; gap: 3px;">{% if market.covers_cover_by %}<small style="opacity: 0.85;">{{ market.covers_cover_by }}</small>{% endif %}<span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="Live 'Cover By': Real-time point margin by which the team is covering or trailing the spread." title="Live 'Cover By': Real-time ATS cover margin.">?</span></span>
+                                        <span style="display: inline-flex; align-items: center; gap: 3px;">{% if market.covers_cover_by %}<small style="opacity: 0.85;">{{ market.covers_cover_by }}</small>{% endif %}<span class="betsy-q-help betsy-q-right" tabindex="0" data-tip="{% if scrub_books %}Live{% else %}Covers Live{% endif %} 'Cover By': Real-time point margin by which the team is covering or trailing the spread." title="{% if scrub_books %}Live{% else %}Covers Live{% endif %} 'Cover By': Real-time ATS cover margin.">?</span></span>
                                     </div>
                                 {% endif %}
                                 {% if is_live_board and market.pace_status_label %}
@@ -2913,7 +2894,7 @@ function triggerRefreshScores(btn) {
                                 {% endif %}
                                 <div class="line-row" style="flex-wrap: wrap; gap: 4px 6px; align-items: center;">
                                     {% if market.retail_avg_label %}
-                                        <span class="retail-avg-tag" title="Average Public Ticket % across retail books (excluding Sharp Book 1)">{{ market.retail_avg_label }}</span>
+                                        <span class="retail-avg-tag" title="Average Public Ticket % across retail books (excluding {% if scrub_books %}Sharp Book 1{% else %}Circa{% endif %})">{{ market.retail_avg_label }}</span>
                                     {% else %}
                                         <span>{{ market.pressure_label }}</span>
                                     {% endif %}
@@ -3181,7 +3162,7 @@ async function syncLiveBoardNow() {
     const btn = document.getElementById('btn-live-sync-now');
     if (btn) {
         btn.disabled = true;
-        btn.textContent = '⏳ Syncing Live Scores & Pace...';
+        btn.textContent = '{% if scrub_books %}⏳ Syncing Live Scores & Pace...{% else %}⏳ Syncing Covers & SofaScore...{% endif %}';
     }
     try {
         const fd = new URLSearchParams();

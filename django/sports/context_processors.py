@@ -73,6 +73,8 @@ def user_role(request):
     except Exception:
         pass
 
+    header_search_query = (request.GET.get('q') or '').strip() if request else ''
+
     if not user or not user.is_authenticated:
         return {
             'user_role': 'FREE',
@@ -80,6 +82,8 @@ def user_role(request):
             'is_vip': False,
             'is_free': True,
             'is_public_paid': False,
+            'scrub_books': True,
+            'header_search_query': header_search_query,
             'is_public_host': is_public_host,
             'is_vip_preview': False,
             'is_free_preview': False,
@@ -169,6 +173,8 @@ def user_role(request):
         'is_vip': is_vip,
         'is_free': is_free,
         'is_public_paid': is_public_paid,
+        'scrub_books': bool((not is_vip) or is_public_paid or is_free),
+        'header_search_query': header_search_query,
         'is_public_host': is_public_host,
         'is_vip_preview': is_vip_preview,
         'is_free_preview': is_free_preview,
