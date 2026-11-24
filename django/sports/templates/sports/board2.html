@@ -1,0 +1,3418 @@
+{% extends "sports/base.html" %}
+{% load static %}
+
+{% block title %}{% if is_beta %}Beta Historical Board | Betsy{% elif is_historical %}Historical Board | Betsy{% else
+%}Market Board | Betsy{% endif %}{% endblock %}
+
+{% block extra_head %}
+<style>
+    .board-table {
+        min-width: 100% !important;
+        width: 100% !important;
+        table-layout: fixed !important;
+    }
+
+    .board-table th,
+    .board-table td {
+        padding: 0.55rem 0.45rem !important;
+        width: 25% !important;
+        box-sizing: border-box !important;
+    }
+
+    .board-table th:first-child,
+    .board-table td.game-cell {
+        width: 25% !important;
+        min-width: 16rem !important;
+        max-width: none !important;
+    }
+
+    .board-table th:not(:first-child),
+    .board-table td:not(.game-cell) {
+        width: 25% !important;
+        min-width: 13rem !important;
+        max-width: none !important;
+    }
+
+    .pill-volume {
+        font-size: 11px !important;
+        font-weight: 700 !important;
+        padding: 1px 6px !important;
+        border-radius: 4px !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 3px !important;
+        transition: all 0.2s ease-in-out !important;
+    }
+
+    .volume-glow-none {
+        background: rgba(59, 130, 246, 0.15) !important;
+        color: #93c5fd !important;
+        border: 1px solid rgba(59, 130, 246, 0.3) !important;
+    }
+
+    .volume-glow-30k {
+        background: rgba(245, 158, 11, 0.14) !important;
+        color: #fde047 !important;
+        border: 1px solid rgba(245, 158, 11, 0.55) !important;
+        box-shadow: 0 0 6px rgba(245, 158, 11, 0.25) !important;
+    }
+
+    .volume-glow-100k {
+        background: rgba(16, 185, 129, 0.16) !important;
+        color: #6ee7b7 !important;
+        border: 1px solid rgba(16, 185, 129, 0.6) !important;
+        box-shadow: 0 0 7px rgba(16, 185, 129, 0.28) !important;
+    }
+
+    .volume-glow-1m {
+        background: rgba(16, 185, 129, 0.24) !important;
+        color: #a7f3d0 !important;
+        border: 1px solid #10b981 !important;
+        font-weight: 800 !important;
+        box-shadow: 0 0 12px rgba(16, 185, 129, 0.75), 0 0 24px rgba(16, 185, 129, 0.4), inset 0 0 6px rgba(16, 185, 129, 0.25) !important;
+        text-shadow: 0 0 6px rgba(52, 211, 153, 0.75) !important;
+        animation: volume-full-pulse 2s infinite ease-in-out !important;
+    }
+
+    @keyframes volume-subtle-pulse {
+
+        0%,
+        100% {
+            box-shadow: 0 0 6px rgba(245, 158, 11, 0.35), inset 0 0 3px rgba(245, 158, 11, 0.15);
+            border-color: rgba(245, 158, 11, 0.65);
+        }
+
+        50% {
+            box-shadow: 0 0 12px rgba(245, 158, 11, 0.65), inset 0 0 5px rgba(245, 158, 11, 0.3);
+            border-color: rgba(251, 191, 36, 0.95);
+        }
+    }
+
+    @keyframes volume-full-pulse {
+
+        0%,
+        100% {
+            box-shadow: 0 0 10px rgba(16, 185, 129, 0.65), 0 0 20px rgba(16, 185, 129, 0.35), inset 0 0 5px rgba(16, 185, 129, 0.2);
+            border-color: #10b981;
+        }
+
+        50% {
+            box-shadow: 0 0 18px rgba(16, 185, 129, 0.95), 0 0 32px rgba(16, 185, 129, 0.6), inset 0 0 8px rgba(16, 185, 129, 0.4);
+            border-color: #34d399;
+        }
+    }
+
+    .market-card {
+        min-width: 12rem !important;
+        padding: 0.55rem !important;
+    }
+
+    .vsin-column-header {
+        font-size: 0.64rem !important;
+        font-weight: 800 !important;
+        color: #c084fc !important;
+        text-transform: uppercase !important;
+        letter-spacing: 0.4px !important;
+        margin-top: 0.35rem !important;
+        margin-bottom: 0.2rem !important;
+        padding-bottom: 0.12rem !important;
+        border-bottom: 1px solid rgba(168, 85, 247, 0.25) !important;
+    }
+
+    .vsin-collapsible {
+        margin-top: 0.35rem !important;
+        position: relative !important;
+    }
+
+    .vsin-collapsible-body {
+        max-height: 125px !important;
+        overflow: hidden !important;
+        position: relative !important;
+        transition: max-height 0.28s cubic-bezier(0.4, 0, 0.2, 1) !important;
+    }
+
+    .vsin-collapsible:not(.is-expanded) .vsin-collapsible-body:not(.no-fade) {
+        mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent 100%) !important;
+        -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent 100%) !important;
+    }
+
+    .vsin-collapsible.is-expanded .vsin-collapsible-body {
+        max-height: 2500px !important;
+        mask-image: none !important;
+        -webkit-mask-image: none !important;
+    }
+
+    .vsin-toggle-expand {
+        width: 100% !important;
+        margin-top: 5px !important;
+        padding: 3px 8px !important;
+        font-size: 0.67rem !important;
+        font-weight: 750 !important;
+        color: #d8b4fe !important;
+        background: rgba(147, 51, 234, 0.16) !important;
+        border: 1px solid rgba(168, 85, 247, 0.38) !important;
+        border-radius: 4px !important;
+        cursor: pointer !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 5px !important;
+        line-height: 1.25 !important;
+        transition: all 0.18s ease !important;
+        user-select: none !important;
+        box-sizing: border-box !important;
+    }
+
+    .vsin-toggle-expand:hover {
+        background: rgba(147, 51, 234, 0.32) !important;
+        border-color: #c084fc !important;
+        color: #ffffff !important;
+        box-shadow: 0 0 10px rgba(168, 85, 247, 0.35) !important;
+    }
+
+    .vsin-toggle-expand:active {
+        transform: scale(0.98) !important;
+    }
+
+    .vsin-toggle-icon {
+        font-size: 0.72rem !important;
+        transition: transform 0.2s ease !important;
+        display: inline-block !important;
+    }
+
+    .vsin-pick-list {
+        margin-top: 0.25rem !important;
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 0.2rem !important;
+    }
+
+    .vsin-pick-item {
+        display: -webkit-box !important;
+        -webkit-line-clamp: 2 !important;
+        -webkit-box-orient: vertical !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        font-size: 0.67rem !important;
+        line-height: 1.35 !important;
+        color: #e2e8f0 !important;
+        background: rgba(147, 51, 234, 0.14) !important;
+        border-left: 3px solid #a855f7 !important;
+        box-shadow: 0 2px 6px rgba(147, 51, 234, 0.22) !important;
+        padding: 0.25rem 0.45rem !important;
+        border-radius: 0 4px 4px 0 !important;
+        transition: all 0.15s ease !important;
+        white-space: normal !important;
+        word-break: normal !important;
+        overflow-wrap: break-word !important;
+    }
+
+    .vsin-pick-item:hover {
+        background: rgba(147, 51, 234, 0.32) !important;
+        border-left-color: #d8b4fe !important;
+        box-shadow: 0 4px 14px rgba(147, 51, 234, 0.45) !important;
+        -webkit-line-clamp: unset !important;
+        overflow: visible !important;
+    }
+
+    .vsin-expert {
+        font-weight: 750 !important;
+        color: #d8b4fe !important;
+        font-size: 0.66rem !important;
+        display: inline !important;
+        margin-right: 3px !important;
+    }
+
+    .vsin-expert-group {
+        font-weight: 800 !important;
+        color: #e9d5ff !important;
+        background: rgba(168, 85, 247, 0.22) !important;
+        border: 1px solid rgba(168, 85, 247, 0.45) !important;
+        padding: 0 4px !important;
+        border-radius: 3px !important;
+        cursor: help !important;
+        position: relative !important;
+        display: inline-block !important;
+        transition: all 0.15s ease !important;
+    }
+
+    .vsin-expert-group:hover {
+        background: rgba(168, 85, 247, 0.4) !important;
+        color: #ffffff !important;
+        border-color: #c084fc !important;
+    }
+
+    .vsin-experts-tooltip {
+        visibility: hidden;
+        opacity: 0;
+        position: absolute;
+        bottom: 125%;
+        left: 0;
+        z-index: 120;
+        background: #0f172a;
+        color: #f1f5f9;
+        border: 1px solid #475569;
+        padding: 5px 9px;
+        border-radius: 5px;
+        font-size: 0.68rem;
+        font-weight: 600;
+        white-space: normal;
+        min-width: 170px;
+        max-width: 300px;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
+        pointer-events: none;
+        transition: opacity 0.15s ease;
+        line-height: 1.3;
+    }
+
+    .vsin-expert-group:hover .vsin-experts-tooltip {
+        visibility: visible;
+        opacity: 1;
+    }
+
+    .vsin-text {
+        color: #f1f5f9 !important;
+        font-size: 0.67rem !important;
+        display: inline !important;
+        word-break: normal !important;
+    }
+
+    .vsin-ai-badge {
+        display: inline-block !important;
+        font-size: 0.58rem !important;
+        font-weight: 800 !important;
+        color: #a7f3d0 !important;
+        background: rgba(16, 185, 129, 0.2) !important;
+        border: 1px solid rgba(16, 185, 129, 0.4) !important;
+        padding: 0 3px !important;
+        border-radius: 3px !important;
+        margin-left: 4px !important;
+        vertical-align: baseline !important;
+    }
+
+    /* Sleek Search Box Alignment & Proportions */
+    .hero-top-bar {
+        display: flex !important;
+        justify-content: space-between !important;
+        align-items: center !important;
+        gap: 1rem !important;
+        width: 100% !important;
+        flex-wrap: wrap !important;
+        padding: 0.15rem 0 !important;
+    }
+
+    .hero-brand-wrap {
+        display: flex !important;
+        align-items: center !important;
+        gap: 1rem !important;
+        min-width: 0 !important;
+        flex: 1 1 26rem !important;
+    }
+
+    .hero-search-prominent {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: flex-end !important;
+        flex: 0 1 24rem !important;
+        min-width: 16rem !important;
+        margin-left: auto !important;
+    }
+
+    .board-search-wrap {
+        position: relative !important;
+        display: flex !important;
+        align-items: center !important;
+        width: 100% !important;
+        max-width: 24rem !important;
+        height: 2.45rem !important;
+        border-radius: 0.6rem !important;
+        background: rgba(15, 20, 30, 0.92) !important;
+        border: 1px solid rgba(148, 163, 184, 0.24) !important;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+        transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease !important;
+    }
+
+    .board-search-wrap:hover {
+        border-color: rgba(96, 165, 250, 0.48) !important;
+        background: rgba(17, 24, 39, 0.96) !important;
+    }
+
+    .board-search-wrap:focus-within {
+        border-color: #38bdf8 !important;
+        background: rgba(15, 23, 42, 0.98) !important;
+        box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18), 0 4px 14px rgba(0, 0, 0, 0.3) !important;
+    }
+
+    .board-search-icon {
+        position: static !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        padding-left: 0.75rem !important;
+        padding-right: 0.45rem !important;
+        color: #94a3b8 !important;
+        pointer-events: none !important;
+        flex-shrink: 0 !important;
+    }
+
+    .board-search-wrap:focus-within .board-search-icon {
+        color: #38bdf8 !important;
+    }
+
+    .board-search-input {
+        flex: 1 1 auto !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        height: 100% !important;
+        min-height: 0 !important;
+        padding: 0 0.4rem 0 0 !important;
+        border: none !important;
+        border-radius: 0.6rem !important;
+        background: transparent !important;
+        color: #f1f5f9 !important;
+        font-size: 0.83rem !important;
+        font-weight: 500 !important;
+        outline: none !important;
+        box-shadow: none !important;
+        -webkit-appearance: none !important;
+        appearance: none !important;
+    }
+
+    .board-search-input::placeholder {
+        color: #64748b !important;
+        font-weight: 500 !important;
+    }
+
+    .board-search-input::-webkit-search-decoration,
+    .board-search-input::-webkit-search-cancel-button,
+    .board-search-input::-webkit-search-results-button,
+    .board-search-input::-webkit-search-results-decoration {
+        -webkit-appearance: none !important;
+        display: none !important;
+    }
+
+    .board-search-actions {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 0.35rem !important;
+        padding-right: 0.5rem !important;
+        flex-shrink: 0 !important;
+    }
+
+    .board-search-kbd {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        height: 1.25rem !important;
+        min-width: 1.25rem !important;
+        padding: 0 0.32rem !important;
+        border-radius: 4px !important;
+        background: rgba(255, 255, 255, 0.06) !important;
+        border: 1px solid rgba(148, 163, 184, 0.2) !important;
+        color: #64748b !important;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+        font-size: 0.68rem !important;
+        font-weight: 700 !important;
+        line-height: 1 !important;
+        pointer-events: none !important;
+        user-select: none !important;
+    }
+
+    .board-search-wrap:focus-within .board-search-kbd {
+        display: none !important;
+    }
+
+    .board-search-badge {
+        position: static !important;
+        font-size: 0.68rem !important;
+        font-weight: 700 !important;
+        color: #93c5fd !important;
+        background: rgba(30, 58, 138, 0.65) !important;
+        border: 1px solid rgba(96, 165, 250, 0.3) !important;
+        padding: 1px 6px !important;
+        border-radius: 4px !important;
+        white-space: nowrap !important;
+    }
+
+    .board-search-clear {
+        position: static !important;
+        display: flex;
+        align-items: center !important;
+        justify-content: center !important;
+        width: 1.35rem !important;
+        height: 1.35rem !important;
+        border-radius: 50% !important;
+        background: rgba(148, 163, 184, 0.16) !important;
+        border: none !important;
+        color: #cbd5e1 !important;
+        font-size: 0.95rem !important;
+        cursor: pointer !important;
+        line-height: 1 !important;
+        padding: 0 !important;
+        transition: background 0.15s ease, color 0.15s ease !important;
+    }
+
+    .board-search-clear:hover {
+        background: rgba(239, 68, 68, 0.32) !important;
+        color: #fca5a5 !important;
+    }
+
+    /* Team Mascot Icons & Matchup Block */
+    .team-mascot-icon {
+        width: 22px !important;
+        height: 22px !important;
+        object-fit: contain !important;
+        margin-right: 6px !important;
+        vertical-align: middle !important;
+        flex-shrink: 0 !important;
+        filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4)) !important;
+    }
+
+    .pill-trending {
+        background: rgba(16, 185, 129, 0.18) !important;
+        color: #6ee7b7 !important;
+        border: 1px solid rgba(16, 185, 129, 0.45) !important;
+        font-weight: 800 !important;
+    }
+
+    /* Composite Score Badge & Secondary Raw Gap */
+    .market-top-scores {
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: flex-end !important;
+        gap: 3px !important;
+        flex-shrink: 0 !important;
+    }
+
+    .composite-score-badge {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 3px !important;
+        font-variant-numeric: tabular-nums !important;
+        font-size: 1.15rem !important;
+        font-weight: 900 !important;
+        line-height: 1.1 !important;
+        padding: 3px 8px !important;
+        border-radius: 6px !important;
+        letter-spacing: -0.01em !important;
+        cursor: help !important;
+        user-select: none !important;
+        transition: transform 0.15s ease, box-shadow 0.15s ease !important;
+    }
+
+    .composite-score-badge:hover {
+        transform: translateY(-1px) scale(1.03) !important;
+    }
+
+    .composite-score-badge.comp-elite {
+        background: linear-gradient(135deg, rgba(16, 185, 129, 0.3), rgba(234, 179, 8, 0.24)) !important;
+        color: #a7f3d0 !important;
+        border: 1.5px solid #10b981 !important;
+        box-shadow: 0 0 12px rgba(16, 185, 129, 0.45), inset 0 0 6px rgba(16, 185, 129, 0.2) !important;
+        text-shadow: 0 0 6px rgba(52, 211, 153, 0.45) !important;
+    }
+
+    .composite-score-badge.comp-strong {
+        background: rgba(16, 185, 129, 0.2) !important;
+        color: #6ee7b7 !important;
+        border: 1px solid rgba(16, 185, 129, 0.55) !important;
+        box-shadow: 0 0 8px rgba(16, 185, 129, 0.25) !important;
+    }
+
+    .composite-score-badge.comp-solid {
+        background: rgba(56, 189, 248, 0.16) !important;
+        color: #7dd3fc !important;
+        border: 1px solid rgba(56, 189, 248, 0.45) !important;
+    }
+
+    .composite-score-badge.comp-neutral {
+        background: rgba(148, 163, 184, 0.12) !important;
+        color: #94a3b8 !important;
+        border: 1px solid rgba(148, 163, 184, 0.28) !important;
+    }
+
+    .gap-value.gap-secondary {
+        font-size: 0.78rem !important;
+        font-weight: 750 !important;
+        line-height: 1.1 !important;
+        opacity: 0.85 !important;
+    }
+
+    .gap-value.gap-secondary::before {
+        content: "Gap ";
+        font-size: 0.66rem;
+        font-weight: 600;
+        color: var(--muted, #9aa8b9);
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+    }
+
+    @media (min-width: 768px) {
+        .board-table .prediction-button {
+            min-height: 1.85rem !important;
+            padding: 0 0.5rem !important;
+            font-size: 0.71rem !important;
+        }
+    }
+
+    @media (max-width: 860px) {
+        .hero-search-prominent {
+            flex: 1 1 100% !important;
+            min-width: 100% !important;
+            margin-left: 0 !important;
+        }
+
+        .board-search-wrap {
+            max-width: 100% !important;
+        }
+    }
+
+    /* True 0-50-100% Scale Bars + Dynamic Corner LM/RLM Box */
+    .ghost-stripe-green {
+        background: repeating-linear-gradient(-45deg, rgba(16, 185, 129, 0.16), rgba(16, 185, 129, 0.16) 4px, rgba(15, 23, 42, 0.55) 4px, rgba(15, 23, 42, 0.55) 8px) !important;
+        border: 1px dashed rgba(52, 211, 153, 0.42) !important;
+        border-radius: 4px;
+    }
+
+    .ghost-stripe-amber {
+        background: repeating-linear-gradient(45deg, rgba(245, 158, 11, 0.16), rgba(245, 158, 11, 0.16) 4px, rgba(15, 23, 42, 0.55) 4px, rgba(15, 23, 42, 0.55) 8px) !important;
+        border: 1px dashed rgba(251, 191, 36, 0.42) !important;
+        border-radius: 4px;
+    }
+
+    .scale-0-100-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        width: 100%;
+        margin-top: 2px;
+    }
+
+    .scale-0-100-row {
+        position: relative;
+        height: 23px;
+        border-radius: 5px;
+        background: rgba(30, 41, 59, 0.52);
+        border: 1px solid rgba(148, 163, 184, 0.13);
+        overflow: hidden;
+        user-select: none;
+    }
+
+    .scale-grid-30,
+    .scale-grid-70 {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 1px;
+        background: rgba(148, 163, 184, 0.12);
+        pointer-events: none;
+    }
+
+    .scale-grid-30 {
+        left: 30%;
+    }
+
+    .scale-grid-70 {
+        left: 70%;
+    }
+
+    .scale-grid-50 {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 50%;
+        width: 1.5px;
+        transform: translateX(-50%);
+        background: rgba(248, 250, 252, 0.34);
+        pointer-events: none;
+        z-index: 1;
+    }
+
+    .scale-bar {
+        position: absolute;
+        top: 2px;
+        bottom: 2px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 5px;
+        z-index: 2;
+        box-sizing: border-box;
+        overflow: hidden;
+    }
+
+    .scale-bar-rounded {
+        border-radius: 4px;
+    }
+
+    .scale-bar-name-light {
+        color: #ffffff;
+        font-size: 0.72rem;
+        font-weight: 800;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+    }
+
+    .scale-bar-name-dark {
+        color: #090d16;
+        font-size: 0.72rem;
+        font-weight: 800;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .scale-bar-name-muted {
+        color: #cbd5e1;
+        font-size: 0.71rem;
+        font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .scale-even-center {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
+        z-index: 3;
+        font-size: 0.72rem;
+    }
+
+    .scale-tip-wrap {
+        position: absolute;
+        top: 50%;
+        transform: translateY(-50%);
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
+        z-index: 3;
+        pointer-events: none;
+    }
+
+    .scale-tip-pct {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-weight: 800;
+        font-size: 0.69rem;
+        letter-spacing: -0.02em;
+    }
+
+    .scale-outside-name {
+        color: #ffffff;
+        font-weight: 750;
+        font-size: 0.72rem;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+    }
+
+    .retail-avg-tag {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.71rem;
+        font-weight: 600;
+        color: #94a3b8;
+        letter-spacing: -0.01em;
+    }
+
+    .lm-corner-box {
+        display: inline-flex;
+        align-items: center;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-weight: 800;
+        font-size: 0.70rem;
+        line-height: 1.15;
+        padding: 2px 6px;
+        border-radius: 5px;
+        white-space: nowrap;
+        cursor: help;
+        letter-spacing: -0.01em;
+    }
+
+    .composite-score-badge .betsy-comp-icon {
+        width: 1.05rem !important;
+        height: 1.05rem !important;
+        font-size: 0.68rem !important;
+        font-weight: 900 !important;
+        margin-right: 2px !important;
+        border-radius: 3.5px !important;
+        flex-shrink: 0 !important;
+    }
+
+    .board-mode-switcher {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 8px;
+    }
+
+    .board-mode-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 7px;
+        font-size: 0.78rem;
+        font-weight: 800;
+        text-decoration: none;
+        background: rgba(30, 41, 59, 0.75);
+        color: #cbd5e1;
+        border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+
+    .board-mode-tab:hover {
+        background: rgba(51, 65, 85, 0.85);
+        color: #ffffff;
+    }
+
+    .board-mode-tab.is-active {
+        background: linear-gradient(135deg, rgba(37, 99, 235, 0.35), rgba(16, 185, 129, 0.28));
+        color: #ffffff;
+        border-color: rgba(96, 165, 250, 0.65);
+        box-shadow: 0 0 10px rgba(59, 130, 246, 0.25);
+    }
+
+    .board-mode-tab.is-live-tab.is-active {
+        background: linear-gradient(135deg, rgba(225, 29, 72, 0.35), rgba(245, 158, 11, 0.25));
+        border-color: rgba(248, 113, 113, 0.7);
+        box-shadow: 0 0 12px rgba(239, 68, 68, 0.32);
+    }
+
+    .team.team-is-covering {
+        background: linear-gradient(90deg, rgba(16, 185, 129, 0.22), rgba(16, 185, 129, 0.06));
+        border: 1px solid rgba(16, 185, 129, 0.55);
+        border-radius: 6px;
+        padding: 4px 7px;
+        box-shadow: 0 0 10px rgba(16, 185, 129, 0.18);
+    }
+
+    .live-team-jump-link {
+        display: inline-flex;
+        align-items: center;
+        color: inherit;
+        text-decoration: none;
+        font-weight: 700;
+    }
+
+    .live-team-jump-link:hover {
+        color: #c084fc;
+        text-decoration: underline;
+    }
+
+    .covering-tag {
+        display: inline-flex;
+        align-items: center;
+        font-size: 10px;
+        font-weight: 900;
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: rgba(16, 185, 129, 0.26);
+        color: #6ee7b7;
+        border: 1px solid rgba(16, 185, 129, 0.6);
+    }
+
+    .live-status-strip {
+        margin-top: 4px;
+        margin-bottom: 4px;
+        padding: 3px 7px;
+        border-radius: 5px;
+        font-size: 0.73rem;
+        font-weight: 800;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+    }
+
+    .live-status-strip.live-cov-green {
+        background: rgba(16, 185, 129, 0.18);
+        color: #6ee7b7;
+        border: 1px solid rgba(16, 185, 129, 0.48);
+    }
+
+    .live-status-strip.live-cov-amber,
+    .live-status-strip.pace-even {
+        background: rgba(245, 158, 11, 0.15);
+        color: #fde68a;
+        border: 1px solid rgba(245, 158, 11, 0.38);
+    }
+
+    .live-status-strip.pace-over {
+        background: rgba(245, 158, 11, 0.22);
+        color: #fcd34d;
+        border: 1px solid rgba(245, 158, 11, 0.58);
+    }
+
+    .live-status-strip.pace-under {
+        background: rgba(16, 185, 129, 0.20);
+        color: #6ee7b7;
+        border: 1px solid rgba(16, 185, 129, 0.52);
+    }
+
+    .prediction-button.is-live-covering {
+        border-color: #10b981 !important;
+        box-shadow: 0 0 8px rgba(16, 185, 129, 0.38) !important;
+    }
+
+    .board-panel {
+        overflow: visible !important;
+    }
+
+    @media (min-width: 1180px) {
+        .desktop-only-table {
+            overflow: visible !important;
+        }
+    }
+
+    .sharpest-segment-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.38rem;
+        background: rgba(15, 23, 42, 0.85);
+        border: 1px solid rgba(148, 163, 184, 0.24);
+        border-radius: 0.55rem;
+        padding: 3px 5px 3px 10px;
+    }
+
+    .sharpest-segment-label {
+        font-size: 0.73rem;
+        font-weight: 800;
+        color: #94a3b8;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        margin-right: 2px;
+        white-space: nowrap;
+    }
+
+    .sharpest-seg-btns {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+    }
+
+    .sharpest-seg-btn {
+        border: 1px solid transparent;
+        background: rgba(30, 41, 59, 0.68);
+        color: #cbd5e1;
+        font-size: 0.76rem;
+        font-weight: 750;
+        padding: 4px 10px;
+        border-radius: 0.38rem;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        white-space: nowrap;
+    }
+
+    .sharpest-seg-btn:hover {
+        background: rgba(51, 65, 85, 0.92);
+        color: #ffffff;
+    }
+
+    .sharpest-seg-btn.is-active {
+        background: rgba(16, 185, 129, 0.22);
+        border-color: #2fbf71;
+        color: #a7f3d0;
+        box-shadow: 0 0 10px rgba(47, 191, 113, 0.25);
+    }
+
+    .sort-pill-btn.sort-stars-btn.is-active {
+        border: 1.5px solid #f59e0b;
+        background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(168, 85, 247, 0.18));
+        color: #fef3c7;
+        box-shadow: 0 0 12px rgba(245, 158, 11, 0.28);
+    }
+
+    .sort-pill-btn.sort-dt-btn {
+        border: 1px solid rgba(34, 197, 94, 0.38);
+        background: rgba(16, 185, 129, 0.10);
+        color: #d1fae5;
+    }
+
+    .sort-pill-btn.sort-dt-btn:hover {
+        border-color: #22c55e;
+        background: rgba(16, 185, 129, 0.20);
+        color: #ffffff;
+    }
+
+    .sort-pill-btn.sort-dt-btn.is-active {
+        border: 1.5px solid #22c55e;
+        background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(234, 179, 8, 0.20));
+        color: #ecfdf5;
+        box-shadow: 0 0 12px rgba(34, 197, 94, 0.32);
+    }
+
+    .dt-count-pill {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 1px 6px;
+        margin-left: 3px;
+        border-radius: 999px;
+        font-size: 0.68rem;
+        font-weight: 850;
+        background: rgba(15, 23, 42, 0.75);
+        border: 1px solid rgba(52, 211, 153, 0.45);
+        color: #6ee7b7;
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* Hide distracting blue question marks on the board; use mouseover + click-to-glossary instead */
+    .betsy-q-help {
+        display: none !important;
+    }
+
+    .glossary-hover-link {
+        color: inherit;
+        text-decoration: none;
+        cursor: help;
+        border-bottom: 1px dotted rgba(148, 163, 184, 0.45);
+        transition: color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .glossary-hover-link:hover {
+        color: #93c5fd;
+        border-bottom-color: #60a5fa;
+    }
+
+    /* Autocomplete Dropdown under Top-Left Search Box */
+    .board-autocomplete-dropdown {
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 0;
+        min-width: 440px;
+        max-width: min(560px, calc(100vw - 24px));
+        max-height: 410px;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        background: rgba(11, 17, 30, 0.99);
+        border: 1px solid rgba(56, 189, 248, 0.55);
+        border-radius: 10px;
+        box-shadow: 0 16px 38px rgba(0, 0, 0, 0.78);
+        z-index: 2500;
+        display: none;
+        padding: 5px;
+    }
+
+    .board-autocomplete-dropdown.is-open {
+        display: block;
+    }
+
+    .ac-item,
+    .board-ac-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 10px;
+        border-radius: 7px;
+        color: #f1f5f9;
+        text-decoration: none;
+        font-size: 0.79rem;
+        cursor: pointer;
+        transition: background 0.12s ease;
+    }
+
+    .ac-item:hover,
+    .ac-item.is-Highlighted,
+    .board-ac-item:hover,
+    .board-ac-item.is-active {
+        background: rgba(56, 189, 248, 0.18);
+    }
+
+    .ac-item-left {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        overflow: hidden;
+    }
+
+    .ac-item-sport,
+    .board-ac-sport {
+        font-size: 0.65rem;
+        font-weight: 800;
+        padding: 1px 5px;
+        margin-right: 6px;
+        border-radius: 4px;
+        background: rgba(16, 185, 129, 0.2);
+        color: #6ee7b7;
+        border: 1px solid rgba(16, 185, 129, 0.45);
+        flex-shrink: 0;
+    }
+
+    .ac-item-matchup,
+    .board-ac-matchup {
+        font-weight: 700;
+        color: #f8fafc;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .board-ac-team-hit {
+        color: #38bdf8;
+        font-weight: 850;
+    }
+
+    .board-ac-side-tag {
+        font-size: 0.60rem;
+        font-weight: 850;
+        text-transform: uppercase;
+        padding: 1px 4px;
+        border-radius: 3px;
+        margin-left: 5px;
+        flex-shrink: 0;
+        letter-spacing: 0.03em;
+    }
+
+    .board-ac-side-road {
+        background: rgba(16, 185, 129, 0.2);
+        color: #6ee7b7;
+        border: 1px solid rgba(16, 185, 129, 0.45);
+    }
+
+    .board-ac-side-home {
+        background: rgba(245, 158, 11, 0.2);
+        color: #fcd34d;
+        border: 1px solid rgba(245, 158, 11, 0.45);
+    }
+
+    .ac-item-right,
+    .board-ac-meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+        font-size: 0.7rem;
+        color: #94a3b8;
+        white-space: nowrap;
+    }
+
+    .board-ac-empty {
+        padding: 10px 12px;
+        font-size: 0.77rem;
+        color: #94a3b8;
+        text-align: center;
+    }
+
+    .board-ac-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 4px;
+        padding: 7px 10px;
+        border-top: 1px solid rgba(51, 65, 85, 0.75);
+        font-size: 0.73rem;
+        color: #94a3b8;
+    }
+
+    .board-ac-footer a,
+    .board-ac-footer button {
+        color: #60a5fa;
+        font-weight: 800;
+        text-decoration: none;
+        background: none;
+        border: none;
+        padding: 0;
+        cursor: pointer;
+        font-size: 0.73rem;
+    }
+
+    .board-ac-footer a:hover,
+    .board-ac-footer button:hover {
+        text-decoration: underline;
+        color: #93c5fd;
+    }
+
+    .board-cross-week-hint {
+        margin: 0 0 10px;
+        padding: 10px 14px;
+        border-radius: 8px;
+        background: rgba(30, 58, 138, 0.32);
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        color: #e2e8f0;
+        font-size: 0.83rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+
+    /* Top-Right Dual Gap Stack (Total Gap + Avg Gap / Source) */
+    .gap-dual-stack {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 2px;
+        line-height: 1.15;
+        border-bottom: none !important;
+    }
+
+    .gap-total-lbl {
+        font-size: 0.64rem;
+        font-weight: 700;
+        color: #94a3b8;
+        text-transform: uppercase;
+        margin-right: 2px;
+    }
+
+    .gap-avg-pill {
+        font-size: 0.68rem;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        color: #cbd5e1;
+        background: rgba(15, 23, 42, 0.78);
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        border-radius: 4px;
+        padding: 1px 5px;
+        white-space: nowrap;
+    }
+
+    .gap-total-line {
+        font-size: 0.86rem;
+        font-weight: 850;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.01em;
+    }
+
+    .gap-total-line .gap-lbl {
+        font-size: 0.64rem;
+        font-weight: 700;
+        color: #94a3b8;
+        text-transform: uppercase;
+        margin-right: 3px;
+    }
+
+    .gap-avg-line {
+        font-size: 0.72rem;
+        font-weight: 750;
+        font-variant-numeric: tabular-nums;
+        opacity: 0.9;
+    }
+
+    .gap-avg-line .gap-lbl {
+        font-size: 0.61rem;
+        font-weight: 650;
+        color: #94a3b8;
+        text-transform: uppercase;
+        margin-right: 3px;
+    }
+
+    /* Cascading Pressure from 50% Centerline White Text */
+    .cas-white-text {
+        color: #ffffff !important;
+        font-size: 0.70rem !important;
+        font-weight: 800 !important;
+        letter-spacing: -0.01em !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65) !important;
+    }
+
+    .cas-white-outside {
+        position: absolute;
+        top: 50%;
+        transform: translateY(-50%);
+        color: #ffffff !important;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.68rem !important;
+        font-weight: 800 !important;
+        letter-spacing: -0.02em !important;
+        white-space: nowrap !important;
+        max-width: 47%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        z-index: 3;
+        pointer-events: none;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8) !important;
+    }
+
+    /* Compact [B] Thresholds Legend Table to the Right of Sport Icons */
+    .deck-sport-with-legend {
+        display: flex;
+        align-items: stretch;
+        gap: 12px;
+        width: 100%;
+    }
+
+    .deck-sport-with-legend .sport-deck-container {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    .sport-b-legend-card {
+        flex: 0 0 auto;
+        background: rgba(15, 23, 42, 0.88);
+        border: 1px solid rgba(47, 191, 113, 0.32);
+        border-radius: 0.65rem;
+        padding: 5px 10px;
+        text-decoration: none;
+        color: #e2e8f0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .sport-b-legend-card:hover {
+        border-color: #2fbf71;
+        box-shadow: 0 0 12px rgba(47, 191, 113, 0.22);
+    }
+
+    .sport-b-legend-title {
+        font-size: 0.65rem;
+        font-weight: 800;
+        color: #86efac;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        margin-bottom: 3px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+    }
+
+    .sport-b-legend-grid {
+        display: grid;
+        grid-template-columns: repeat(3, auto);
+        gap: 2px 10px;
+        font-size: 0.68rem;
+        line-height: 1.3;
+        white-space: nowrap;
+    }
+
+    .sport-b-legend-grid strong {
+        color: #6ee7b7;
+        font-weight: 800;
+    }
+
+    .sport-b-legend-grid em {
+        color: #94a3b8;
+        font-style: normal;
+        font-size: 0.64rem;
+    }
+
+    /* Directional [B] Composite Score Badge Inside Bottom Side Buttons + Corner AI Score Box */
+    .prediction-actions.prediction-actions-3col {
+        display: grid !important;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto !important;
+        gap: 5px !important;
+        align-items: stretch !important;
+        margin-top: 7px !important;
+    }
+
+    .prediction-actions-3col .prediction-button {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 4px !important;
+        padding: 3px 6px !important;
+        min-width: 0 !important;
+    }
+
+    .prediction-button.has-b-green-outline {
+        border: 1.5px solid #22c55e !important;
+        background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(15, 23, 42, 0.88)) !important;
+        box-shadow: 0 0 10px rgba(34, 197, 94, 0.26) !important;
+        color: #f8fafc !important;
+    }
+
+    .pred-btn-label,
+    .btn-side-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-weight: 750;
+        min-width: 0;
+        flex: 1 1 auto;
+        text-align: left;
+    }
+
+    .btn-b-score,
+    .btn-b-score-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        font-size: 0.68rem;
+        font-weight: 850;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.15;
+        cursor: pointer;
+        flex-shrink: 0;
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        background: rgba(15, 23, 42, 0.78);
+        color: #cbd5e1;
+    }
+
+    .btn-b-score-pill:hover {
+        border-color: #60a5fa;
+        transform: translateY(-1px);
+    }
+
+    .prediction-button.has-b-green-outline .btn-b-score-pill,
+    .btn-b-score-pill.comp-elite,
+    .btn-b-score-pill.comp-strong,
+    .btn-b-score-pill.comp-solid,
+    .btn-b-score.comp-elite,
+    .btn-b-score.comp-strong {
+        border-color: rgba(34, 197, 94, 0.65);
+        background: rgba(16, 185, 129, 0.22);
+        color: #a7f3d0;
+    }
+
+    .btn-b-score-pill .betsy-comp-icon {
+        width: 0.86rem !important;
+        height: 0.86rem !important;
+        font-size: 0.56rem !important;
+        margin-right: 1px !important;
+    }
+
+    .ai-score-corner-box {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        padding: 0 8px;
+        min-height: 1.85rem;
+        border-radius: 6px;
+        font-size: 0.70rem;
+        font-weight: 850;
+        font-variant-numeric: tabular-nums;
+        text-decoration: none !important;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        flex-shrink: 0;
+    }
+
+    .ai-score-corner-box.ai-box-elite {
+        background: linear-gradient(135deg, rgba(234, 179, 8, 0.28), rgba(16, 185, 129, 0.25));
+        color: #fef08a;
+        border: 1.5px solid #facc15;
+        box-shadow: 0 0 10px rgba(234, 179, 8, 0.32);
+    }
+
+    .ai-score-corner-box.ai-box-strong {
+        background: rgba(16, 185, 129, 0.22);
+        color: #6ee7b7;
+        border: 1px solid rgba(16, 185, 129, 0.55);
+    }
+
+    .ai-score-corner-box.ai-box-scored {
+        background: rgba(59, 130, 246, 0.20);
+        color: #93c5fd;
+        border: 1px solid rgba(59, 130, 246, 0.45);
+    }
+
+    .ai-score-corner-box.ai-box-empty {
+        background: rgba(30, 41, 59, 0.78);
+        color: #cbd5e1;
+        border: 1px dashed rgba(148, 163, 184, 0.45);
+    }
+
+    .ai-score-corner-box:hover {
+        transform: translateY(-1px);
+        border-color: #60a5fa;
+        color: #ffffff;
+        box-shadow: 0 0 10px rgba(59, 130, 246, 0.35);
+    }
+
+    /* Mobile-First Responsive Layout for Top Control Bar, Autocomplete, Cascading Bars & 3-Col Buttons */
+    @media (max-width: 767px) {
+        #board-team-search {
+            flex: 1 1 100% !important;
+            max-width: 100% !important;
+            min-width: 0 !important;
+            height: 40px !important;
+        }
+
+        .board-search-input {
+            font-size: 16px !important;
+        }
+
+        .board-search-kbd,
+        .sport-b-legend-card,
+        .desktop-only-control {
+            display: none !important;
+        }
+
+        .board-autocomplete-dropdown {
+            min-width: 0 !important;
+            width: 100% !important;
+            max-width: calc(100vw - 20px) !important;
+            max-height: 55vh !important;
+        }
+
+        .board-ac-item,
+        .ac-item {
+            min-height: 42px;
+            padding: 8px 10px;
+            flex-wrap: wrap;
+            gap: 4px 8px;
+        }
+
+        .board-ac-meta,
+        .ac-item-right {
+            font-size: 0.68rem;
+        }
+
+        .sort-pill-group {
+            width: 100% !important;
+            gap: 6px !important;
+        }
+
+        .sharpest-segment-wrap {
+            width: 100% !important;
+            justify-content: space-between !important;
+            padding: 4px 6px !important;
+            box-sizing: border-box !important;
+        }
+
+        .sharpest-segment-label {
+            font-size: 0.67rem !important;
+            margin-right: 2px !important;
+        }
+
+        .sharpest-seg-btns {
+            flex: 1 1 auto !important;
+            display: grid !important;
+            grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+            gap: 3px !important;
+        }
+
+        .sharpest-seg-btn {
+            padding: 6px 3px !important;
+            font-size: 0.71rem !important;
+            text-align: center !important;
+            min-height: 32px;
+        }
+
+        .sort-pill-group>.sort-pill-btn {
+            flex: 1 1 auto !important;
+            justify-content: center !important;
+            min-height: 36px !important;
+            padding: 5px 8px !important;
+            font-size: 0.73rem !important;
+        }
+
+        .sort-pill-group>select.compact-select {
+            flex: 1 1 auto !important;
+            min-height: 36px !important;
+            font-size: 0.76rem !important;
+        }
+
+        .scale-0-100-row {
+            height: 24px !important;
+        }
+
+        .cas-white-text {
+            font-size: 0.67rem !important;
+        }
+
+        .cas-white-outside {
+            font-size: 0.64rem !important;
+            max-width: 48% !important;
+        }
+
+        .prediction-actions.prediction-actions-3col {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto !important;
+            gap: 5px !important;
+        }
+
+        .prediction-actions-3col .prediction-button {
+            min-height: 40px !important;
+            padding: 4px 6px !important;
+            font-size: 0.74rem !important;
+        }
+
+        .ai-score-corner-box {
+            min-height: 40px !important;
+            padding: 0 9px !important;
+            font-size: 0.73rem !important;
+        }
+    }
+
+    @media (max-width: 390px) {
+        .sharpest-segment-label {
+            display: none !important;
+        }
+
+        .prediction-actions-3col .prediction-button {
+            padding: 4px 5px !important;
+            font-size: 0.70rem !important;
+        }
+
+        .btn-b-score,
+        .btn-b-score-pill {
+            font-size: 0.62rem !important;
+            padding: 1px 3px !important;
+        }
+
+        .ai-score-corner-box {
+            padding: 0 7px !important;
+            font-size: 0.69rem !important;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <form id="board-filter-form" class="board-filter-form" method="get">
+        {% if is_vip_preview %}
+        <input type="hidden" name="preview" value="vip">
+        {% elif is_public_paid_preview %}
+        <input type="hidden" name="preview" value="public_paid">
+        {% endif %}
+        {% if is_actionable_filter %}
+        <input type="hidden" name="filter" value="actionable">
+        <input type="hidden" name="within" value="{{ within_minutes }}">
+        {% elif is_decision_tree_filter %}
+        <input type="hidden" name="filter" value="decision_tree">
+        <input type="hidden" name="ruleset" value="{{ selected_ruleset|default:'default' }}">
+        {% elif is_vsin_filter %}
+        <input type="hidden" name="filter" value="vsin">
+        {% elif is_ai_filter %}
+        <input type="hidden" name="filter" value="ai">
+        {% if not is_beta %}
+        <input type="hidden" name="ai_thresh" value="{{ selected_ai_thresh|default:'7.8' }}">
+        {% endif %}
+        {% elif is_top_signal_filter %}
+        <input type="hidden" name="filter" value="top_signal">
+        <input type="hidden" name="thresh" value="{{ selected_thresh_key }}">
+        {% elif is_combined_filter %}
+        <input type="hidden" name="filter" value="combined">
+        {% elif is_per_source_filter %}
+        <input type="hidden" name="filter" value="per_source">
+        {% endif %}
+
+        <!-- Hidden primary state inputs -->
+        <input type="hidden" name="sport" id="board-sport-input" value="{{ selected_sport }}">
+        <input type="hidden" name="sort" id="board-sort-input" value="{{ selected_sort }}">
+        {% if is_historical %}
+        <input type="hidden" name="days" id="board-days-input" value="{{ selected_days }}">
+        {% elif not is_live_board %}
+        <input type="hidden" name="date" id="board-date-input" value="{{ selected_date }}">
+        {% endif %}
+
+        <!-- TOP CONTROL BAR UNDER MENU: Search (Top-Left, with Autocomplete) + Quick Sorts + Date Picker + Sport Buttons & [B] Legend -->
+        <div class="board-control-deck" style="margin-top: 2px;">
+            <div class="hero-top-bar" style="display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;">
+                <!-- 1. Search Box at Very Top Left with Fast Home/Road Team Autocomplete -->
+                <div class="hero-search-prominent"
+                    style="flex: 0 1 285px; min-width: 240px; max-width: 330px; margin-left: 0 !important;">
+                    <div class="board-search-wrap" id="board-team-search" style="width: 100%;">
+                        <span class="board-search-icon" aria-hidden="true">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                        </span>
+                        <input type="search" id="board-search-input" name="q" class="board-search-input"
+                            placeholder="Search Road or Home team (city, mascot)..."
+                            value="{{ search_query|default:'' }}" autocomplete="off" spellcheck="false"
+                            aria-label="Search Road or Home teams across this week"
+                            data-autocomplete-url="{% url 'board_game_autocomplete' %}">
+                        <div class="board-search-actions">
+                            <span class="board-search-badge" id="board-search-count" style="display: none;"></span>
+                            <kbd class="board-search-kbd" id="board-search-kbd" title="Press / to search">/</kbd>
+                            <button type="button" id="board-search-clear" class="board-search-clear"
+                                onclick="clearBoardSearch()" title="Clear search (Esc)" aria-label="Clear search"
+                                style="display: {% if search_query %}flex{% else %}none{% endif %};">&times;</button>
+                        </div>
+                        <div id="board-autocomplete-dropdown" class="board-autocomplete-dropdown" role="listbox"
+                            aria-label="Matching Road and Home team games"></div>
+                    </div>
+                </div>
+
+                <!-- 2. Quick Sort Keys: Sharpest [Sides | MLs | Totals | Team Total] + Most Stars Aligned + AI Sorts + Starting Soon + Date Picker -->
+                <div class="sort-pill-group" role="tablist" aria-label="Quick Sorts"
+                    style="display: inline-flex; align-items: center; gap: 0.42rem; flex-wrap: wrap;">
+                    <div class="sharpest-segment-wrap" role="group" aria-label="Sharpest Market Sort">
+                        <span class="sharpest-segment-label">Sharpest:</span>
+                        <div class="sharpest-seg-btns">
+                            <button type="button"
+                                class="sharpest-seg-btn {% if selected_sort == 'spread' or selected_sort == 'sharp_sides' or selected_sort == 'sides' %}is-active{% endif %}"
+                                onclick="selectBoardSort('spread')" title="Sort by sharpest Sides (Spread) market gap">
+                                Sides
+                            </button>
+                            <button type="button"
+                                class="sharpest-seg-btn {% if selected_sort == 'moneyline' or selected_sort == 'sharp_ml' %}is-active{% endif %}"
+                                onclick="selectBoardSort('moneyline')"
+                                title="Sort by sharpest Moneylines (ML) market gap">
+                                MLs
+                            </button>
+                            <button type="button"
+                                class="sharpest-seg-btn {% if selected_sort == 'total' or selected_sort == 'sharp_total' %}is-active{% endif %}"
+                                onclick="selectBoardSort('total')"
+                                title="Sort by sharpest Game Totals (Over/Under) market gap">
+                                Totals
+                            </button>
+                            <button type="button"
+                                class="sharpest-seg-btn {% if selected_sort == 'team_total' or selected_sort == 'total_combined' or selected_sort == 'sharp_team_total' %}is-active{% endif %}"
+                                onclick="selectBoardSort('team_total')"
+                                title="Sort by sharpest Team Total (Combined Side + Total) gap">
+                                Team Total
+                            </button>
+                        </div>
+                    </div>
+
+                    <button type="button"
+                        class="sort-pill-btn sort-stars-btn {% if selected_sort == 'stars_aligned' or selected_sort == 'composite' or selected_sort == 'composite_score' %}is-active{% endif %}"
+                        onclick="selectBoardSort('stars_aligned')"
+                        title="Ranks by highest single-market [B] Composite Score, then Combined Side + ML, then Combined Side + Total{% if is_historical %} — Settled Record: {{ summary.stars_aligned_wins|default:0 }}W-{{ summary.stars_aligned_losses|default:0 }}L ({{ summary.stars_aligned_pct|default:'0.0%' }}){% endif %}">
+                        <span class="sort-icon">⭐</span>
+                        <span class="sort-label">Most Stars Aligned</span>
+                        {% if is_historical %}
+                        <span class="dt-count-pill">{{ summary.stars_aligned_wins|default:0 }}W-{{
+                            summary.stars_aligned_losses|default:0 }}L</span>
+                        {% endif %}
+                    </button>
+
+                    {% if not is_public_paid %}
+                    <button type="button"
+                        class="sort-pill-btn sort-dt-btn {% if is_decision_tree_filter %}is-active{% endif %}"
+                        onclick="toggleDecisionTreeFilter()"
+                        aria-pressed="{% if is_decision_tree_filter %}true{% else %}false{% endif %}"
+                        title="{% if is_decision_tree_filter %}Showing Decision Tree plays — click to show all games{% else %}Filter validated Machine Learning Decision Tree plays (Multi-Sport, Health Dog, Tennis, NBA/Euro &amp; PP){% endif %}">
+                        <span class="sort-icon">🌳</span>
+                        <span class="sort-label">Decision Trees</span>
+                        {% if is_historical %}
+                        <span class="dt-count-pill">{{ summary.decision_tree_wins|default:0 }}W-{{
+                            summary.decision_tree_losses|default:0 }}L</span>
+                        {% else %}
+                        <span class="dt-count-pill">{{ summary.decision_tree_game_count|default:0 }}</span>
+                        {% endif %}
+                    </button>
+                    {% endif %}
+
+                    <div class="sharpest-segment-wrap desktop-only-control" role="group" aria-label="AI Score Sorts">
+                        <span class="sharpest-segment-label">🤖 AI:</span>
+                        <div class="sharpest-seg-btns">
+                            <button type="button"
+                                class="sharpest-seg-btn {% if selected_sort == 'ai_single' %}is-active{% endif %}"
+                                onclick="selectBoardSort('ai_single')"
+                                title="Highest single AI model score across all providers">
+                                Single Model
+                            </button>
+                            <button type="button"
+                                class="sharpest-seg-btn {% if selected_sort == 'ai_top3' or selected_sort == 'ai_score' %}is-active{% endif %}"
+                                onclick="selectBoardSort('ai_top3')"
+                                title="Highest average score across the sport's Top-3 Pearson-R AI models">
+                                Avg Top-3 R
+                            </button>
+                            <button type="button"
+                                class="sharpest-seg-btn {% if selected_sort == 'ai_fades' %}is-active{% endif %}"
+                                onclick="selectBoardSort('ai_fades')"
+                                title="Best AI Fades — games graded < 3.5 where fading the low-rated side performs strongly">
+                                Best Fades (&lt;3.5)
+                            </button>
+                        </div>
+                    </div>
+
+                    <button type="button"
+                        class="sort-pill-btn {% if selected_sort == 'starting_soon' or selected_sort == 'time' %}is-active{% endif %}"
+                        onclick="selectBoardSort('starting_soon')"
+                        title="Upcoming games ordered by soonest confirmed kickoff time">
+                        <span class="sort-icon">⏰</span>
+                        <span class="sort-label">Starting Soon</span>
+                    </button>
+
+                    <!-- 3. Date Picker immediately to the right of Starting Soon -->
+                    {% if not is_live_board %}
+                    <select aria-label="Select Date" class="compact-select"
+                        onchange="{% if is_historical %}onDaysChange(this){% else %}onDateChange(this){% endif %}"
+                        style="height: 36px; padding: 0 10px; border-radius: 8px; background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(148, 163, 184, 0.32); color: #f8fafc; font-weight: 700; font-size: 0.8rem; cursor: pointer;">
+                        {% if is_historical %}
+                        {% for val, label in days_choices %}
+                        <option value="{{ val }}" {% if val==selected_days %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                        {% else %}
+                        {% for iso_val, label_val in date_choices %}
+                        <option value="{{ iso_val }}" {% if iso_val==selected_date %}selected{% endif %}>{{ label_val }}
+                        </option>
+                        {% endfor %}
+                        {% endif %}
+                    </select>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- ROW 2: Sport Selector Buttons (Left) + Historical [B] Thresholds Legend Table (Right) -->
+            <div class="deck-row deck-sport-row" style="margin-top: 8px;">
+                <div class="deck-sport-with-legend">
+                    <div class="sport-deck-container">
+                        <div class="sport-deck" role="tablist" aria-label="Select Sport">
+                            {% for card in sport_cards %}
+                            <button type="button" class="sport-card-btn {% if card.is_active %}is-active{% endif %}"
+                                onclick="selectBoardSport('{{ card.code }}')" data-sport="{{ card.code }}"
+                                title="Filter {{ card.label }} games">
+                                <span class="sport-card-icon-wrap" style="color: {{ card.icon_color }};">
+                                    {% include "sports/icons/sport_icon.html" with icon=card.icon %}
+                                </span>
+                                <span class="sport-card-label">{{ card.label }}</span>
+                            </button>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"
+                        class="sport-b-legend-card"
+                        title="Backtested >60% Pre-AI [B] Composite Score Floors (34,247 graded markets) — Click to open full Glossary breakdown">
+                        <div class="sport-b-legend-title">
+                            <span><span class="betsy-icon"
+                                    style="width: 0.85rem; height: 0.85rem; font-size: 0.55rem; margin-right: 3px;">B</span>
+                                Pre-AI &gt;60% Floors</span>
+                            <span style="color: #6ee7b7;">Glossary →</span>
+                        </div>
+                        <div class="sport-b-legend-grid">
+                            <span>NFL/NBA: <strong>≥44</strong> <em>(62.6%)</em></span>
+                            <span>NHL ML: <strong>≥36</strong> <em>(62.4%)</em></span>
+                            <span>Totals: <strong>≥50</strong> <em>(60.1%)</em></span>
+                            <span>MLB/CBB: <strong>≥50</strong> <em>(60.6%)</em></span>
+                            <span>CFB: <strong>≥53</strong> <em>(66.7%)</em></span>
+                            <span>5+ Books: <strong>≥54</strong> <em>(64.6%)</em></span>
+                        </div>
+                    </a>
+                </div>
+            </div>
+
+            {% if is_beta %}
+            <div class="deck-row deck-controls-row" style="margin-top: 6px;">
+                <div class="refinements-group">
+                    <label class="compact-filter-label"
+                        title="Minimum independent sportsbook feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as DK, Circa, Pikkit, Covers, SBD, or PP).">
+                        <span class="filter-tag">Sources:<span class="betsy-q-help betsy-q-left" tabindex="0"
+                                data-tip="Minimum independent sportsbook feeds reporting splits for a game (e.g., 3+ requires at least 3 books such as DK, Circa, Pikkit, Covers, SBD, or PP).">?</span></span>
+                        <select id="min-sources-select" name="min_sources" class="compact-select"
+                            onchange="submitBoardFilterForm(this)">
+                            {% for count in min_source_choices %}
+                            <option value="{{ count }}" {% if count==selected_min_sources %}selected{% endif %}>{{ count
+                                }}+</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    {% if is_historical %}
+                    <label class="compact-filter-label"
+                        title="Minimum Cash % minus Tickets % divergence threshold required to count as a Top Signal.">
+                        <span class="filter-tag">Gap:<span class="betsy-q-help" tabindex="0"
+                                data-tip="Minimum Cash % minus Tickets % divergence threshold required to count as a Top Signal.">?</span></span>
+                        <select name="thresh" class="compact-select" onchange="submitBoardFilterForm(this)">
+                            {% for key, label in top_signal_choices %}
+                            <option value="{{ key }}" {% if key==selected_thresh_key %}selected{% endif %}>{{ label }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label class="compact-filter-label"
+                        title="Cumulative Gap summed across all reporting sportsbooks on the Spread/ML or Total.">
+                        <span class="filter-tag">Combined:<span class="betsy-q-help" tabindex="0"
+                                data-tip="Cumulative Gap summed across all reporting sportsbooks on the Spread/ML or Total.">?</span></span>
+                        <select name="top_threshold" class="compact-select" onchange="submitBoardFilterForm(this)">
+                            {% for key, label in top_threshold_choices %}
+                            <option value="{{ key }}" {% if key==selected_top_threshold %}selected{% endif %}>{{ label
+                                }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    {% else %}
+                    <label class="compact-filter-label"
+                        title="Cumulative Gap threshold across all reporting sportsbooks.">
+                        <span class="filter-tag">Top Gap:<span class="betsy-q-help" tabindex="0"
+                                data-tip="Cumulative Gap threshold across all reporting sportsbooks.">?</span></span>
+                        <select name="top_threshold" class="compact-select" onchange="submitBoardFilterForm(this)">
+                            {% for key, label in top_threshold_choices %}
+                            <option value="{{ key }}" {% if key==selected_top_threshold %}selected{% endif %}>{{ label
+                                }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    {% endif %}
+                    <label class="compact-filter-label"
+                        title="Average Cash % minus Tickets % gap per reporting bookmaker (Combined Gap divided by number of sources).">
+                        <span class="filter-tag">Avg/Src:<span class="betsy-q-help" tabindex="0"
+                                data-tip="Average Cash % minus Tickets % gap per reporting bookmaker (Combined Gap divided by number of sources).">?</span></span>
+                        <select name="per_source_thresh" class="compact-select" onchange="submitBoardFilterForm(this)">
+                            {% for key, label in per_source_threshold_choices %}
+                            <option value="{{ key }}" {% if key==selected_per_source_thresh %}selected{% endif %}>{{
+                                label }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label class="compact-filter-label ai-accent-label"
+                        title="Select which AI provider or MoE composite score to evaluate on historical markets.">
+                        <span class="filter-tag">🤖 Model:<span class="betsy-q-help" tabindex="0"
+                                data-tip="Select which AI provider or MoE composite score to evaluate on historical markets.">?</span></span>
+                        <select name="ai_model" class="compact-select ai-accent-select"
+                            onchange="submitBoardFilterForm(this)">
+                            {% for val, label in ai_model_choices %}
+                            <option value="{{ val }}" {% if val==selected_ai_model %}selected{% endif %}>{{ label }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label class="compact-filter-label ai-accent-label"
+                        title="Minimum 0-10 AI evaluation score cutoff (7.77+ = flagship high-conviction tier).">
+                        <span class="filter-tag">🎯 Thresh:<span class="betsy-q-help betsy-q-right" tabindex="0"
+                                data-tip="Minimum 0-10 AI evaluation score cutoff (7.77+ = flagship high-conviction tier).">?</span></span>
+                        <select name="ai_thresh" class="compact-select ai-accent-select"
+                            onchange="submitBoardFilterForm(this)">
+                            {% for val, label in ai_thresh_choices %}
+                            <option value="{{ val }}" {% if val==selected_ai_thresh_str %}selected{% endif %}>{{ label
+                                }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                </div>
+            </div>
+            {% else %}
+            <input type="hidden" name="top_threshold" value="{{ selected_top_threshold }}">
+            <input type="hidden" name="thresh" value="{{ selected_thresh_key }}">
+            <input type="hidden" name="per_source_thresh" value="{{ selected_per_source_thresh }}">
+            {% endif %}
+        </div>
+    </form>
+</section>
+
+<!-- Full-screen Loading Spinner Overlay -->
+<div id="board-loading-overlay" class="board-loading-overlay" aria-hidden="true">
+    <div class="board-loading-spinner"></div>
+    <div class="board-loading-text">Refreshing data...</div>
+</div>
+
+<script>
+    function showBoardLoading() {
+        const btn = document.getElementById('refresh-btn');
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = `<span class="spinner-icon"></span> Loading...`;
+            btn.classList.add('is-loading');
+        }
+        const overlay = document.getElementById('board-loading-overlay');
+        if (overlay) {
+            overlay.classList.add('is-active');
+            overlay.setAttribute('aria-hidden', 'false');
+        }
+    }
+
+    function submitBoardFilterForm(selectEl) {
+        showBoardLoading();
+        const form = selectEl && selectEl.form ? selectEl.form : document.getElementById('board-filter-form');
+        if (form) {
+            form.submit();
+        }
+    }
+
+    function selectBoardSport(sportCode) {
+        const sportInput = document.getElementById('board-sport-input');
+        if (sportInput) sportInput.value = sportCode;
+        const majorSports = new Set(["WNBA", "NBA", "NHL", "MLB", "NFL", "CFB", "UFC", "MLS", "XFB", "ALL"]);
+        const minSourcesSelect = document.getElementById('min-sources-select');
+        if (minSourcesSelect && !majorSports.has(sportCode.toUpperCase())) {
+            minSourcesSelect.value = "1";
+        }
+        const form = document.getElementById('board-filter-form');
+        if (form) {
+            showBoardLoading();
+            form.submit();
+        }
+    }
+
+    function selectBoardDate(dateVal) {
+        const dateInput = document.getElementById('board-date-input');
+        const daysInput = document.getElementById('board-days-input');
+        if (dateInput) dateInput.value = dateVal;
+        if (daysInput) daysInput.value = dateVal;
+        if (dateVal === 'nfl_week' || dateVal === 'nfl_thu_sun' || dateVal.startsWith('nfl_')) {
+            const sportInput = document.getElementById('board-sport-input');
+            if (sportInput && (!sportInput.value || sportInput.value === 'ALL')) {
+                sportInput.value = 'NFL';
+            }
+        }
+        const form = document.getElementById('board-filter-form');
+        if (form) {
+            showBoardLoading();
+            form.submit();
+        }
+    }
+
+    function selectBoardSort(sortKey) {
+        if (!sortKey) return;
+        const sortInput = document.getElementById('board-sort-input');
+        if (sortInput) sortInput.value = sortKey;
+        const form = document.getElementById('board-filter-form');
+        if (form) {
+            showBoardLoading();
+            form.submit();
+        }
+    }
+
+    function toggleDecisionTreeFilter(forceEnable) {
+        const form = document.getElementById('board-filter-form');
+        if (!form) {
+            const url = new URL(window.location.href);
+            const cur = url.searchParams.get('filter') === 'decision_tree';
+            const nextState = typeof forceEnable === 'boolean' ? forceEnable : !cur;
+            if (nextState) {
+                url.searchParams.set('filter', 'decision_tree');
+            } else {
+                url.searchParams.delete('filter');
+                url.searchParams.delete('ruleset');
+            }
+            window.location.assign(url.toString());
+            return;
+        }
+        const existingFilter = form.querySelector('input[name="filter"]');
+        const isCurrentlyDt = existingFilter && existingFilter.value === 'decision_tree';
+        const shouldEnable = typeof forceEnable === 'boolean' ? forceEnable : !isCurrentlyDt;
+        form.querySelectorAll('input[name="filter"], input[name="within"], input[name="ruleset"]').forEach(el => el.remove());
+        if (shouldEnable) {
+            const fi = document.createElement('input');
+            fi.type = 'hidden';
+            fi.name = 'filter';
+            fi.value = 'decision_tree';
+            form.appendChild(fi);
+        }
+        showBoardLoading();
+        form.submit();
+    }
+
+    function clearBoardSearch() {
+        const searchInput = document.getElementById('board-search-input');
+        if (searchInput) {
+            searchInput.value = '';
+            searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+            searchInput.focus();
+            const url = new URL(window.location.href);
+            if (url.searchParams.has('q')) {
+                url.searchParams.delete('q');
+                window.location.assign(url.toString());
+            }
+        }
+    }
+
+    function onDateChange(selectEl) {
+        if (!selectEl || !selectEl.value) return;
+        selectBoardDate(selectEl.value);
+    }
+
+    function onDaysChange(selectEl) {
+        if (!selectEl || !selectEl.value) return;
+        selectBoardDate(selectEl.value);
+    }
+
+    function onSportChange(selectEl) {
+        if (!selectEl || !selectEl.value) return;
+        selectBoardSport(selectEl.value);
+    }
+
+    function toggleVsinExpand(btn) {
+        if (!btn) return;
+        const container = btn.closest('.vsin-collapsible');
+        if (!container) return;
+        const isExpanded = container.classList.toggle('is-expanded');
+        const count = btn.getAttribute('data-vsin-count') || '';
+        const textSpan = btn.querySelector('.vsin-toggle-text');
+        const iconSpan = btn.querySelector('.vsin-toggle-icon');
+        if (isExpanded) {
+            if (textSpan) textSpan.textContent = 'See less';
+            if (iconSpan) iconSpan.textContent = '▴';
+            btn.setAttribute('aria-expanded', 'true');
+        } else {
+            if (textSpan) textSpan.textContent = count ? `See more (${count})` : 'See more';
+            if (iconSpan) iconSpan.textContent = '▾';
+            btn.setAttribute('aria-expanded', 'false');
+        }
+    }
+
+    function checkVsinCollapsibles() {
+        document.querySelectorAll('.vsin-collapsible').forEach(el => {
+            const body = el.querySelector('.vsin-collapsible-body');
+            const btn = el.querySelector('.vsin-toggle-expand');
+            if (!body) return;
+            if (body.scrollHeight <= 128) {
+                if (btn) btn.style.display = 'none';
+                body.classList.add('no-fade');
+            } else {
+                if (btn) btn.style.display = '';
+                body.classList.remove('no-fade');
+            }
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        const filterForm = document.getElementById('board-filter-form');
+        if (filterForm) {
+            filterForm.addEventListener('submit', function () {
+                showBoardLoading();
+            });
+        }
+        checkVsinCollapsibles();
+    });
+
+    function triggerRefreshScores(btn) {
+        if (!btn) btn = document.getElementById('refresh-scores-btn');
+        const originalText = btn ? btn.innerHTML : '⚡ Refresh Scores';
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = `<span class="spinner-icon"></span> Updating Scores...`;
+        }
+        showBoardLoading();
+
+        const sportInput = document.getElementById('board-sport-input');
+        const dateInput = document.getElementById('board-date-input');
+        const sport = sportInput ? sportInput.value : 'ALL';
+        const date = dateInput ? dateInput.value : '';
+
+        const formData = new FormData();
+        formData.append('sport', sport);
+        if (date) formData.append('date', date);
+
+        let csrfToken = '';
+        const cookieMatch = document.cookie.match(/csrftoken=([^;]+)/);
+        if (cookieMatch) csrfToken = cookieMatch[1];
+
+        fetch('{% url "refresh_live_scores" %}', {
+            method: 'POST',
+            headers: {
+                'X-CSRFToken': csrfToken,
+            },
+            body: formData
+        })
+            .then(r => r.json())
+            .then(data => {
+                if (data.status === 'ok') {
+                    window.location.reload();
+                } else {
+                    alert('Error updating scores: ' + (data.error || 'Unknown error'));
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = originalText;
+                    }
+                    const overlay = document.getElementById('board-loading-overlay');
+                    if (overlay) overlay.classList.remove('is-active');
+                }
+            })
+            .catch(err => {
+                console.error(err);
+                window.location.reload();
+            });
+    }
+</script>
+
+{% if is_beta %}
+<section class="metric-grid metric-grid-5" aria-label="Board summary">
+    <div class="metric">
+        <div class="metric-label">Games</div>
+        <div class="metric-value">{{ summary.game_count }}</div>
+        <div class="metric-detail">{{ summary.market_count }} priced markets</div>
+    </div>
+    <div class="metric">
+        <div class="metric-label">🌳 Decision Tree Record <span class="betsy-q-help" tabindex="0"
+                data-tip="Settled W-L record for markets triggering a validated Machine Learning Decision Tree leaf (Multi-Sport, Health Dog, Tennis, or Symmetrized PP)."
+                title="Settled W-L record for validated Machine Learning Decision Tree leaves.">?</span></div>
+        <div class="metric-value">{{ summary.decision_tree_wins }}W - {{ summary.decision_tree_losses }}L</div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.decision_tree_pct }}</strong></div>
+    </div>
+    <div class="metric">
+        <div class="metric-label"><span class="betsy-icon">B</span> {{ selected_ai_model_label }} Record <span
+                class="betsy-q-help" tabindex="0"
+                data-tip="Settled W-L record for plays meeting the selected AI model and score threshold."
+                title="Settled W-L record for plays meeting the selected AI threshold.">?</span></div>
+        <div class="metric-value">{{ summary.ai_wins }}W - {{ summary.ai_losses }}L</div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.ai_pct }}</strong></div>
+    </div>
+    <div class="metric">
+        <div class="metric-label">🔥 Gap {{ selected_thresh_label }} Record <span class="betsy-q-help" tabindex="0"
+                data-tip="Settled W-L record for plays where single-book Cash % minus Tickets % exceeds the Gap threshold."
+                title="Settled W-L record for single-book Gap threshold plays.">?</span></div>
+        <div class="metric-value">{{ summary.top_signal_wins }}W - {{ summary.top_signal_losses }}L</div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.top_signal_pct }}</strong></div>
+    </div>
+    <div class="metric">
+        <div class="metric-label">💥 Combined {{ selected_combined_side }}/{{ selected_combined_tt }} Record <span
+                class="betsy-q-help betsy-q-right" tabindex="0"
+                data-tip="Settled W-L record when Combined Multi-Book Gap exceeds the Side or Total threshold."
+                title="Settled W-L record for Combined Multi-Book Gap plays.">?</span></div>
+        <div class="metric-value">{{ summary.combined_wins }}W - {{ summary.combined_losses }}L</div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.combined_pct }}</strong></div>
+    </div>
+</section>
+{% endif %}
+
+{% if db_error %}
+<div class="notice">{{ db_error }}</div>
+{% endif %}
+
+{% if consensus_warning %}
+<div class="notice">{{ consensus_warning }}</div>
+{% endif %}
+
+<section class="board-panel">
+    {% if is_live_board %}
+    <div id="live-inplay-sync-bar"
+        style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 0.65rem 1rem; margin-bottom: 0.95rem; border-radius: 9px; background: linear-gradient(90deg, rgba(127, 29, 29, 0.28), rgba(15, 23, 42, 0.88)); border: 1px solid rgba(248, 113, 113, 0.42); font-size: 0.8rem; color: #e2e8f0;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span class="pill pill-live" style="font-weight: 900;">🔴 IN-PLAY LIVE FEED ({{ rows|length }}
+                active)</span>
+            <span style="color: #cbd5e1;">Click any team for <strong>Live Betting Analysis</strong></span>
+            <span class="betsy-q-help betsy-q-left" tabindex="0"
+                data-tip="Live clock, scores, Covers 'Trending to' full-game total pace projection, and 'Cover By' ATS margin sync every 30s. Click any live team name to open embedded Live In-Play AI Analysis."
+                title="Live clock, scores, Covers 'Trending to' total pace, and 'Cover By' ATS margin sync every 30s.">?</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+            <label
+                style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.76rem; color: #94a3b8; cursor: pointer;">
+                <input type="checkbox" id="live-auto-refresh-toggle" checked style="accent-color: #10b981;">
+                Auto-sync (<span id="live-countdown-sec">30</span>s)
+            </label>
+            <button type="button" id="btn-live-sync-now" onclick="syncLiveBoardNow()" class="primary-button"
+                style="padding: 4px 11px; font-size: 0.76rem; background: rgba(16, 185, 129, 0.24); border: 1px solid rgba(16, 185, 129, 0.55); color: #6ee7b7;">
+                🔄 Sync Covers &amp; SofaScore Now
+            </button>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if is_historical and rows %}
+    <div id="in-memory-pagination" class="pagination-bar"
+        style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1.25rem; background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 1.25rem; color: var(--text);">
+        <div style="font-size: 0.85rem; color: var(--muted);">
+            Showing <strong id="pagination-start-text" style="color: var(--text);">1–50</strong> of <strong
+                id="pagination-total-text" style="color: var(--text);">{{ rows|length }}</strong> historical games
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+            <button id="pagination-prev-btn" type="button" class="pagination-btn"
+                style="padding: 4px 12px; font-size: 0.8rem; border: 1px solid rgba(59, 130, 246, 0.4); border-radius: 6px; background: rgba(30, 58, 138, 0.4); color: #93c5fd; cursor: pointer;"
+                onclick="changeInMemoryPage(-1)">&laquo; Prev</button>
+
+            <span id="pagination-page-text"
+                style="font-size: 0.85rem; padding: 0 6px; font-weight: 700; color: #cbd5e1;">Page 1</span>
+
+            <button id="pagination-next-btn" type="button" class="pagination-btn"
+                style="padding: 4px 12px; font-size: 0.8rem; border: 1px solid rgba(59, 130, 246, 0.4); border-radius: 6px; background: rgba(30, 58, 138, 0.4); color: #93c5fd; cursor: pointer;"
+                onclick="changeInMemoryPage(1)">Next &raquo;</button>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if is_historical and not is_decision_tree_filter and not is_public_paid %}
+    {% if selected_sort == 'stars_aligned' or selected_sort == 'composite' or selected_sort == 'composite_score' %}
+    <div class="board-cross-week-hint"
+        style="border-color: rgba(250, 204, 21, 0.45); background: linear-gradient(90deg, rgba(113, 63, 18, 0.34), rgba(15, 23, 42, 0.88));">
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <span>⭐ <strong>Most Stars Aligned (<code>[B] &ge; 60</code> Multi-Factor Alignment)</strong> Record:
+                <strong style="color: #fde047;">{{ summary.stars_aligned_wins|default:0 }}W &ndash; {{
+                    summary.stars_aligned_losses|default:0 }}L ({{ summary.stars_aligned_pct|default:'0.0%'
+                    }})</strong></span>
+            {% if summary.stars_strong_wins or summary.stars_strong_losses %}
+            <span style="color: #94a3b8;">&bull;</span>
+            <span>Strong+ Tier (<code>[B] &ge; 58</code>): <strong style="color: #6ee7b7;">{{ summary.stars_strong_wins
+                    }}W &ndash; {{ summary.stars_strong_losses }}L ({{ summary.stars_strong_pct }})</strong></span>
+            {% endif %}
+        </div>
+        <div style="display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <a href="{% url 'decision_tree_glossary' %}#board-legend"
+                style="color: #fde047; font-weight: 800; text-decoration: none;">📖 Composite &amp; Stars Aligned
+                Glossary &rarr;</a>
+        </div>
+    </div>
+    {% endif %}
+    {% endif %}
+
+    {% if is_decision_tree_filter and not is_public_paid %}
+    <div class="board-cross-week-hint"
+        style="border-color: rgba(34, 197, 94, 0.45); background: linear-gradient(90deg, rgba(6, 78, 59, 0.38), rgba(15, 23, 42, 0.88));">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span>🌳 Showing <strong>Decision Tree Plays</strong> ({{ rows|length }} game{{ rows|length|pluralize }}){%
+                if is_historical %} &middot; Settled Record: <strong style="color: #6ee7b7;">{{
+                    summary.decision_tree_wins }}W &ndash; {{ summary.decision_tree_losses }}L ({{
+                    summary.decision_tree_pct }})</strong>{% endif %}</span>
+        </div>
+        <div style="display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <a href="{% url 'decision_tree_glossary' %}#decision-trees"
+                style="color: #6ee7b7; font-weight: 800; text-decoration: none;">📖 Decision Tree Rules &rarr;</a>
+            <button type="button" onclick="toggleDecisionTreeFilter(false)"
+                style="background: rgba(148, 163, 184, 0.18); border: 1px solid rgba(148, 163, 184, 0.35); color: #f8fafc; border-radius: 6px; padding: 3px 9px; font-size: 0.75rem; font-weight: 700; cursor: pointer;">&times;
+                Show All Games</button>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if search_query and not is_historical %}
+    <div class="board-cross-week-hint">
+        <div>
+            🔎 Showing active-week Road &amp; Home matches for <strong>"{{ search_query }}"</strong> ({{ rows|length }}
+            game{{ rows|length|pluralize }}).
+        </div>
+        <div style="display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <a href="{% url 'board_historical' %}?days=30&sport=ALL&q={{ search_query|urlencode }}"
+                style="color: #93c5fd; font-weight: 800; text-decoration: none;">📜 Search "{{ search_query }}" on
+                Historical Board &rarr;</a>
+            <button type="button" onclick="clearBoardSearch()"
+                style="background: rgba(148, 163, 184, 0.18); border: 1px solid rgba(148, 163, 184, 0.35); color: #f8fafc; border-radius: 6px; padding: 3px 9px; font-size: 0.75rem; font-weight: 700; cursor: pointer;">&times;
+                Clear Search</button>
+        </div>
+    </div>
+    {% endif %}
+    <div id="board-cross-week-hint" class="board-cross-week-hint" style="display: none;"></div>
+
+    <!-- Desktop Table View (>= 768px) -->
+    <div class="table-scroll desktop-only-table">
+        <table class="board-table">
+            <thead>
+                <tr>
+                    <th><a class="glossary-hover-link"
+                            href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"
+                            title="Matchup, kickoff time, Pikkit volume glow ($30K amber, $100K green, $1M pulsing), Team Health (0-100) &amp; Health Gap (SIC Edge), VSiN expert consensus, and Live Covers 'Trending to' pace. (Click to view Glossary)">Game</a>
+                    </th>
+                    <th><a class="glossary-hover-link"
+                            href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"
+                            title="Point Spread Cascading Pressure from 50% Centerline: Green (-Gap, left of 50%) = sharp Cash % favors ROAD; Orange (+Gap, right of 50%) = sharp Cash % favors HOME. Directional [B] Composite Score (0-99) is shown on each side button. (Click to view Glossary)">Spread
+                            Gap</a></th>
+                    <th><a class="glossary-hover-link"
+                            href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"
+                            title="Outright Win (ML) Cascading Pressure from 50% Centerline: Green (-Gap, left of 50%) = sharp money on ROAD ML; Orange (+Gap, right of 50%) = sharp money on HOME ML. NHL ML sweet spot: Pre-AI [B] &gt;= 36 (62.4% Win). (Click to view Glossary)">Moneyline
+                            Gap</a></th>
+                    <th><a class="glossary-hover-link"
+                            href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"
+                            title="Over/Under Total Cascading Pressure from 50% Centerline: Green (-Gap, left of 50%) = sharp Cash % favors UNDER; Orange (+Gap, right of 50%) = sharp Cash % favors OVER. Directional [B] Composite Score (0-99) is shown on each side button. (Click to view Glossary)">Total
+                            Gap</a></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr id="game-{{ row.id }}-desktop"
+                    class="game-row-target {% if is_historical %}historical-game-row{% endif %}"
+                    data-game-id="{{ row.id }}" data-team-search="{{ row.team_search_blob|default:'' }}">
+                    <td class="game-cell">
+                        <div class="game-meta">
+                            <span class="pill pill-green">{{ row.sport_prefix }}</span>
+                            {% if is_live_board and row.is_live %}
+                            <span class="pill pill-live">🔴 LIVE{% if row.live_clock %} • {{ row.live_clock }}{% endif
+                                %}</span>
+                            {% if row.total_pace_badge %}
+                            <span class="pill pill-trending"
+                                style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;"
+                                title="Covers Live Total Pace{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">{{
+                                row.total_pace_badge }}<span class="betsy-q-help betsy-q-left" tabindex="0"
+                                    data-tip="Covers Live 'Trending to': Real-time full-game total points pace projected from current score & game clock vs. the O/U total line."
+                                    title="Covers Live 'Trending to': Real-time full-game total pace projection vs. O/U line.">?</span></span>
+                            {% elif row.trending_to %}
+                            <span class="pill pill-trending"
+                                style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;"
+                                title="Covers Live Total Projection{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">📈
+                                {{ row.trending_to }}<span class="betsy-q-help betsy-q-left" tabindex="0"
+                                    data-tip="Covers Live 'Trending to': Real-time full-game total points pace projected from current score & game clock vs. the O/U total line."
+                                    title="Covers Live 'Trending to': Real-time full-game total pace projection vs. O/U line.">?</span></span>
+                            {% endif %}
+                            {% elif row.is_final %}
+                            <span class="pill pill-final">FINAL{% if row.is_overtime %} OT{% endif %}</span>
+                            {% endif %}
+                            <span class="pill">{{ row.date_label }}</span>
+                            {% if row.time_label %}<span class="pill">{{ row.time_label }}</span>{% endif %}
+                            {% if row.is_neutral_site %}<span class="pill"
+                                style="background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); font-weight: 800;"
+                                title="Neutral-site game — splits &amp; lines from all books are auto-oriented to this Road/Home listing">🏟️
+                                Neutral</span>{% endif %}
+                            {% if row.rot %}<span class="pill">Rot {{ row.rot }}</span>{% endif %}
+                            {% if is_effective_admin and row.vsin_count %}
+                            <a href="{% url 'vsin_picks' %}?date={{ selected_date }}&sport={{ row.sport_prefix }}"
+                                class="pill pill-vsin" title="{{ row.vsin_tooltip }}">
+                                ⚡ VSiN ({{ row.vsin_count }})
+                            </a>
+                            {% elif not is_public_paid and row.vsin_count %}
+                            <a href="{% url 'gpt_plays_fades' %}?sport={{ row.sport_prefix }}" class="pill pill-vsin"
+                                title="{{ row.vsin_tooltip }}">
+                                🚀 GPT Plays ({{ row.vsin_count }})
+                            </a>
+                            {% endif %}
+                            {% if is_effective_admin and row.prop_picks_count %}
+                            <a href="{% url 'props_board' %}?game_id={{ row.id }}&date={{ selected_date }}" class="pill"
+                                style="background: rgba(168, 85, 247, 0.22); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.5); text-decoration: none; font-weight: 700;"
+                                title="View {{ row.prop_picks_count }} curated prop(s) on P &amp; A (Props &amp; Alts)">
+                                🎯 P &amp; A ({{ row.prop_picks_count }})
+                            </a>
+                            {% endif %}
+                        </div>
+                        {% if not is_public_paid %}
+                        <div class="sources"
+                            style="margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">
+                            {% for source in row.source_badges %}
+                            <span class="pill">{{ source }}</span>
+                            {% empty %}
+                            <span class="muted" style="font-size: 11px;">None</span>
+                            {% endfor %}
+                            {% if row.total_wagered_pk != "-" or row.num_bets_pk != "-" %}
+                            <span class="pill pill-volume {{ row.volume_glow_class }}"
+                                title="Pikkit Volume: {{ row.total_wagered_pk }} / {{ row.num_bets_pk }} bets">
+                                💰 {{ row.total_wagered_pk }} ({{ row.num_bets_pk }})
+                            </span>
+                            {% endif %}
+                            {% if row.total_wagered_jc and row.total_wagered_jc != "-" %}
+                            <span class="pill pill-volume"
+                                style="background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4);"
+                                title="Syndicate 2 Handle: {{ row.total_wagered_jc }}">
+                                💎 {{ row.total_wagered_jc }}
+                            </span>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+                        <div class="teams" style="margin-top: 6px;">
+                            <div
+                                class="team {% if is_live_board and row.away_is_covering %}team-is-covering{% endif %}">
+                                <div
+                                    style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 6px;">
+                                    <span style="display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap;">
+                                        {% if row.away_logo_url %}<img src="{{ row.away_logo_url }}" alt=""
+                                            class="team-mascot-icon" loading="lazy"
+                                            onerror="this.style.display='none'">{% endif %}
+                                        {% if row.away_health_score %}
+                                        <span class="pill health-badge {{ row.away_health_class }}"
+                                            style="{{ row.away_health_style }}" title="{{ row.away_health_title }}">{{
+                                            row.away_health_score }}</span>
+                                        {% endif %}
+                                        {% if is_live_board and row.away_live_analysis_url %}
+                                        <a href="{{ row.away_live_analysis_url }}" class="live-team-jump-link"
+                                            title="Click to open Live Betting Analysis for {{ row.away_team }}">{{
+                                            row.away_team }}</a>
+                                        {% else %}
+                                        {{ row.away_team }}
+                                        {% endif %}
+                                        {% if is_live_board and row.away_cover_badge %}
+                                        <span class="covering-tag">{{ row.away_cover_badge }}</span>
+                                        {% endif %}
+                                    </span>
+                                    {% if row.has_scores and is_live_board or row.has_scores and is_historical %}
+                                    <div style="display: flex; align-items: center; gap: 4px;">
+                                        {% if row.is_tennis and row.away_sets is not None %}
+                                        <span class="pill"
+                                            style="font-size: 11px; padding: 1px 5px; font-weight: 800; background: rgba(59, 130, 246, 0.25); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4);"
+                                            title="Sets Won: {{ row.away_sets }}">{{ row.away_sets }}s</span>
+                                        {% endif %}
+                                        <span class="live-score-badge {% if is_live_board %}is-live-pulse{% endif %}"
+                                            title="{% if row.is_tennis %}Total Games Won: {{ row.away_score }}{% if row.away_sets is not None %} ({{ row.away_sets }} Sets Won){% endif %}{% else %}Score: {{ row.away_score }}{% endif %}">{{
+                                            row.away_score }}{% if row.is_tennis %}<small
+                                                style="font-size: 10px; opacity: 0.75; margin-left: 2px;">g</small>{%
+                                            endif %}</span>
+                                    </div>
+                                    {% endif %}
+                                </div>
+                                <span class="muted">Away{% if is_live_board and row.away_live_analysis_url %} · <a
+                                        href="{{ row.away_live_analysis_url }}"
+                                        style="color: #c084fc; text-decoration: none; font-size: 10.5px; font-weight: 700;">Live
+                                        Analysis →</a>{% endif %}</span>
+                            </div>
+                            <div
+                                class="team team-home {% if is_live_board and row.home_is_covering %}team-is-covering{% endif %}">
+                                <div
+                                    style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 6px;">
+                                    <span style="display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap;">
+                                        {% if row.home_logo_url %}<img src="{{ row.home_logo_url }}" alt=""
+                                            class="team-mascot-icon" loading="lazy"
+                                            onerror="this.style.display='none'">{% endif %}
+                                        {% if row.home_health_score %}
+                                        <span class="pill health-badge {{ row.home_health_class }}"
+                                            style="{{ row.home_health_style }}" title="{{ row.home_health_title }}">{{
+                                            row.home_health_score }}</span>
+                                        {% endif %}
+                                        {% if is_live_board and row.home_live_analysis_url %}
+                                        <a href="{{ row.home_live_analysis_url }}" class="live-team-jump-link"
+                                            title="Click to open Live Betting Analysis for {{ row.home_team }}">{{
+                                            row.home_team }}</a>
+                                        {% else %}
+                                        {{ row.home_team }}
+                                        {% endif %}
+                                        {% if is_live_board and row.home_cover_badge %}
+                                        <span class="covering-tag">{{ row.home_cover_badge }}</span>
+                                        {% endif %}
+                                    </span>
+                                    {% if row.has_scores and is_live_board or row.has_scores and is_historical %}
+                                    <div style="display: flex; align-items: center; gap: 4px;">
+                                        {% if row.is_tennis and row.home_sets is not None %}
+                                        <span class="pill"
+                                            style="font-size: 11px; padding: 1px 5px; font-weight: 800; background: rgba(59, 130, 246, 0.25); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4);"
+                                            title="Sets Won: {{ row.home_sets }}">{{ row.home_sets }}s</span>
+                                        {% endif %}
+                                        <span class="live-score-badge {% if is_live_board %}is-live-pulse{% endif %}"
+                                            title="{% if row.is_tennis %}Total Games Won: {{ row.home_score }}{% if row.home_sets is not None %} ({{ row.home_sets }} Sets Won){% endif %}{% else %}Score: {{ row.home_score }}{% endif %}">{{
+                                            row.home_score }}{% if row.is_tennis %}<small
+                                                style="font-size: 10px; opacity: 0.75; margin-left: 2px;">g</small>{%
+                                            endif %}</span>
+                                    </div>
+                                    {% endif %}
+                                </div>
+                                <span class="muted">Home{% if is_live_board and row.home_live_analysis_url %} · <a
+                                        href="{{ row.home_live_analysis_url }}"
+                                        style="color: #c084fc; text-decoration: none; font-size: 10.5px; font-weight: 700;">Live
+                                        Analysis →</a>{% endif %}</span>
+                            </div>
+                        </div>
+                        {% if row.health_diff is not None %}
+                        <div class="health-gap-row"
+                            style="margin-top: 4px; display: flex; align-items: center; gap: 6px; font-size: 11px;">
+                            <span class="pill health-gap-delta {{ row.health_gap_class }}"
+                                style="{{ row.health_gap_style }}" title="{{ row.health_gap_tooltip }}">
+                                {{ row.health_gap_delta }}
+                            </span>
+                            <span style="color: {{ row.health_gap_label_color }}; font-weight: 600;">{{
+                                row.health_gap_label }}</span>
+                            <span class="betsy-q-help betsy-q-left" tabindex="0"
+                                data-tip="Health Gap / SIC Edge: Team roster continuity differential (0-100 scale). Underdogs with >=5.0 Health Gap win at 83.9% ATS; >=10.0 indicates a major injury mismatch."
+                                title="Health Gap / SIC Edge: Team roster continuity differential (0-100 scale).">?</span>
+                        </div>
+                        {% endif %}
+                        {% if row.has_fdb %}
+                        <div class="fdb-gap-row"
+                            style="margin-top: 4px; display: flex; align-items: center; gap: 6px; font-size: 11px;">
+                            <span class="pill"
+                                style="padding: 1px 6px; font-weight: 800; border-radius: 4px; {{ row.fdb_style }}"
+                                title="{{ row.fdb_tooltip }}">
+                                {{ row.fdb_delta }}
+                            </span>
+                            <span style="color: {{ row.fdb_label_color }}; font-weight: 600;"
+                                title="{{ row.fdb_tooltip }}">{{ row.fdb_label }}</span>
+                            <span class="betsy-q-help betsy-q-left" tabindex="0"
+                                data-tip="FDB Edge: Fundamental power-rating projection minus current market spread."
+                                title="FDB Edge: Fundamental power-rating projection minus market spread.">?</span>
+                        </div>
+                        {% endif %}
+                        {% if not is_public_paid %}
+                        {% if row.vsin_side_picks_grouped or row.vsin_total_picks_grouped %}
+                        <div class="vsin-collapsible" id="vsin-collapsible-{{ row.id }}">
+                            <div class="vsin-collapsible-body">
+                                {% if row.vsin_side_picks_grouped %}
+                                <div class="vsin-pick-list">
+                                    <div class="vsin-column-header">Sides ({{ row.vsin_side_picks|length }})</div>
+                                    {% for pick in row.vsin_side_picks_grouped %}
+                                    <div class="vsin-pick-item">
+                                        {% if pick.experts_count > 1 %}
+                                        <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{
+                                            pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv
+                                                }}</span></span>
+                                        {% else %}
+                                        <span class="vsin-expert">{{ pick.expert_label }}</span>
+                                        {% endif %}
+                                        <span class="vsin-text">{{ pick.text }}</span>
+                                        {% if pick.score %}
+                                        <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{
+                                            pick.score|floatformat:0 }}</span>
+                                        {% endif %}
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                                {% endif %}
+                                {% if row.vsin_total_picks_grouped %}
+                                <div class="vsin-pick-list">
+                                    <div class="vsin-column-header">Totals ({{ row.vsin_total_picks|length }})</div>
+                                    {% for pick in row.vsin_total_picks_grouped %}
+                                    <div class="vsin-pick-item">
+                                        {% if pick.experts_count > 1 %}
+                                        <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{
+                                            pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv
+                                                }}</span></span>
+                                        {% else %}
+                                        <span class="vsin-expert">{{ pick.expert_label }}</span>
+                                        {% endif %}
+                                        <span class="vsin-text">{{ pick.text }}</span>
+                                        {% if pick.score %}
+                                        <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{
+                                            pick.score|floatformat:0 }}</span>
+                                        {% endif %}
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                                {% endif %}
+                            </div>
+                            {% if row.vsin_count > 2 %}
+                            <button type="button" class="vsin-toggle-expand" data-vsin-count="{{ row.vsin_count }}"
+                                onclick="toggleVsinExpand(this)" aria-expanded="false"
+                                title="Expand {{ row.vsin_count }} VSiN picks">
+                                <span class="vsin-toggle-text">See more ({{ row.vsin_count }})</span>
+                                <span class="vsin-toggle-icon">▾</span>
+                            </button>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+                        {% if is_effective_admin and row.board_props_preview %}
+                        <div class="board-props-inline"
+                            style="margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: rgba(168, 85, 247, 0.08); border: 1px solid rgba(168, 85, 247, 0.28);">
+                            <div
+                                style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
+                                <span
+                                    style="font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #d8b4fe;">🎯
+                                    P &amp; A Preview ({{ row.prop_picks_count }})</span>
+                                <a href="{% url 'props_board' %}?game_id={{ row.id }}&date={{ selected_date }}"
+                                    style="font-size: 10px; font-weight: 700; color: #c084fc; text-decoration: none;">
+                                    {% if row.board_props_overflow_count > 0 %}+{{ row.board_props_overflow_count }}
+                                    more on P &amp; A →{% else %}P &amp; A Hub →{% endif %}
+                                </a>
+                            </div>
+                            {% for prop in row.board_props_preview %}
+                            <div
+                                style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; line-height: 1.35; padding: 2px 0; border-top: 1px dashed rgba(168, 85, 247, 0.16);">
+                                <span
+                                    style="color: #e2e8f0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                                    title="{{ prop.expert_label|default:prop.expert }}: {{ prop.text }}">
+                                    <strong style="color: #d8b4fe;">{{ prop.expert_label|default:prop.expert
+                                        }}:</strong> {{ prop.text }}
+                                </span>
+                                {% if prop.score %}
+                                <span class="vsin-ai-badge" style="flex-shrink: 0;"
+                                    title="AI Score: {{ prop.score }}">AI {{ prop.score|floatformat:1 }}</span>
+                                {% endif %}
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                        {% endif %}
+                    </td>
+                    {% for market in row.markets %}
+                    <td>
+                        <div class="market-card {{ market.level }} {% if market.is_win %}is-win{% endif %} {% if market.is_loss and row.volume_glow_class != 'volume-glow-none' %}is-loss{% endif %} {% if market.is_vsin_win %}is-vsin-win{% endif %} {% if market.is_combined_chosen %}is-combined-chosen{% endif %}"
+                            data-vsin-win="{% if market.is_vsin_win %}1{% elif market.is_vsin_loss %}0{% endif %}"
+                            data-betsy-win="{% if market.is_betsy_win %}1{% elif market.is_betsy_loss %}0{% endif %}"
+                            data-gap75-win="{% if market.is_gap75_win %}1{% elif market.is_gap75_loss %}0{% endif %}"
+                            data-ai-score="{{ market.ai_score|default:0 }}"
+                            data-combined-gap="{{ market.combined_gap|default:0 }}"
+                            data-vsin-count="{{ row.vsin_count|default:0 }}"
+                            data-game-title="{{ row.away_team }} @ {{ row.home_team }}"
+                            data-game-date="{{ row.date_label }}" data-game-id="{{ row.id }}"
+                            data-market-label="{{ market.label }}"
+                            data-pick-label="{{ market.sharp_pick_label|default:market.line_label }}">
+                            {% if market.dt_leaf_badge %}
+                            <div class="dt-corner-badge" title="{{ market.combined_badge }}">
+                                {{ market.dt_leaf_badge }}
+                            </div>
+                            {% elif market.combined_badge %}
+                            <div class="combined-signal-badge"
+                                style="font-size: 0.73rem; font-weight: 800; color: #facc15; background: rgba(234, 179, 8, 0.18); border: 1px solid rgba(234, 179, 8, 0.45); border-radius: 4px; padding: 2px 6px; margin-bottom: 6px; display: inline-block;">
+                                {{ market.combined_badge }}
+                            </div>
+                            {% endif %}
+                            <div class="market-top">
+                                <div>
+                                    <div class="market-title">{{ market.label }}</div>
+                                    <div class="line-row">
+                                        <span>{% if is_live_board %}Pre-Game{% else %}Line{% endif %}</span>
+                                        <strong>{{ market.line_label }}</strong>
+                                    </div>
+                                    {% if is_live_board and market.has_live_odds %}
+                                    <div class="line-row live-odds-row" style="margin-top: 2px;">
+                                        <span style="color: #38bdf8; font-weight: 700; font-size: 0.76rem;">🔴 Live
+                                            Line</span>
+                                        <strong style="color: #38bdf8; font-size: 0.84rem;">{{ market.live_line_label
+                                            }}</strong>
+                                    </div>
+                                    {% endif %}
+                                    {% if is_live_board and market.current_points_label %}
+                                    <div class="line-row" style="margin-top: 2px;">
+                                        <span style="color: #cbd5e1; font-size: 0.74rem;">Score Sum</span>
+                                        <strong style="color: #f8fafc; font-size: 0.79rem;">{{
+                                            market.current_points_label|cut:"Current Total: " }}{% if market.live_clock
+                                            %} ({{ market.live_clock }}){% endif %}</strong>
+                                    </div>
+                                    {% endif %}
+                                </div>
+                                <div class="market-top-scores">
+                                    <a class="gap-dual-stack glossary-hover-link"
+                                        href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"
+                                        title="Total Combined Gap across {{ market.source_count }} sources: {{ market.combined_gap_label }} | Average Gap per Source: {{ market.avg_gap_label }} (+ = Home/Over, - = Road/Under). Click for Glossary.">
+                                        <div
+                                            class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}">
+                                            <span class="gap-total-lbl">Tot</span> {{ market.combined_gap_label }}
+                                        </div>
+                                        <div class="gap-avg-pill">
+                                            Avg {{ market.avg_gap_label }}/src
+                                        </div>
+                                    </a>
+                                </div>
+                            </div>
+                            {% if is_live_board and market.live_cover_label %}
+                            <div class="live-status-strip {{ market.live_cover_class }}">
+                                <span>{{ market.live_cover_label }}</span>
+                                <span style="display: inline-flex; align-items: center; gap: 3px;">{% if
+                                    market.covers_cover_by %}<small style="opacity: 0.85;">{{ market.covers_cover_by
+                                        }}</small>{% endif %}<span class="betsy-q-help betsy-q-right" tabindex="0"
+                                        data-tip="Covers Live 'Cover By': Real-time point margin by which the team is currently covering or trailing the spread."
+                                        title="Covers Live 'Cover By': Real-time ATS cover margin.">?</span></span>
+                            </div>
+                            {% endif %}
+                            {% if is_live_board and market.pace_status_label %}
+                            <div class="live-status-strip {{ market.pace_status_class }}">
+                                <span>{{ market.pace_status_label }}</span>
+                                <span class="betsy-q-help betsy-q-right" tabindex="0"
+                                    data-tip="Live Total Pace: Projected full-game combined points based on current score and elapsed game clock vs. the O/U line."
+                                    title="Live Total Pace: Projected full-game points vs. O/U line.">?</span>
+                            </div>
+                            {% endif %}
+                            <div class="line-row" style="flex-wrap: wrap; gap: 4px 6px; align-items: center;">
+                                {% if market.retail_avg_label %}
+                                <span class="retail-avg-tag"
+                                    title="Average Public Ticket % across retail books (excluding Circa)">{{
+                                    market.retail_avg_label }}</span>
+                                {% else %}
+                                <span>{{ market.pressure_label }}</span>
+                                {% endif %}
+                                <span style="display: inline-flex; align-items: center; gap: 4px; margin-left: auto;">
+                                    {% if market.lm_box_label %}
+                                    <a class="lm-corner-box glossary-hover-link"
+                                        href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"
+                                        style="{{ market.lm_box_style }}"
+                                        title="{{ market.lm_box_tooltip }} (Click for Glossary)">{{ market.lm_box_label
+                                        }}</a>
+                                    {% else %}
+                                    <span>{{ market.source_count }} sources</span>
+                                    {% endif %}
+                                </span>
+                            </div>
+                            <div class="source-list inline-source-graph">
+                                {% if market.sources %}
+                                <div class="scale-0-100-list" role="group"
+                                    aria-label="Cascading pressure from 50% centerline">
+                                    {% for source in market.sources %}
+                                    <div class="scale-0-100-row" title="{{ source.hover_title }}">
+                                        <div class="scale-grid-30"></div>
+                                        <div class="scale-grid-50"></div>
+                                        <div class="scale-grid-70"></div>
+                                        {% if not source.has_scale_pair %}
+                                        <div class="scale-even-center">
+                                            <span class="cas-white-text">{{ source.bar_label }}</span>
+                                            {% if source.tix_only_label %}
+                                            <span class="cas-white-text" style="opacity: 0.85;">{{ source.tix_only_label
+                                                }}</span>
+                                            {% endif %}
+                                        </div>
+                                        {% elif source.is_even_center %}
+                                        <div class="scale-even-center">
+                                            <span class="cas-white-text">{{ source.bar_label }}</span>
+                                            <span class="cas-white-text" style="opacity: 0.9;">{{ source.cas_pct_str
+                                                }}</span>
+                                        </div>
+                                        {% else %}
+                                        <div class="scale-bar {{ source.bar_classes }}"
+                                            style="{{ source.cas_bar_style }}">
+                                            {% if source.cas_mode == 'full_inside' %}
+                                            <span class="cas-white-text">{{ source.cas_full_str }}</span>
+                                            {% elif source.cas_mode == 'name_inside' %}
+                                            <span class="cas-white-text">{{ source.bar_label }}</span>
+                                            {% endif %}
+                                        </div>
+                                        {% if source.cas_mode == 'name_inside' %}
+                                        <span class="cas-white-outside" style="{{ source.cas_outside_style }}">{{
+                                            source.cas_short_pct }}</span>
+                                        {% elif source.cas_mode == 'split_sides' %}
+                                        <span class="cas-white-outside" style="{{ source.cas_outside_style }}">{{
+                                            source.bar_label }}</span>
+                                        <span class="cas-white-outside" style="{{ source.cas_opp_style }}">{{
+                                            source.cas_short_pct }}</span>
+                                        {% endif %}
+                                        {% endif %}
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                                {% else %}
+                                <div class="muted">No matched splits</div>
+                                {% endif %}
+                            </div>
+                            <div class="prediction-actions prediction-actions-3col" data-consensus-group
+                                data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
+                                {% for option in market.pick_options %}
+                                <button
+                                    class="prediction-button {% if option.has_b_green_outline %}has-b-green-outline{% endif %} {% if option.is_sharp %}is-sharp{% endif %} {% if is_live_board and option.is_live_covering %}is-live-covering{% endif %} {% if option.is_dt_pick %}is-dt-pick{% elif option.is_combined_pick %}is-combined-pick{% elif option.is_betsy_pick %}is-betsy-pick{% elif option.is_vsin_consensus %}is-vsin-consensus{% endif %} {% if option.is_winning_option %}is-winning-option{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}"
+                                    type="button" data-pick="{{ option.value }}"
+                                    title="{{ option.b_tooltip|default:option.composite_tooltip }}">
+                                    <span class="btn-side-label">{% if option.icon_type == 'decision_tree' %}<span
+                                            class="dt-icon-tag">🌳</span> {% elif option.icon_type == 'combined' %}<span
+                                            class="vsin-flash">💣</span> {% elif option.icon_type == 'vsin' %}<span
+                                            class="vsin-flash">⚡</span> {% endif %}{{ option.label }}</span>
+                                    <span
+                                        class="btn-b-score-pill {{ option.b_tier_class|default:option.composite_tier_class }}"
+                                        data-glossary-url="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"
+                                        title="{{ option.b_tooltip|default:option.composite_tooltip }}">
+                                        <span class="betsy-icon betsy-comp-icon" aria-hidden="true">B</span><span>{{
+                                            option.b_score|default:option.composite_score|default:0 }}</span>{% if
+                                        option.b_is_home_only %}<span
+                                            title="Home-Scenario Only (drops below floor if flipped to road)"
+                                            style="font-size: 0.62rem; margin-left: 1px;">🏠</span>{% endif %}
+                                    </span>
+                                </button>
+                                {% endfor %}
+                                <a class="ai-score-corner-box {{ market.ai_box_tier_class|default:'ai-box-empty' }}"
+                                    href="{% url 'game_analysis_detail' row.id market.key market.ai_target_pick|default:'home' %}{% if not market.ai_box_has_score %}?mode=open{% endif %}"
+                                    title="{% if market.ai_box_has_score %}AI Consensus Score: {{ market.ai_score }}/10 — Click to open Game Analysis{% else %}No AI score yet — Click to open Open-Ended Analysis, 0-50-100% Snapshot &amp; Top-10 Historical Similar Games{% endif %}">
+                                    <span>🤖</span>
+                                    <span>{{ market.ai_box_label|default:'AI +' }}</span>
+                                </a>
+                            </div>
+                        </div>
+                    </td>
+                    {% endfor %}
+                </tr>
+                {% if row.is_last_above_ai_line and is_ai_filter %}
+                <tr class="ai-divider-row">
+                    <td colspan="4"
+                        style="text-align: center; padding: 14px 10px !important; background: rgba(30, 27, 75, 0.45); border-top: 2px dashed rgba(234, 179, 8, 0.7); border-bottom: 2px dashed rgba(234, 179, 8, 0.7);">
+                        <div style="display: flex; align-items: center; justify-content: center; gap: 14px;">
+                            <span
+                                style="height: 1px; flex: 1; background: linear-gradient(90deg, transparent, rgba(234, 179, 8, 0.8));"></span>
+                            <span
+                                style="font-weight: 800; font-size: 13px; color: #facc15; text-transform: uppercase; letter-spacing: 0.06em; display: inline-flex; align-items: center; gap: 8px;">
+                                ⚡ 7.77 AI Score Threshold Line ⚡
+                                <span
+                                    style="color: #cbd5e1; font-weight: 500; font-size: 11px; text-transform: none; background: rgba(234, 179, 8, 0.15); border: 1px solid rgba(234, 179, 8, 0.3); padding: 1px 8px; border-radius: 4px;">Plays
+                                    below scored &lt; 7.77</span>
+                                <span class="betsy-q-help" tabindex="0"
+                                    data-tip="7.77 AI MoE Cutoff: Plays above this line achieved a >=7.77/10 composite consensus score across Betsy's Mixture of Experts models (>70% historical accuracy)."
+                                    title="7.77 AI MoE Cutoff: Plays above scored >=7.77/10 across Betsy's Mixture of Experts models.">?</span>
+                            </span>
+                            <span
+                                style="height: 1px; flex: 1; background: linear-gradient(90deg, rgba(234, 179, 8, 0.8), transparent);"></span>
+                        </div>
+                    </td>
+                </tr>
+                {% endif %}
+                {% empty %}
+                <tr>
+                    <td class="empty-state" colspan="4">
+                        {% if search_query %}
+                        No active-week games matching <strong>"{{ search_query }}"</strong>.
+                        <a href="{% url 'board_historical' %}?days=30&sport=ALL&q={{ search_query|urlencode }}"
+                            style="color: #60a5fa; font-weight: 800; margin-left: 8px;">📜 Search "{{ search_query }}"
+                            on Historical Board &rarr;</a>
+                        {% else %}
+                        No board rows for {{ selected_date }}.
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Mobile Game Cards View (< 768px) -->
+    <div class="mobile-board-cards mobile-only-cards">
+        {% for row in rows %}
+        <div id="game-{{ row.id }}" class="mobile-game-card {% if is_historical %}historical-game-card{% endif %}"
+            data-game-id="{{ row.id }}" data-game-anchor="game-{{ row.id }}"
+            data-team-search="{{ row.team_search_blob|default:'' }}">
+            <div class="mobile-card-header">
+                <div class="game-meta">
+                    <span class="pill pill-green">{{ row.sport_prefix }}</span>
+                    {% if row.is_live %}
+                    <span class="pill pill-live">🔴 LIVE{% if row.live_clock %} • {{ row.live_clock }}{% endif %}</span>
+                    {% if row.trending_to %}
+                    <span class="pill pill-trending"
+                        style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;"
+                        title="Covers Live Total Projection{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">📈
+                        {{ row.trending_to }}<span class="betsy-q-help betsy-q-left" tabindex="0"
+                            data-tip="Covers Live 'Trending to': Real-time full-game total pace projection vs. O/U line."
+                            title="Covers Live 'Trending to': Real-time full-game total pace projection.">?</span></span>
+                    {% endif %}
+                    {% elif row.is_final %}
+                    <span class="pill pill-final">FINAL{% if row.is_overtime %} OT{% endif %}</span>
+                    {% endif %}
+                    <span class="pill">{{ row.date_label }}</span>
+                    {% if row.time_label %}<span class="pill">{{ row.time_label }}</span>{% endif %}
+                    {% if row.is_neutral_site %}<span class="pill"
+                        style="background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); font-weight: 800;"
+                        title="Neutral-site game — splits &amp; lines from all books are auto-oriented to this Road/Home listing">🏟️
+                        Neutral</span>{% endif %}
+                    {% if row.rot %}<span class="pill">Rot {{ row.rot }}</span>{% endif %}
+                    {% if is_effective_admin and row.vsin_count %}
+                    <a href="{% url 'vsin_picks' %}?date={{ selected_date }}&sport={{ row.sport_prefix }}"
+                        class="pill pill-vsin">⚡ VSiN ({{ row.vsin_count }})</a>
+                    {% elif not is_public_paid and row.vsin_count %}
+                    <a href="{% url 'gpt_plays_fades' %}?sport={{ row.sport_prefix }}" class="pill pill-vsin">🚀 GPT
+                        Plays ({{ row.vsin_count }})</a>
+                    {% endif %}
+                    {% if is_effective_admin and row.prop_picks_count %}
+                    <a href="{% url 'props_board' %}?game_id={{ row.id }}&date={{ selected_date }}" class="pill"
+                        style="background: rgba(168, 85, 247, 0.22); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.5); text-decoration: none; font-weight: 700;">🎯
+                        P &amp; A ({{ row.prop_picks_count }})</a>
+                    {% endif %}
+                </div>
+                <div class="teams mobile-teams">
+                    <div class="team {% if is_live_board and row.away_is_covering %}team-is-covering{% endif %}">
+                        <div
+                            style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 6px;">
+                            <span class="team-name"
+                                style="display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap;">
+                                {% if row.away_logo_url %}<img src="{{ row.away_logo_url }}" alt=""
+                                    class="team-mascot-icon" loading="lazy" onerror="this.style.display='none'">{% endif
+                                %}
+                                {% if row.away_health_score %}
+                                <span class="pill health-badge {{ row.away_health_class }}"
+                                    style="{{ row.away_health_style }}" title="{{ row.away_health_title }}">{{
+                                    row.away_health_score }}</span>
+                                {% endif %}
+                                {% if is_live_board and row.away_live_analysis_url %}
+                                <a href="{{ row.away_live_analysis_url }}" class="live-team-jump-link">{{ row.away_team
+                                    }}</a>
+                                {% else %}
+                                {{ row.away_team }}
+                                {% endif %}
+                                {% if is_live_board and row.away_cover_badge %}
+                                <span class="covering-tag">{{ row.away_cover_badge }}</span>
+                                {% endif %}
+                            </span>
+                            {% if row.has_scores and is_live_board or row.has_scores and is_historical %}
+                            <div style="display: flex; align-items: center; gap: 4px;">
+                                {% if row.is_tennis and row.away_sets is not None %}
+                                <span class="pill"
+                                    style="font-size: 11px; padding: 1px 5px; font-weight: 800; background: rgba(59, 130, 246, 0.25); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4);"
+                                    title="Sets Won: {{ row.away_sets }}">{{ row.away_sets }}s</span>
+                                {% endif %}
+                                <span class="live-score-badge {% if is_live_board %}is-live-pulse{% endif %}"
+                                    title="{% if row.is_tennis %}Total Games Won: {{ row.away_score }}{% if row.away_sets is not None %} ({{ row.away_sets }} Sets Won){% endif %}{% else %}Score: {{ row.away_score }}{% endif %}">{{
+                                    row.away_score }}{% if row.is_tennis %}<small
+                                        style="font-size: 10px; opacity: 0.75; margin-left: 2px;">g</small>{% endif
+                                    %}</span>
+                            </div>
+                            {% endif %}
+                        </div>
+                        <span class="muted">Away{% if is_live_board and row.away_live_analysis_url %} · <a
+                                href="{{ row.away_live_analysis_url }}"
+                                style="color: #c084fc; text-decoration: none; font-size: 10.5px; font-weight: 700;">Live
+                                Analysis →</a>{% endif %}</span>
+                    </div>
+                    <div
+                        class="team team-home {% if is_live_board and row.home_is_covering %}team-is-covering{% endif %}">
+                        <div
+                            style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 6px;">
+                            <span class="team-name"
+                                style="display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap;">
+                                {% if row.home_logo_url %}<img src="{{ row.home_logo_url }}" alt=""
+                                    class="team-mascot-icon" loading="lazy" onerror="this.style.display='none'">{% endif
+                                %}
+                                {% if row.home_health_score %}
+                                <span class="pill health-badge {{ row.home_health_class }}"
+                                    style="{{ row.home_health_style }}" title="{{ row.home_health_title }}">{{
+                                    row.home_health_score }}</span>
+                                {% endif %}
+                                {% if is_live_board and row.home_live_analysis_url %}
+                                <a href="{{ row.home_live_analysis_url }}" class="live-team-jump-link">{{ row.home_team
+                                    }}</a>
+                                {% else %}
+                                {{ row.home_team }}
+                                {% endif %}
+                                {% if is_live_board and row.home_cover_badge %}
+                                <span class="covering-tag">{{ row.home_cover_badge }}</span>
+                                {% endif %}
+                            </span>
+                            {% if row.has_scores and is_live_board or row.has_scores and is_historical %}
+                            <div style="display: flex; align-items: center; gap: 4px;">
+                                {% if row.is_tennis and row.home_sets is not None %}
+                                <span class="pill"
+                                    style="font-weight: 800; font-size: 11px; padding: 1px 5px; background: rgba(59, 130, 246, 0.25); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4);"
+                                    title="Sets Won: {{ row.home_sets }}">{{ row.home_sets }}s</span>
+                                {% endif %}
+                                <span class="live-score-badge {% if is_live_board %}is-live-pulse{% endif %}"
+                                    title="{% if row.is_tennis %}Total Games Won: {{ row.home_score }}{% if row.home_sets is not None %} ({{ row.home_sets }} Sets Won){% endif %}{% else %}Score: {{ row.home_score }}{% endif %}">{{
+                                    row.home_score }}{% if row.is_tennis %}<small
+                                        style="font-size: 10px; opacity: 0.75; margin-left: 2px;">g</small>{% endif
+                                    %}</span>
+                            </div>
+                            {% endif %}
+                        </div>
+                        <span class="muted">Home{% if is_live_board and row.home_live_analysis_url %} · <a
+                                href="{{ row.home_live_analysis_url }}"
+                                style="color: #c084fc; text-decoration: none; font-size: 10.5px; font-weight: 700;">Live
+                                Analysis →</a>{% endif %}</span>
+                    </div>
+                </div>
+                {% if row.health_diff is not None %}
+                <div class="health-gap-row mobile-health-gap"
+                    style="margin-top: 4px; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; font-size: 11px; flex-wrap: wrap;">
+                    <span class="pill health-gap-delta {{ row.health_gap_class }}" style="{{ row.health_gap_style }}"
+                        title="{{ row.health_gap_tooltip }}">
+                        {{ row.health_gap_delta }}
+                    </span>
+                    <span style="color: {{ row.health_gap_label_color }}; font-weight: 600;">{{ row.health_gap_label
+                        }}</span>
+                    <span class="betsy-q-help betsy-q-left" tabindex="0"
+                        data-tip="Health Gap / SIC Edge: Roster continuity differential (0-100). Underdogs with >=5.0 Health Gap win at 83.9% ATS."
+                        title="Health Gap / SIC Edge: Roster continuity differential.">?</span>
+                </div>
+                {% endif %}
+                {% if row.has_fdb %}
+                <div class="fdb-gap-row mobile-fdb-gap"
+                    style="margin-top: 4px; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; font-size: 11px; flex-wrap: wrap;">
+                    <span class="pill"
+                        style="padding: 1px 6px; font-weight: 800; border-radius: 4px; {{ row.fdb_style }}"
+                        title="{{ row.fdb_tooltip }}">
+                        {{ row.fdb_delta }}
+                    </span>
+                    <span style="color: {{ row.fdb_label_color }}; font-weight: 600;" title="{{ row.fdb_tooltip }}">{{
+                        row.fdb_label }}</span>
+                </div>
+                {% endif %}
+                {% if not is_public_paid %}
+                <div class="mobile-card-submeta" style="display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">
+                    {% for source in row.source_badges %}<span class="pill">{{ source }}</span>{% endfor %}
+                    {% if row.total_wagered_pk != "-" or row.num_bets_pk != "-" %}
+                    <span class="pill pill-volume {{ row.volume_glow_class }}"
+                        title="Pikkit Volume: {{ row.total_wagered_pk }} / {{ row.num_bets_pk }} bets">
+                        💰 {{ row.total_wagered_pk }} ({{ row.num_bets_pk }})
+                    </span>
+                    {% endif %}
+                    {% if row.total_wagered_jc != "-" %}
+                    <span class="pill pill-volume" title="Syndicate 2 Volume: {{ row.total_wagered_jc }}">
+                        💎 {{ row.total_wagered_jc }}
+                    </span>
+                    {% endif %}
+                </div>
+                {% endif %}
+                {% if not is_public_paid %}
+                {% if row.vsin_side_picks_grouped or row.vsin_total_picks_grouped %}
+                <div class="vsin-collapsible" id="vsin-collapsible-mobile-{{ row.id }}">
+                    <div class="vsin-collapsible-body">
+                        {% if row.vsin_side_picks_grouped %}
+                        <div class="vsin-pick-list">
+                            <div class="vsin-column-header">Sides ({{ row.vsin_side_picks|length }})</div>
+                            {% for pick in row.vsin_side_picks_grouped %}
+                            <div class="vsin-pick-item">
+                                {% if pick.experts_count > 1 %}
+                                <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{
+                                    pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv
+                                        }}</span></span>
+                                {% else %}
+                                <span class="vsin-expert">{{ pick.expert_label }}</span>
+                                {% endif %}
+                                <span class="vsin-text">{{ pick.text }}</span>
+                                {% if pick.score %}
+                                <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{
+                                    pick.score|floatformat:0 }}</span>
+                                {% endif %}
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                        {% if row.vsin_total_picks_grouped %}
+                        <div class="vsin-pick-list">
+                            <div class="vsin-column-header">Totals & Props ({{ row.vsin_total_picks|length }})</div>
+                            {% for pick in row.vsin_total_picks_grouped %}
+                            <div class="vsin-pick-item">
+                                {% if pick.experts_count > 1 %}
+                                <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{
+                                    pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv
+                                        }}</span></span>
+                                {% else %}
+                                <span class="vsin-expert">{{ pick.expert_label }}</span>
+                                {% endif %}
+                                <span class="vsin-text">{{ pick.text }}</span>
+                                {% if pick.score %}
+                                <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{
+                                    pick.score|floatformat:0 }}</span>
+                                {% endif %}
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% if row.vsin_count > 2 %}
+                    <button type="button" class="vsin-toggle-expand" data-vsin-count="{{ row.vsin_count }}"
+                        onclick="toggleVsinExpand(this)" aria-expanded="false"
+                        title="Expand {{ row.vsin_count }} VSiN picks">
+                        <span class="vsin-toggle-text">See more ({{ row.vsin_count }})</span>
+                        <span class="vsin-toggle-icon">▾</span>
+                    </button>
+                    {% endif %}
+                </div>
+                {% endif %}
+                {% if is_effective_admin and row.board_props_preview %}
+                <div class="board-props-inline"
+                    style="margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: rgba(168, 85, 247, 0.08); border: 1px solid rgba(168, 85, 247, 0.28);">
+                    <div
+                        style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
+                        <span
+                            style="font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #d8b4fe;">🎯
+                            P &amp; A Preview ({{ row.prop_picks_count }})</span>
+                        <a href="{% url 'props_board' %}?game_id={{ row.id }}&date={{ selected_date }}"
+                            style="font-size: 10px; font-weight: 700; color: #c084fc; text-decoration: none;">
+                            {% if row.board_props_overflow_count > 0 %}+{{ row.board_props_overflow_count }} more →{%
+                            else %}P &amp; A Hub →{% endif %}
+                        </a>
+                    </div>
+                    {% for prop in row.board_props_preview %}
+                    <div
+                        style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; line-height: 1.35; padding: 2px 0; border-top: 1px dashed rgba(168, 85, 247, 0.16);">
+                        <span style="color: #e2e8f0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                            <strong style="color: #d8b4fe;">{{ prop.expert_label|default:prop.expert }}:</strong> {{
+                            prop.text }}
+                        </span>
+                        {% if prop.score %}
+                        <span class="vsin-ai-badge" style="flex-shrink: 0;" title="AI Score: {{ prop.score }}">AI {{
+                            prop.score|floatformat:1 }}</span>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+                {% endif %}
+            </div>
+
+            <!-- Market Segment Tabs Switcher -->
+            <div class="mobile-market-tabs">
+                <button type="button" class="mobile-tab-btn active" data-market-tab="spread-{{ row.id }}">
+                    ➕/➖ Spread
+                </button>
+                <button type="button" class="mobile-tab-btn" data-market-tab="moneyline-{{ row.id }}">
+                    💰 Moneyline
+                </button>
+                <button type="button" class="mobile-tab-btn" data-market-tab="total-{{ row.id }}">
+                    📊 Total
+                </button>
+            </div>
+
+            <!-- Market Content Panes -->
+            <div class="mobile-market-panes">
+                {% for market in row.markets %}
+                <div id="{{ market.key }}-{{ row.id }}"
+                    class="mobile-market-pane {% if forloop.first %}active{% endif %}">
+                    <div class="market-card {{ market.level }} {% if market.is_win %}is-win{% endif %} {% if market.is_loss and row.volume_glow_class != 'volume-glow-none' %}is-loss{% endif %} {% if market.is_vsin_win %}is-vsin-win{% endif %} {% if market.is_combined_chosen %}is-combined-chosen{% endif %}"
+                        data-vsin-win="{% if market.is_vsin_win %}1{% elif market.is_vsin_loss %}0{% endif %}"
+                        data-betsy-win="{% if market.is_betsy_win %}1{% elif market.is_betsy_loss %}0{% endif %}"
+                        data-gap75-win="{% if market.is_gap75_win %}1{% elif market.is_gap75_loss %}0{% endif %}">
+                        {% if market.dt_leaf_badge %}
+                        <div class="dt-corner-badge" title="{{ market.combined_badge }}">
+                            {{ market.dt_leaf_badge }}
+                        </div>
+                        {% elif market.combined_badge %}
+                        <div class="combined-signal-badge"
+                            style="font-size: 0.73rem; font-weight: 800; color: #facc15; background: rgba(234, 179, 8, 0.18); border: 1px solid rgba(234, 179, 8, 0.45); border-radius: 4px; padding: 2px 6px; margin-bottom: 6px; display: inline-block;">
+                            {{ market.combined_badge }}
+                        </div>
+                        {% endif %}
+                        <div class="market-top">
+                            <div>
+                                <div class="market-title">{{ market.label }}</div>
+                                <div class="line-row">
+                                    <span>{% if is_live_board %}Pre-Game{% else %}Line{% endif %}</span>
+                                    <strong>{{ market.line_label }}</strong>
+                                </div>
+                                {% if is_live_board and market.has_live_odds %}
+                                <div class="line-row live-odds-row" style="margin-top: 2px;">
+                                    <span style="color: #38bdf8; font-weight: 700; font-size: 0.76rem;">🔴 Live
+                                        Line</span>
+                                    <strong style="color: #38bdf8; font-size: 0.84rem;">{{ market.live_line_label
+                                        }}</strong>
+                                </div>
+                                {% endif %}
+                                {% if is_live_board and market.current_points_label %}
+                                <div class="line-row" style="margin-top: 2px;">
+                                    <span style="color: #cbd5e1; font-size: 0.74rem;">Score Sum</span>
+                                    <strong style="color: #f8fafc; font-size: 0.79rem;">{{
+                                        market.current_points_label|cut:"Current Total: " }}{% if market.live_clock %}
+                                        ({{ market.live_clock }}){% endif %}</strong>
+                                </div>
+                                {% endif %}
+                            </div>
+                            <div class="market-top-scores">
+                                <a class="gap-dual-stack glossary-hover-link"
+                                    href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"
+                                    title="Total Combined Gap across {{ market.source_count }} sources: {{ market.combined_gap_label }} | Average Gap per Source: {{ market.avg_gap_label }} (+ = Home/Over, - = Road/Under). Click for Glossary.">
+                                    <div
+                                        class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}">
+                                        <span class="gap-total-lbl">Tot</span> {{ market.combined_gap_label }}
+                                    </div>
+                                    <div class="gap-avg-pill">
+                                        Avg {{ market.avg_gap_label }}/src
+                                    </div>
+                                </a>
+                            </div>
+                        </div>
+                        {% if is_live_board and market.live_cover_label %}
+                        <div class="live-status-strip {{ market.live_cover_class }}">
+                            <span>{{ market.live_cover_label }}</span>
+                            <span style="display: inline-flex; align-items: center; gap: 3px;">{% if
+                                market.covers_cover_by %}<small style="opacity: 0.85;">{{ market.covers_cover_by
+                                    }}</small>{% endif %}<span class="betsy-q-help betsy-q-right" tabindex="0"
+                                    data-tip="Covers Live 'Cover By': Real-time point margin by which the team is covering or trailing the spread."
+                                    title="Covers Live 'Cover By': Real-time ATS cover margin.">?</span></span>
+                        </div>
+                        {% endif %}
+                        {% if is_live_board and market.pace_status_label %}
+                        <div class="live-status-strip {{ market.pace_status_class }}">
+                            <span>{{ market.pace_status_label }}</span>
+                        </div>
+                        {% endif %}
+                        <div class="line-row" style="flex-wrap: wrap; gap: 4px 6px; align-items: center;">
+                            {% if market.retail_avg_label %}
+                            <span class="retail-avg-tag"
+                                title="Average Public Ticket % across retail books (excluding Circa)">{{
+                                market.retail_avg_label }}</span>
+                            {% else %}
+                            <span>{{ market.pressure_label }}</span>
+                            {% endif %}
+                            <span style="display: inline-flex; align-items: center; gap: 4px; margin-left: auto;">
+                                {% if market.lm_box_label %}
+                                <a class="lm-corner-box glossary-hover-link"
+                                    href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"
+                                    style="{{ market.lm_box_style }}"
+                                    title="{{ market.lm_box_tooltip }} (Click for Glossary)">{{ market.lm_box_label
+                                    }}</a>
+                                {% else %}
+                                <span>{{ market.source_count }} sources</span>
+                                {% endif %}
+                            </span>
+                        </div>
+                        <div class="source-list inline-source-graph">
+                            {% if market.sources %}
+                            <div class="scale-0-100-list" role="group"
+                                aria-label="Cascading pressure from 50% centerline">
+                                {% for source in market.sources %}
+                                <div class="scale-0-100-row" title="{{ source.hover_title }}">
+                                    <div class="scale-grid-30"></div>
+                                    <div class="scale-grid-50"></div>
+                                    <div class="scale-grid-70"></div>
+                                    {% if not source.has_scale_pair %}
+                                    <div class="scale-even-center">
+                                        <span class="cas-white-text">{{ source.bar_label }}</span>
+                                        {% if source.tix_only_label %}
+                                        <span class="cas-white-text" style="opacity: 0.85;">{{ source.tix_only_label
+                                            }}</span>
+                                        {% endif %}
+                                    </div>
+                                    {% elif source.is_even_center %}
+                                    <div class="scale-even-center">
+                                        <span class="cas-white-text">{{ source.bar_label }}</span>
+                                        <span class="cas-white-text" style="opacity: 0.9;">{{ source.cas_pct_str
+                                            }}</span>
+                                    </div>
+                                    {% else %}
+                                    <div class="scale-bar {{ source.bar_classes }}" style="{{ source.cas_bar_style }}">
+                                        {% if source.cas_mode == 'full_inside' %}
+                                        <span class="cas-white-text">{{ source.cas_full_str }}</span>
+                                        {% elif source.cas_mode == 'name_inside' %}
+                                        <span class="cas-white-text">{{ source.bar_label }}</span>
+                                        {% endif %}
+                                    </div>
+                                    {% if source.cas_mode == 'name_inside' %}
+                                    <span class="cas-white-outside" style="{{ source.cas_outside_style }}">{{
+                                        source.cas_short_pct }}</span>
+                                    {% elif source.cas_mode == 'split_sides' %}
+                                    <span class="cas-white-outside" style="{{ source.cas_outside_style }}">{{
+                                        source.bar_label }}</span>
+                                    <span class="cas-white-outside" style="{{ source.cas_opp_style }}">{{
+                                        source.cas_short_pct }}</span>
+                                    {% endif %}
+                                    {% endif %}
+                                </div>
+                                {% endfor %}
+                            </div>
+                            {% else %}
+                            <div class="muted">No matched splits</div>
+                            {% endif %}
+                        </div>
+                        <div class="prediction-actions prediction-actions-3col" data-consensus-group
+                            data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
+                            {% for option in market.pick_options %}
+                            <button
+                                class="prediction-button touch-target {% if option.has_b_green_outline %}has-b-green-outline{% endif %} {% if option.is_sharp %}is-sharp{% endif %} {% if is_live_board and option.is_live_covering %}is-live-covering{% endif %} {% if option.is_dt_pick %}is-dt-pick{% elif option.is_combined_pick %}is-combined-pick{% elif option.is_betsy_pick %}is-betsy-pick{% elif option.is_vsin_consensus %}is-vsin-consensus{% endif %} {% if option.is_winning_option %}is-winning-option{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}"
+                                type="button" data-pick="{{ option.value }}"
+                                title="{{ option.b_tooltip|default:option.composite_tooltip }}">
+                                <span class="btn-side-label">{% if option.icon_type == 'decision_tree' %}<span
+                                        class="dt-icon-tag">🌳</span> {% elif option.icon_type == 'combined' %}<span
+                                        class="vsin-flash">💣</span> {% elif option.icon_type == 'vsin' %}<span
+                                        class="vsin-flash">⚡</span> {% endif %}{{ option.label }}</span>
+                                <span
+                                    class="btn-b-score-pill {{ option.b_tier_class|default:option.composite_tier_class }}"
+                                    data-glossary-url="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"
+                                    title="{{ option.b_tooltip|default:option.composite_tooltip }}">
+                                    <span class="betsy-icon betsy-comp-icon" aria-hidden="true">B</span><span>{{
+                                        option.b_score|default:option.composite_score|default:0 }}</span>{% if
+                                    option.b_is_home_only %}<span title="Home-Scenario Only"
+                                        style="font-size: 0.62rem; margin-left: 1px;">🏠</span>{% endif %}
+                                </span>
+                            </button>
+                            {% endfor %}
+                            <a class="ai-score-corner-box {{ market.ai_box_tier_class|default:'ai-box-empty' }}"
+                                href="{% url 'game_analysis_detail' row.id market.key market.ai_target_pick|default:'home' %}{% if not market.ai_box_has_score %}?mode=open{% endif %}"
+                                title="{% if market.ai_box_has_score %}AI Consensus Score: {{ market.ai_score }}/10 — Click to open Game Analysis{% else %}No AI score yet — Click to open Open-Ended Analysis, 0-50-100% Snapshot &amp; Top-10 Historical Similar Games{% endif %}">
+                                <span>🤖</span>
+                                <span>{{ market.ai_box_label|default:'AI +' }}</span>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% if row.is_last_above_ai_line and is_ai_filter %}
+        <div class="ai-divider-card"
+            style="margin: 18px 0; text-align: center; padding: 12px 14px; background: rgba(30, 27, 75, 0.55); border: 2px dashed rgba(234, 179, 8, 0.7); border-radius: 8px;">
+            <div
+                style="font-weight: 800; font-size: 12px; color: #facc15; text-transform: uppercase; letter-spacing: 0.05em; display: flex; align-items: center; justify-content: center; gap: 6px;">
+                ⚡ 7.77 AI Score Threshold Line ⚡
+            </div>
+            <div style="font-size: 11px; color: #cbd5e1; margin-top: 3px;">
+                Plays below scored &lt; 7.77
+            </div>
+        </div>
+        {% endif %}
+        {% empty %}
+        <div class="empty-state">
+            {% if search_query %}
+            No active-week games matching <strong>"{{ search_query }}"</strong>.
+            <div style="margin-top: 8px;">
+                <a href="{% url 'board_historical' %}?days=30&sport=ALL&q={{ search_query|urlencode }}"
+                    style="color: #60a5fa; font-weight: 800;">📜 Search "{{ search_query }}" on Historical Board
+                    &rarr;</a>
+            </div>
+            {% else %}
+            No board rows found.
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+
+    {% if pagination and pagination.total_rows > 0 %}
+    <div class="pagination-bar"
+        style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1.25rem; background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border); border-radius: 8px; margin-top: 1.25rem; color: var(--text);">
+        <div style="font-size: 0.85rem; color: var(--muted);">
+            Showing <strong style="color: var(--text);">{{ pagination.start_index }}–{{ pagination.end_index }}</strong>
+            of <strong style="color: var(--text);">{{ pagination.total_rows }}</strong> historical games
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+            {% if pagination.has_prev %}
+            <a href="?days={{ selected_days }}&sport={{ selected_sport }}&sort={{ selected_sort }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&per_source_thresh={{ selected_per_source_thresh }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}{% if is_combined_filter %}&filter=combined{% elif is_per_source_filter %}&filter=per_source{% elif is_top_signal_filter %}&filter=top_signal&thresh={{ selected_thresh }}{% elif is_ai_filter %}&filter=ai&ai_thresh={{ selected_ai_thresh }}{% elif is_vsin_filter %}&filter=vsin{% elif is_actionable_filter %}&filter=actionable&within={{ within_minutes }}{% endif %}&page={{ pagination.prev_page }}"
+                class="pagination-btn"
+                style="padding: 4px 12px; font-size: 0.8rem; border: 1px solid rgba(59, 130, 246, 0.4); border-radius: 6px; background: rgba(30, 58, 138, 0.4); color: #93c5fd; text-decoration: none;">&laquo;
+                Prev</a>
+            {% endif %}
+
+            <span style="font-size: 0.85rem; padding: 0 6px; font-weight: 700; color: #cbd5e1;">Page {{ pagination.page
+                }} of {{ pagination.total_pages }}</span>
+
+            {% if pagination.has_next %}
+            <a href="?days={{ selected_days }}&sport={{ selected_sport }}&sort={{ selected_sort }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&per_source_thresh={{ selected_per_source_thresh }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}{% if is_combined_filter %}&filter=combined{% elif is_per_source_filter %}&filter=per_source{% elif is_top_signal_filter %}&filter=top_signal&thresh={{ selected_thresh }}{% elif is_ai_filter %}&filter=ai&ai_thresh={{ selected_ai_thresh }}{% elif is_vsin_filter %}&filter=vsin{% elif is_actionable_filter %}&filter=actionable&within={{ within_minutes }}{% endif %}&page={{ pagination.next_page }}"
+                class="pagination-btn"
+                style="padding: 4px 12px; font-size: 0.8rem; border: 1px solid rgba(59, 130, 246, 0.4); border-radius: 6px; background: rgba(30, 58, 138, 0.4); color: #93c5fd; text-decoration: none;">Next
+                &raquo;</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</section>
+
+<!-- Mobile Full Game List Modal -->
+<div id="game-list-modal" class="game-modal" aria-hidden="true">
+    <div class="game-modal-backdrop"></div>
+    <div class="game-modal-content">
+        <div class="game-modal-header">
+            <h3 id="game-modal-title" class="game-modal-title">Games List</h3>
+            <button type="button" class="game-modal-close" aria-label="Close modal">&times;</button>
+        </div>
+        <div id="game-modal-body" class="game-modal-body">
+            <!-- Dynamically populated -->
+        </div>
+    </div>
+</div>
+
+<!-- Embedded JSON Data for Mobile Modals -->
+<script id="decision-tree-games-json" type="application/json">
+[
+    {% for item in summary.decision_tree_games_list %}
+        {"label": "{{ item.label|escapejs }}", "game_id": "{{ item.game_id }}"}{% if not forloop.last %},{% endif %}
+    {% endfor %}
+]
+</script>
+<script id="actionable-games-json" type="application/json">
+[
+    {% for item in summary.actionable_games_list %}
+        {"label": "{{ item.label|escapejs }}", "game_id": "{{ item.game_id }}"}{% if not forloop.last %},{% endif %}
+    {% endfor %}
+]
+</script>
+<script id="ai-games-json" type="application/json">
+[
+    {% for item in summary.ai_graded_games_list %}
+        {"label": "{{ item.label|escapejs }}", "game_id": "{{ item.game_id }}"}{% if not forloop.last %},{% endif %}
+    {% endfor %}
+]
+</script>
+<script id="top-signals-json" type="application/json"
+    data-threshold-text="Indiv &ge;{{ summary.min_side_gap }}, Side &ge;{{ summary.min_combined_side_gap }}, TT &ge;{{ summary.min_tt_gap }}">
+[
+    {% for item in summary.top_signals_list %}
+        {"label": "{{ item.label|escapejs }}", "game_id": "{{ item.game_id }}"}{% if not forloop.last %},{% endif %}
+    {% endfor %}
+]
+</script>
+<script id="board-glossary-config"
+    data-glossary-url="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"></script>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'sports/board.js' %}?v=20261120-merged-3"></script>
+{% if is_live_board %}
+<script>
+    function getLiveCsrf() {
+        const m = document.cookie.match(/csrftoken=([^;]+)/);
+        return m ? decodeURIComponent(m[1]) : '';
+    }
+    let liveSyncInFlight = false;
+    async function syncLiveBoardNow() {
+        if (liveSyncInFlight) return;
+        liveSyncInFlight = true;
+        const btn = document.getElementById('btn-live-sync-now');
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = '⏳ Syncing Covers & SofaScore...';
+        }
+        try {
+            const fd = new URLSearchParams();
+            fd.set('sport', '{{ selected_sport|default:"ALL"|escapejs }}');
+            fd.set('only_started', '1');
+            await fetch("{% url 'refresh_live_scores' %}", {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'X-CSRFToken': getLiveCsrf()
+                },
+                body: fd.toString()
+            });
+        } catch (e) { }
+        window.location.reload();
+    }
+    (function () {
+        let rem = 30;
+        const toggle = document.getElementById('live-auto-refresh-toggle');
+        const secEl = document.getElementById('live-countdown-sec');
+        const saved = sessionStorage.getItem('betsy_live_autorefresh');
+        if (toggle && saved === '0') toggle.checked = false;
+        if (toggle) {
+            toggle.addEventListener('change', () => {
+                sessionStorage.setItem('betsy_live_autorefresh', toggle.checked ? '1' : '0');
+                if (toggle.checked) rem = 30;
+            });
+        }
+        setInterval(() => {
+            if (!toggle || !toggle.checked || liveSyncInFlight || document.hidden) return;
+            rem -= 1;
+            if (secEl) secEl.textContent = String(Math.max(0, rem));
+            if (rem <= 0) {
+                rem = 30;
+                syncLiveBoardNow();
+            }
+        }, 1000);
+    })();
+</script>
+{% endif %}
+{% endblock %}

@@ -339,6 +339,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "name": "Pikkit Import Today",
             "cmd": pk_today_cmd,
             "log": "pikkit_get_today.log",
+            "timeout": 900,
         })
         run_tasks_in_parallel(startup_tasks, repo_dir, env)
         print("✅ Morning startup seeding tasks completed successfully.\n")
@@ -515,7 +516,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                         cwd=repo_dir,
                         env=env,
                         check=False,
-                        timeout=180,
+                        timeout=600,
                     )
                 with open(upsert_marker, "w", encoding="utf-8") as mf:
                     mf.write(str(time.time()))

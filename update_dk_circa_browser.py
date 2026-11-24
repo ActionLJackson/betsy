@@ -1036,6 +1036,21 @@ def poll_splits_via_cookie_or_test5_fallback(output_dir="selenium", dry_run=Fals
         for d in stats.get("dates", []):
             all_dates_seen.add(d)
 
+    if not dry_run and cur is not None:
+        try:
+            for fk, cnt in (("dk", total_inserted_dk + total_updated_dk), ("circa", total_updated_circa)):
+                if cnt > 0:
+                    cur.execute(
+                        """
+                        INSERT INTO sports.source_feed_status (source_key, last_updated_at)
+                        VALUES (%s, NOW())
+                        ON CONFLICT (source_key) DO UPDATE SET last_updated_at = NOW();
+                        """,
+                        (fk,),
+                    )
+        except Exception:
+            pass
+
     if cur:
         cur.close()
     if conn:
@@ -1155,6 +1170,7 @@ def poll_browser_splits(host="127.0.0.1", port=8932, mcp_url=None, output_dir="s
             handles = list(driver.window_handles)
 
     main_tabs_by_source = {}  # "DK" -> handle, "CIRCA" -> handle
+    duplicate_main_handles = []
     extra_vsin_handles = []
     if hasattr(driver, "list_tabs_metadata"):
         tabs_meta = driver.list_tabs_metadata()
@@ -1177,8 +1193,11 @@ def poll_browser_splits(host="127.0.0.1", port=8932, mcp_url=None, output_dir="s
         src = "CIRCA" if ("CIRCA" in src_p or "source=circa" in u.lower()) else "DK"
         sp_p = qs_u.get("sport", [""])[0].strip()
         lg_p = qs_u.get("league", [""])[0].strip()
-        if not sp_p and not lg_p and src not in main_tabs_by_source:
-            main_tabs_by_source[src] = h
+        if not sp_p and not lg_p:
+            if src not in main_tabs_by_source:
+                main_tabs_by_source[src] = h
+            else:
+                duplicate_main_handles.append(h)
         else:
             extra_vsin_handles.append(h)
 
@@ -1186,7 +1205,7 @@ def poll_browser_splits(host="127.0.0.1", port=8932, mcp_url=None, output_dir="s
     newly_opened_handles = set()
     for src in ("DK", "CIRCA"):
         if src not in main_tabs_by_source and not captcha_aborted and not is_vsin_captcha_tripped():
-            default_main_url = f"https://data.vsin.com/betting-splits/?source={src}"
+            default_main_url = f"https://data.vsin.com/betting-splits/?source={src}&view=updated"
             eff_min = max(15.0, float(sleep_min or 15.0))
             eff_max = max(eff_min, float(sleep_max or 18.0))
             target_interval = round(random.uniform(eff_min, eff_max), 2) if sleep_max > 0 else 15.0
@@ -1196,15 +1215,25 @@ def poll_browser_splits(host="127.0.0.1", port=8932, mcp_url=None, output_dir="s
             )
             print(f"  🆕 [browser-splits] Opening missing permanent {src} main tab: {default_main_url}...", flush=True)
             try:
-                # Reuse an about:blank tab if one is open and unused
-                blank_handle = None
-                for bh in driver.window_handles:
-                    if bh not in main_tabs_by_source.values() and bh not in extra_vsin_handles:
-                        driver.switch_to.window(bh)
-                        if (driver.current_url or "") in ("", "about:blank"):
-                            blank_handle = bh
-                            break
-                if not blank_handle:
+                reused_handle = None
+                while duplicate_main_handles and not reused_handle:
+                    cand_h = duplicate_main_handles.pop(0)
+                    try:
+                        driver.switch_to.window(cand_h)
+                        reused_handle = cand_h
+                    except Exception:
+                        continue
+                if not reused_handle:
+                    for bh in driver.window_handles:
+                        if bh not in main_tabs_by_source.values() and bh not in extra_vsin_handles and bh not in duplicate_main_handles:
+                            try:
+                                driver.switch_to.window(bh)
+                                if (driver.current_url or "") in ("", "about:blank"):
+                                    reused_handle = bh
+                                    break
+                            except Exception:
+                                continue
+                if not reused_handle:
                     driver.switch_to.new_window("tab")
                 h = driver.current_window_handle
                 driver.get(default_main_url)
@@ -1231,6 +1260,17 @@ def poll_browser_splits(host="127.0.0.1", port=8932, mcp_url=None, output_dir="s
                 newly_opened_handles.add(h)
             except Exception as open_exc:
                 print(f"     ⚠️ Error opening permanent {src} main tab: {open_exc}")
+
+    # Close any excess duplicate main overview tabs so we never double-reload the same book
+    if not dry_run and duplicate_main_handles:
+        for dup_h in duplicate_main_handles:
+            try:
+                if len(driver.window_handles) > 2:
+                    driver.switch_to.window(dup_h)
+                    print(f"  🧹 [browser-splits] Closing duplicate main VSiN tab: {driver.current_url}")
+                    driver.close()
+            except Exception:
+                pass
 
     # Order handles: DK main tab first (to seed/insert games), then CIRCA main tab, then any extra tabs
     ordered_handles = []
@@ -1327,6 +1367,33 @@ def poll_browser_splits(host="127.0.0.1", port=8932, mcp_url=None, output_dir="s
         else:
             source = "DK"
 
+        # Safety guard: ensure CIRCA and DK tabs actually rendered the expected book's splits (not cross-book fallback/tab mixup)
+        if source == "CIRCA" and "book-dk active" in html and "book-circa active" not in html:
+            print(f"  ⚠️ [Tab {idx+1}] CIRCA URL rendered DraftKings active button; re-navigating to {url}...")
+            try:
+                driver.switch_to.window(handle)
+                driver.get(url)
+                time.sleep(2.0)
+                html = driver.page_source or ""
+            except Exception as renav_exc:
+                print(f"     ⚠️ Re-navigation error on CIRCA tab: {renav_exc}")
+            if "book-dk active" in html and "book-circa active" not in html:
+                print(f"  🛑 [Tab {idx+1}] Skipping CIRCA DB update on {url} because DOM still shows DraftKings active (prevents DK->Circa contamination)!")
+                continue
+        elif source == "DK" and "book-circa active" in html and "book-dk active" not in html:
+            dk_fix_url = url if "source=" in url.lower() else "https://data.vsin.com/betting-splits/?source=DK&view=updated"
+            print(f"  ⚠️ [Tab {idx+1}] DK URL rendered Circa active button; re-navigating to {dk_fix_url}...")
+            try:
+                driver.switch_to.window(handle)
+                driver.get(dk_fix_url)
+                time.sleep(2.0)
+                html = driver.page_source or ""
+            except Exception as renav_exc:
+                print(f"     ⚠️ Re-navigation error on DK tab: {renav_exc}")
+            if "book-circa active" in html and "book-dk active" not in html:
+                print(f"  🛑 [Tab {idx+1}] Skipping DK DB update on {url} because DOM still shows Circa active (prevents Circa->DK contamination)!")
+                continue
+
         raw_sport = qs.get("sport", [""])[0].upper()
         raw_league = qs.get("league", [""])[0].strip()
         if raw_sport:
@@ -1422,6 +1489,21 @@ def poll_browser_splits(host="127.0.0.1", port=8932, mcp_url=None, output_dir="s
         driver.quit()
     except Exception:
         pass
+
+    if not dry_run and cur is not None:
+        try:
+            for fk, cnt in (("dk", total_inserted_dk + total_updated_dk), ("circa", total_updated_circa)):
+                if cnt > 0:
+                    cur.execute(
+                        """
+                        INSERT INTO sports.source_feed_status (source_key, last_updated_at)
+                        VALUES (%s, NOW())
+                        ON CONFLICT (source_key) DO UPDATE SET last_updated_at = NOW();
+                        """,
+                        (fk,),
+                    )
+        except Exception:
+            pass
 
     if cur:
         cur.close()

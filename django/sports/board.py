@@ -721,7 +721,10 @@ def search_active_week_games(query_str="", sport="ALL", limit=25, include_finish
         _LAST_PARTITION_CHECK_DAY["day"] = today_iso
         try:
             with connection.cursor() as cur:
-                cur.execute("SELECT sports.ensure_active_search_partitions();")
+                cur.execute("SELECT EXISTS (SELECT 1 FROM pg_subscription WHERE subenabled = TRUE);")
+                is_sub = bool((cur.fetchone() or [False])[0])
+                if not is_sub:
+                    cur.execute("SELECT sports.ensure_active_search_partitions();")
         except Exception:
             pass
 

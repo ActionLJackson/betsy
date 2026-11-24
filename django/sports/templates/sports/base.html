@@ -189,28 +189,33 @@
             filter: drop-shadow(0 1px 2px rgba(6, 18, 13, 0.58));
         }
 
-        /* Desktop Tabbed Browser Chrome Header */
+        /* Desktop Tabbed Browser Chrome Header (inner aligned to .content width) */
         .topbar.chrome-topbar {
             background: linear-gradient(180deg, rgba(30, 41, 59, 0.76) 0%, rgba(11, 15, 25, 0.92) 100%) !important;
             backdrop-filter: blur(22px) saturate(185%) !important;
             -webkit-backdrop-filter: blur(22px) saturate(185%) !important;
             border-bottom: 1px solid rgba(148, 163, 184, 0.24) !important;
             box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 24px rgba(0, 0, 0, 0.35);
-            padding: 9px 1.25rem 0 !important;
-            display: flex;
-            align-items: flex-end;
-            justify-content: space-between;
-            gap: 0.9rem;
-            flex-wrap: wrap;
+            padding: 9px 0 0 !important;
+            display: block;
             position: sticky;
             top: 0;
             z-index: 60;
+        }
+        .chrome-topbar-inner {
+            width: min(1480px, calc(100vw - 2rem));
+            margin: 0 auto;
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            gap: 0.75rem;
+            flex-wrap: nowrap;
         }
         .chrome-left-cluster {
             display: flex;
             align-items: flex-end;
             gap: 0.7rem;
-            flex-wrap: wrap;
+            flex-wrap: nowrap;
             min-width: 0;
             flex: 1 1 auto;
         }
@@ -219,7 +224,7 @@
             display: flex;
             align-items: center;
             flex: 0 1 250px;
-            min-width: 185px;
+            min-width: 155px;
             max-width: 310px;
             margin: 0 0 6px 0;
             position: relative;
@@ -337,7 +342,8 @@
             display: flex;
             align-items: flex-end;
             gap: 3px;
-            flex-wrap: wrap;
+            flex-wrap: nowrap;
+            flex-shrink: 0;
         }
         .chrome-tab {
             display: inline-flex;
@@ -387,7 +393,14 @@
             align-items: center;
             gap: 8px;
             margin-bottom: 6px;
-            flex-wrap: wrap;
+            flex-wrap: nowrap;
+            flex-shrink: 0;
+        }
+        .chrome-right-cluster .user-chip {
+            max-width: 120px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
         }
         .glass-dd {
             position: relative;
@@ -401,6 +414,7 @@
             display: inline-flex;
             align-items: center;
             gap: 5px;
+            white-space: nowrap;
             background: rgba(255, 255, 255, 0.07);
             border: 1px solid rgba(255, 255, 255, 0.16);
             color: #e2e8f0;
@@ -468,6 +482,41 @@
             background: rgba(148, 163, 184, 0.16);
         }
 
+        /* Compact Desktop (<= 1420px): keep Logo + Search + Tabs + Actions on one level */
+        @media (max-width: 1420px) and (min-width: 769px) {
+            .chrome-topbar-inner {
+                gap: 0.5rem;
+            }
+            .chrome-left-cluster {
+                gap: 0.45rem;
+            }
+            .chrome-left-cluster .hero-search-prominent {
+                flex: 0 1 200px;
+                min-width: 130px;
+            }
+            .chrome-tab {
+                padding: 0 10px;
+                font-size: 0.76rem;
+                gap: 4px;
+            }
+            .chrome-right-cluster {
+                gap: 6px;
+            }
+            .glass-dd-btn {
+                padding: 0 8px;
+                font-size: 0.73rem;
+            }
+        }
+        @media (max-width: 1160px) and (min-width: 769px) {
+            .chrome-topbar-inner {
+                flex-wrap: wrap;
+                row-gap: 4px;
+            }
+            .chrome-tab-strip {
+                flex-wrap: wrap;
+            }
+        }
+
         /* Mobile (< 768px): Layout A Sticky 5-Button Bottom Bar + Slide-Up ☰ More ▴ Drawer */
         .mobile-global-bottom-nav,
         .mobile-more-drawer {
@@ -479,7 +528,11 @@
             }
             .topbar.chrome-topbar {
                 padding: 8px 12px !important;
+            }
+            .chrome-topbar-inner {
+                width: 100%;
                 align-items: center;
+                gap: 8px;
             }
             .chrome-left-cluster {
                 width: 100%;
@@ -588,6 +641,7 @@
 <body data-consensus-url="{% url 'consensus_update' %}">
     <div class="app-shell">
         <header class="topbar chrome-topbar">
+            <div class="chrome-topbar-inner">
             <div class="chrome-left-cluster">
                 <a class="betsygpt-brand-pill" href="{% url 'board' %}" title="BetsyGPT Home">
                     <span class="betsy-word-ink">Betsy</span><span class="gpt-word-gold">GPT</span>
@@ -689,6 +743,7 @@
                     <a class="glass-dd-btn" href="{% url 'signup' %}" style="text-decoration: none;">Sign Up</a>
                     <a class="glass-dd-btn" href="{% url 'login' %}" style="text-decoration: none;">Sign In</a>
                 {% endif %}
+            </div>
             </div>
         </header>
 

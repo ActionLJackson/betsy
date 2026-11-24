@@ -767,7 +767,11 @@ def get_cron_and_log_metrics():
     elif sys.platform == "darwin" and shutil.which("launchctl"):
         try:
             l_out = subprocess.check_output(["launchctl", "list"], text=True, timeout=3)
-            for label in ("com.betsy.playwright", "com.betsy.web", "com.betsy.slack-listener", "com.betsy.db-tunnel"):
+            la_dir = os.path.expanduser("~/Library/LaunchAgents")
+            mac_labels = ["com.betsy.playwright", "com.betsy.web", "com.betsy.db-tunnel"]
+            if os.path.isfile(os.path.join(la_dir, "com.betsy.slack-listener.plist")):
+                mac_labels.append("com.betsy.slack-listener")
+            for label in mac_labels:
                 matched = [ln for ln in l_out.splitlines() if ln.endswith(f"\t{label}")]
                 if matched:
                     pid_col = matched[0].split("\t")[0].strip()

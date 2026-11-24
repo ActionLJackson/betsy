@@ -197,8 +197,18 @@ def fetch_event_foryou(event_id: str, session_id: str, delay: float = 10.0):
     headers = get_pikkit_headers(session_id)
     
     print(f"Fetching data for event: {event_id}...")
-    response = requests.get(url, headers=headers)
-    
+    response = None
+    for attempt in range(2):
+        try:
+            response = requests.get(url, headers=headers, timeout=18)
+            break
+        except requests.RequestException as exc:
+            print(f"  [pikkit] Transient network timeout/error on {event_id} (attempt {attempt + 1}/2): {exc}", file=sys.stderr)
+            if attempt == 0:
+                time.sleep(2.0)
+    if response is None:
+        return None
+
     if response.status_code == 200:
         encrypted_response = response.text.strip('\"')
         return decrypt_pikkit_payload(encrypted_response)
@@ -504,11 +514,36 @@ def _run_today_main(args):
 
     # Pikkit's /events/all endpoint frequently omits NCAAM (College Basketball) or caps it to featured games.
     # Supplement all_data with the dedicated /league/events?league=ncaam feed during CBB season (Oct-Apr).
+    allowed_leagues = None
+    raw_sport_filter = getattr(args, "sport", None)
+    if raw_sport_filter:
+        allowed_leagues = set()
+        _sport_alias_map = {
+            "cbb": {"cbb", "ncaam", "ncaab", "college basketball"},
+            "ncaam": {"cbb", "ncaam", "ncaab", "college basketball"},
+            "ncaab": {"cbb", "ncaam", "ncaab", "college basketball"},
+            "cfb": {"cfb", "ncaaf", "college football"},
+            "ncaaf": {"cfb", "ncaaf", "college football"},
+            "nba": {"nba"},
+            "nfl": {"nfl"},
+            "nhl": {"nhl"},
+            "mlb": {"mlb"},
+            "wnba": {"wnba"},
+            "ufc": {"ufc", "mma"},
+            "ten": {"ten", "tennis", "atp", "wta"},
+            "soc": {"soc", "soccer", "epl", "mls", "ucl", "laliga", "seriea", "bundesliga", "ligue1"},
+        }
+        for tok in str(raw_sport_filter).split(","):
+            k = tok.strip().lower()
+            if k:
+                allowed_leagues |= _sport_alias_map.get(k, {k})
+
     try:
         target_month = int(date_str.split("-")[1])
     except Exception:
         target_month = 11
-    if target_month in (10, 11, 12, 1, 2, 3, 4) and not ({"ncaam", "ncaab", "cbb"} & ignore_sports):
+    want_ncaam = (allowed_leagues is None or bool({"cbb", "ncaam", "ncaab"} & allowed_leagues))
+    if want_ncaam and target_month in (10, 11, 12, 1, 2, 3, 4) and not ({"ncaam", "ncaab", "cbb"} & ignore_sports):
         ncaam_file = os.path.join(repo_dir, f"pikkit_splits/pikkit_events_ncaam_{date_str}.json.gz")
         ncaam_events = None
         if use_list_cache and os.path.exists(ncaam_file):
@@ -568,6 +603,8 @@ def _run_today_main(args):
 
                     if league_name in ignore_sports:
                         continue
+                    if allowed_leagues is not None and league_name not in allowed_leagues:
+                        continue
 
                     event_data = None
                     if not args.no_cache:
@@ -604,6 +641,17 @@ def _run_today_main(args):
 
     if db_conn:
         if not getattr(args, "db_dry_run", False):
+            if enriched_count > 0 and db_cur:
+                try:
+                    db_cur.execute(
+                        """
+                        INSERT INTO sports.source_feed_status (source_key, last_updated_at)
+                        VALUES ('pk', NOW())
+                        ON CONFLICT (source_key) DO UPDATE SET last_updated_at = NOW();
+                        """
+                    )
+                except Exception:
+                    pass
             try:
                 from pikkit_props_store import sync_pikkit_props_to_temp_picks
                 sync_res = sync_pikkit_props_to_temp_picks(db_conn, days=14)
@@ -626,16 +674,21 @@ if __name__ == "__main__":
     parser.add_argument("--no-cache", "--no_cache", dest="no_cache", action="store_true", help="Force fetching data online even if cache file exists")
     parser.add_argument("--delay", type=float, default=10.0, help="Delay in seconds between API requests (default: 10.0s)")
     parser.add_argument("--date", type=str, default=None, help="Target date in YYYY-MM-DD format (defaults to today in America/New_York)")
+    parser.add_argument("--sport", type=str, default=None, help="Optional comma-separated sport/league filter (e.g. NBA,CBB,NHL,NFL)")
+    parser.add_argument("--wait-lock", action="store_true", help="Wait for active Pikkit lock instead of exiting immediately")
 
     args = parser.parse_args()
 
     needs_api = not (args.dry_run and not args.fill_online)
     if needs_api:
         try:
-            with pikkit_lock(blocking=False, caller="pikkit_get_today"):
+            lock_timeout = 300.0 if args.wait_lock else 30.0
+            with pikkit_lock(blocking=bool(args.wait_lock), timeout=lock_timeout, caller="pikkit_get_today"):
                 _run_today_main(args)
-        except PikkitLockBusy:
-            print("[pikkit_get_today] Another Pikkit task is currently active. Skipping this run to avoid overlapping API requests.", file=sys.stderr)
-            sys.exit(0)
+        except (PikkitLockBusy, Exception) as lock_exc:
+            if lock_exc.__class__.__name__ in ("PikkitLockBusy", "PikkitLockTimeout"):
+                print(f"[pikkit_get_today] Pikkit lock busy/timeout ({lock_exc}). Skipping.", file=sys.stderr)
+                sys.exit(0)
+            raise
     else:
         _run_today_main(args)

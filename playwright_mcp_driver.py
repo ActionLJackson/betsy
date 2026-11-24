@@ -656,13 +656,15 @@ class PlaywrightMCPDriver:
             """
             const found = pages.find(p => p._betsyHandle === arg);
             if (!found) {
-              return { found: false, handle: target._betsyHandle };
+              return { found: false, handle: target ? target._betsyHandle : null };
             }
             target = found;
             return { found: true, handle: found._betsyHandle };
             """,
             arg=handle,
         )
+        if isinstance(res, dict) and not res.get("found"):
+            raise RuntimeError(f"Playwright MCP window handle {handle!r} no longer exists")
         if isinstance(res, dict) and res.get("handle"):
             self._current_handle = res["handle"]
         else:
@@ -710,7 +712,7 @@ class PlaywrightMCPDriver:
                 let closeActiveDeferred = false;
                 for (let i = keepCount; i < blanks.length; i++) {
                   const bp = blanks[i];
-                  if (bp._betsyCreatedAt && (now - bp._betsyCreatedAt) < 15000) continue;
+                  if (bp._betsyCreatedAt && (now - bp._betsyCreatedAt) < 45000) continue;
                   if (bp === page) {
                     closeActiveDeferred = true;
                     closedCount++;

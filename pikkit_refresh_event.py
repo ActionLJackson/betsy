@@ -836,6 +836,16 @@ def _run_refresh_main(args):
 
                 if not args.dry_run and count > 0:
                     try:
+                        cursor.execute(
+                            """
+                            INSERT INTO sports.source_feed_status (source_key, last_updated_at)
+                            VALUES ('pk', NOW())
+                            ON CONFLICT (source_key) DO UPDATE SET last_updated_at = NOW();
+                            """
+                        )
+                    except Exception:
+                        pass
+                    try:
                         from pikkit_props_store import sync_pikkit_props_to_temp_picks
                         sync_pikkit_props_to_temp_picks(conn, days=7)
                     except Exception as sync_exc:
