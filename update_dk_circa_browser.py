@@ -44,12 +44,16 @@ from vsin_captcha_guard import (
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 
 
-def is_vsin_paused():
+def vsin_pause_reason(caller: str = "update_dk_circa_browser.py") -> str | None:
     if read_vsin_paused_flag(extra_env_keys=("VSIN_SPLITS_PAUSED", "SKIP_DK_CIRCA_SCRAPING")):
-        return True
-    if is_vsin_captcha_tripped(probe_chrome=True, caller="update_dk_circa_browser.py"):
-        return True
-    return False
+        return "VSIN_PAUSED=1"
+    if is_vsin_captcha_tripped(probe_chrome=True, caller=caller):
+        return "VSiN CAPTCHA Tripwire active (/tmp/betsy_vsin_captcha_tripwire.json)"
+    return None
+
+
+def is_vsin_paused():
+    return vsin_pause_reason() is not None
 
 
 def is_dk_circa_active_hours(now_dt=None):
@@ -1594,8 +1598,9 @@ def main():
     parser.add_argument("--force", action="store_true", help="Bypass the 2:00 AM - 7:00 AM EST overnight break.")
     args = parser.parse_args()
 
-    if is_vsin_paused():
-        print("⏸️ [VSiN Pause] update_dk_circa_browser.py is PAUSED (VSIN_PAUSED=1). Exiting cleanly.")
+    pause_reason = vsin_pause_reason("update_dk_circa_browser.py")
+    if pause_reason:
+        print(f"⏸️ [VSiN Pause] update_dk_circa_browser.py is PAUSED ({pause_reason}). Exiting cleanly.")
         sys.exit(0)
 
     if not args.force and not is_dk_circa_active_hours():

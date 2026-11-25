@@ -329,10 +329,10 @@ def inspect_open_vsin_tabs_passively(driver, caller: str) -> bool:
     return TRIPWIRE_FILE.is_file()
 
 
-def is_vsin_captcha_tripped(probe_chrome: bool = False, host: str = "127.0.0.1", port: int = 8932, caller: str = "") -> bool:
+def is_vsin_captcha_tripped(probe_chrome: bool = False, host: str = "127.0.0.1", port: int | None = None, caller: str = "") -> bool:
     """
     Return True if the VSiN CAPTCHA tripwire is active.
-    When probe_chrome=True, passively checks open tabs via Playwright MCP (port 8932)
+    When probe_chrome=True, passively checks open tabs via Playwright MCP (configured port or 8932/8933)
     (without navigating or reloading) to:
       1) Trip the guard if any open vsin.com tab has a challenge title.
       2) Auto-clear the guard if all open vsin.com tabs now have clean VSiN titles.

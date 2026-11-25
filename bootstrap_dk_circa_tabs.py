@@ -52,6 +52,7 @@ from update_dk_circa_browser import (
     is_dk_circa_active_hours,
     is_vsin_paused,
     parse_tab_splits,
+    vsin_pause_reason,
 )
 from vsin_captcha_guard import (
     VsinCaptchaDetectedError,
@@ -278,8 +279,9 @@ def bootstrap_tabs(
     allowed_sections=None,
     rotate_vpn: bool = False,
 ):
-    if is_vsin_paused():
-        print("⏸️ [VSiN Pause] bootstrap_dk_circa_tabs.py is PAUSED (VSIN_PAUSED=1). Exiting cleanly.")
+    pause_reason = vsin_pause_reason("bootstrap_dk_circa_tabs.py")
+    if pause_reason:
+        print(f"⏸️ [VSiN Pause] bootstrap_dk_circa_tabs.py is PAUSED ({pause_reason}). Exiting cleanly.")
         return 0
 
     lock_fd = open(BOOTSTRAP_LOCK_FILE, "w")

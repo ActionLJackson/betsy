@@ -530,7 +530,7 @@ def fetch_latest_jd_article_http(include_commentary: bool = True) -> dict | None
     from bs4 import BeautifulSoup
     from vsin_captcha_guard import enforce_vsin_rate_limit, is_vsin_captcha_tripped
 
-    if is_vsin_captcha_tripped():
+    if is_vsin_captcha_tripped(probe_chrome=True, caller="monitor_jd.py"):
         print("🛑 [monitor_jd] VSiN CAPTCHA tripwire is active; skipping HTTP fetch.")
         return None
 

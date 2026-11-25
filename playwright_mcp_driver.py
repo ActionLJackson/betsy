@@ -17,6 +17,8 @@ import os
 import pickle
 import random
 import re
+import socket
+import sys
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -1240,13 +1242,57 @@ def sanitize_vsin_cookies(cookies: list[dict[str, Any]], max_header_bytes: int =
 
 
 DEFAULT_HEADLESS_MCP_PORT = HEADLESS_SICSCORE_PORT
+LINUX_STANDALONE_PORT = int(os.environ.get("PLAYWRIGHT_LINUX_PORT", "8933"))
+
+
+def _is_tcp_port_listening(host: str, port: int, timeout: float = 0.15) -> bool:
+    try:
+        with socket.create_connection((host or "127.0.0.1", int(port)), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _prioritize_reachable_ports(
+    host: str,
+    ports: list[int] | tuple[int, ...],
+    include_linux_fallback: bool = True,
+) -> tuple[int, ...]:
+    """
+    Deduplicates candidate ports while preserving affinity order, appends standalone
+    Linux port 8933 (and configured PLAYWRIGHT_PORT) on non-macOS hosts, and places
+    currently listening ports ahead of closed ports to avoid multi-retry connection delays.
+    """
+    dedup: list[int] = []
+    for p in ports:
+        ip = int(p)
+        if ip not in dedup:
+            dedup.append(ip)
+    if include_linux_fallback and sys.platform != "darwin":
+        cfg_p = get_configured_playwright_port(LINUX_STANDALONE_PORT)
+        for extra_p in (cfg_p, LINUX_STANDALONE_PORT):
+            if int(extra_p) not in dedup:
+                dedup.append(int(extra_p))
+
+    if len(dedup) <= 1:
+        return tuple(dedup)
+
+    eff_host = host or DEFAULT_MCP_HOST
+    live: list[int] = []
+    closed: list[int] = []
+    for p in dedup:
+        if _is_tcp_port_listening(eff_host, p):
+            live.append(p)
+        else:
+            closed.append(p)
+    return tuple(live + closed) if live else tuple(dedup)
 
 
 def build_candidate_mcp_urls(primary_url: str) -> list[str]:
     """
     Returns ordered candidate URLs with pool failover:
-    - VSiN servers fail over within VSIN_POOL_PORTS (8932 <-> 8935).
-    - Headless servers fail over across HEADLESS_POOL_PORTS (8931, 8936, 8937).
+    - VSiN servers fail over within VSIN_POOL_PORTS (8932 <-> 8935), plus 8933 on Linux.
+    - Headless servers fail over across HEADLESS_POOL_PORTS (8931, 8936, 8937), plus 8933 on Linux.
     - Linux standalone ports (8933, 8934) fail over across (8933, 8934, 8932, 8931).
     """
     try:
@@ -1254,18 +1300,14 @@ def build_candidate_mcp_urls(primary_url: str) -> list[str]:
         host = parsed.hostname or DEFAULT_MCP_HOST
         port = parsed.port
         if port in VSIN_POOL_PORTS:
-            ordered = [port] + [p for p in VSIN_POOL_PORTS if p != port]
+            ordered = _prioritize_reachable_ports(host, [port] + [p for p in VSIN_POOL_PORTS if p != port])
             return [f"http://{host}:{p}/mcp" for p in ordered]
         if port in HEADLESS_POOL_PORTS:
-            ordered = [port] + [p for p in HEADLESS_POOL_PORTS if p != port]
+            ordered = _prioritize_reachable_ports(host, [port] + [p for p in HEADLESS_POOL_PORTS if p != port])
             return [f"http://{host}:{p}/mcp" for p in ordered]
         if port in (8933, 8934):
-            urls = [primary_url]
-            for p in (8933, 8934, 8932, 8931):
-                cand = f"http://{host}:{p}/mcp"
-                if cand not in urls:
-                    urls.append(cand)
-            return urls
+            ordered = _prioritize_reachable_ports(host, [port, 8933, 8934, 8932, 8931])
+            return [f"http://{host}:{p}/mcp" for p in ordered]
     except Exception:
         pass
     return [primary_url]
@@ -1460,20 +1502,22 @@ def connect_playwright_mcp(
     """
     if mcp_url:
         drv = PlaywrightMCPDriver(mcp_url=mcp_url, host=host, port=port or VSIN_PRIMARY_PORT, strict_port=strict_port)
-        if any(f":{p}/" in drv.mcp_url for p in VSIN_POOL_PORTS):
+        if any(f":{p}/" in drv.mcp_url for p in (*VSIN_POOL_PORTS, LINUX_STANDALONE_PORT)):
             sync_vsin_cookies_to_driver(drv)
         return drv
 
     if role in ("vsin_picks", "jd", "worker") and port is None:
-        ordered_ports: tuple[int, ...] = (VSIN_WORKER_PORT, VSIN_PRIMARY_PORT)
+        raw_ports: list[int] = [VSIN_WORKER_PORT, VSIN_PRIMARY_PORT]
     else:
         eff_port = port if port is not None else get_configured_playwright_port(VSIN_PRIMARY_PORT)
         if strict_port:
-            ordered_ports = (eff_port,)
+            raw_ports = [eff_port]
         elif eff_port in VSIN_POOL_PORTS:
-            ordered_ports = tuple([eff_port] + [p for p in VSIN_POOL_PORTS if p != eff_port])
+            raw_ports = [eff_port] + [p for p in VSIN_POOL_PORTS if p != eff_port]
         else:
-            ordered_ports = (eff_port,)
+            raw_ports = [eff_port] + list(VSIN_POOL_PORTS)
+
+    ordered_ports = tuple(raw_ports) if strict_port else _prioritize_reachable_ports(host, raw_ports)
 
     drv = PlaywrightMCPDriver(
         host=host,
@@ -1481,14 +1525,15 @@ def connect_playwright_mcp(
         strict_port=strict_port,
         candidate_ports=None if strict_port else ordered_ports,
     )
-    if any(f":{p}/" in drv.mcp_url for p in VSIN_POOL_PORTS):
+    if any(f":{p}/" in drv.mcp_url for p in (*VSIN_POOL_PORTS, LINUX_STANDALONE_PORT)):
         sync_vsin_cookies_to_driver(drv)
     return drv
 
 
 def is_headless_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int = DEFAULT_HEADLESS_MCP_PORT, timeout: float = 3.0) -> bool:
-    """Checks whether any server in the Headless Playwright MCP pool (8931, 8936, 8937) is reachable."""
-    for cand_port in ([port] + [p for p in HEADLESS_POOL_PORTS if p != port]):
+    """Checks whether any server in the Headless Playwright MCP pool (8931, 8936, 8937, plus 8933 on Linux) is reachable."""
+    candidates = _prioritize_reachable_ports(host, [port] + [p for p in HEADLESS_POOL_PORTS if p != port])
+    for cand_port in candidates:
         if is_playwright_mcp_available(host=host, port=cand_port, mcp_url=f"http://{host}:{cand_port}/mcp", timeout=timeout):
             return True
     return False
@@ -1503,7 +1548,7 @@ def connect_headless_playwright_mcp(
 ) -> PlaywrightMCPDriver:
     """
     Connects to the 3-server Metal-GPU Headless Playwright MCP pool (8931, 8936, 8937)
-    with role-based affinity and automatic failover:
+    with role-based affinity and automatic failover (including port 8933 on Linux):
     - role='sicscore' / 'chao': [8931, 8936, 8937]
     - role='rxforum': [8936, 8937, 8931]
     - role='somich' / 'general': [8937, 8931, 8936]
@@ -1513,17 +1558,19 @@ def connect_headless_playwright_mcp(
         return PlaywrightMCPDriver(mcp_url=mcp_url, host=host, port=port or HEADLESS_SICSCORE_PORT, strict_port=strict_port)
 
     if port is not None:
-        ordered = [port] + ([] if strict_port else [p for p in HEADLESS_POOL_PORTS if p != port])
+        raw_ordered = [port] + ([] if strict_port else [p for p in HEADLESS_POOL_PORTS if p != port])
     elif role in ("sicscore", "chao"):
-        ordered = [HEADLESS_SICSCORE_PORT, HEADLESS_RXFORUM_PORT, HEADLESS_GENERAL_PORT]
+        raw_ordered = [HEADLESS_SICSCORE_PORT, HEADLESS_RXFORUM_PORT, HEADLESS_GENERAL_PORT]
     elif role == "rxforum":
-        ordered = [HEADLESS_RXFORUM_PORT, HEADLESS_GENERAL_PORT, HEADLESS_SICSCORE_PORT]
+        raw_ordered = [HEADLESS_RXFORUM_PORT, HEADLESS_GENERAL_PORT, HEADLESS_SICSCORE_PORT]
     elif role in ("somich", "general"):
-        ordered = [HEADLESS_GENERAL_PORT, HEADLESS_SICSCORE_PORT, HEADLESS_RXFORUM_PORT]
+        raw_ordered = [HEADLESS_GENERAL_PORT, HEADLESS_SICSCORE_PORT, HEADLESS_RXFORUM_PORT]
     else:
         shuffled = list(HEADLESS_POOL_PORTS)
         random.shuffle(shuffled)
-        ordered = shuffled
+        raw_ordered = shuffled
+
+    ordered = tuple(raw_ordered) if strict_port else _prioritize_reachable_ports(host, raw_ordered)
 
     return PlaywrightMCPDriver(
         host=host,
