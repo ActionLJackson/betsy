@@ -416,6 +416,10 @@ def parse_alert_line(line):
         "🌳 DECISION TREE ALERT:",
         "DECISION TREE ALERT!:",
         "DECISION TREE ALERT:",
+        "⭐ COMPOSITE SCORE ALERT!:",
+        "⭐ COMPOSITE SCORE ALERT:",
+        "COMPOSITE SCORE ALERT!:",
+        "COMPOSITE SCORE ALERT:",
         "📢 MANUAL ANALYSIS!:",
         "📢 MANUAL ANALYSIS:",
         "MANUAL ANALYSIS!:",
@@ -468,7 +472,7 @@ def parse_alert_line(line):
 
     # Strip any dynamic emoji/word combination prefix ending in ALERT!:, ALERT:, WARNING:, REPORT:, or ANALYSIS:
     cleaned = re.sub(
-        r"^(?:(?:🌳|🌲|🏥|🎾|🎯|🏀|🏒|⚽|⚡|📢|📣|🚨|:\w+:)\s*)*(?:[A-Z0-9_\s-]+?\s+)?(?:DECISION\s+TREE\s+ALERT|NBA\s+(?:PRESEASON\s+)?ALERT|SOCCER\s+(?:ML|SPREAD|TOTAL)\s+ALERT|MANUAL\s+ANALYSIS|LIVE\s+IN-?PLAY\s+ALERT|LIVE\s+IN-?PLAY\s+ANALYSIS|LIVE\s+BETTING\s+OPPORTUNITY(?:\s+ALERT)?|NHL\s+INTERMISSION\s+LIVE(?:\s+BETTING)?\s+EDGE|SHOT\s+QUALITY(?:\s+LUCK)?\s*(?:&|AND)?\s*(?:STARTER\s+)?ROTATION\s+LIVE(?:\s+BETTING)?\s+EDGE|TENNIS\s+LIVE\s+EDGE\s*:\s*[^:]+)!?\s*:\s*",
+        r"^(?:(?:🌳|🌲|🏥|🎾|🎯|🏀|🏒|⚽|⚡|⭐|📢|📣|🚨|:\w+:)\s*)*(?:[A-Z0-9_\s-]+?\s+)?(?:DECISION\s+TREE\s+ALERT|COMPOSITE\s+SCORE\s+ALERT|NBA\s+(?:PRESEASON\s+)?ALERT|SOCCER\s+(?:ML|SPREAD|TOTAL)\s+ALERT|MANUAL\s+ANALYSIS|LIVE\s+IN-?PLAY\s+ALERT|LIVE\s+IN-?PLAY\s+ANALYSIS|LIVE\s+BETTING\s+OPPORTUNITY(?:\s+ALERT)?|NHL\s+INTERMISSION\s+LIVE(?:\s+BETTING)?\s+EDGE|SHOT\s+QUALITY(?:\s+LUCK)?\s*(?:&|AND)?\s*(?:STARTER\s+)?ROTATION\s+LIVE(?:\s+BETTING)?\s+EDGE|TENNIS\s+LIVE\s+EDGE\s*:\s*[^:]+)!?\s*:\s*",
         "",
         cleaned,
         flags=re.IGNORECASE,
@@ -1022,6 +1026,10 @@ def split_alert_message(message):
         ("🌳 DECISION TREE ALERT:", "🌳 Decision Tree Alert!"),
         ("DECISION TREE ALERT!:", "🌳 Decision Tree Alert!"),
         ("DECISION TREE ALERT:", "🌳 Decision Tree Alert!"),
+        ("⭐ COMPOSITE SCORE ALERT!:", "⭐ Composite Score Alert!"),
+        ("⭐ COMPOSITE SCORE ALERT:", "⭐ Composite Score Alert!"),
+        ("COMPOSITE SCORE ALERT!:", "⭐ Composite Score Alert!"),
+        ("COMPOSITE SCORE ALERT:", "⭐ Composite Score Alert!"),
         ("📢 MANUAL ANALYSIS!:", "📢 Manual Analysis!"),
         ("📢 MANUAL ANALYSIS:", "📢 Manual Analysis"),
         ("MANUAL ANALYSIS!:", "📢 Manual Analysis!"),
@@ -1050,7 +1058,7 @@ def split_alert_message(message):
     raw_lines = [line.strip() for line in body.splitlines() if line.strip()]
     lines = []
     for line in raw_lines:
-        if lines and (line.startswith("•") or line.startswith("-") or not re.match(r'^(?::[a-z0-9_+-]+:\s*)*(?:\d{1,2}:\d{2}\s+[AP]M|Soon|\d+\s+MIN\s+WARNING|Take|VSiN\s+Pick|📢\s*MANUAL\s*ANALYSIS|⚡\s*LIVE\s*IN-PLAY\s*ANALYSIS|Live\s+In-Play|⚽|SOCCER|🌳|🌲|🏥|🎾|🎯|🏀|NBA\s+ALERT|NBA\s+PRESEASON|HEALTH|DECISION\s+TREE)', line, re.I)):
+        if lines and (line.startswith("•") or line.startswith("-") or not re.match(r'^(?::[a-z0-9_+-]+:\s*)*(?:\d{1,2}:\d{2}\s+[AP]M|Soon|\d+\s+MIN\s+WARNING|Take|VSiN\s+Pick|📢\s*MANUAL\s*ANALYSIS|⚡\s*LIVE\s*IN-PLAY\s*ANALYSIS|Live\s+In-Play|⚽|SOCCER|🌳|🌲|🏥|🎾|🎯|🏀|⭐|COMPOSITE\s+SCORE|NBA\s+ALERT|NBA\s+PRESEASON|HEALTH|DECISION\s+TREE)', line, re.I)):
             lines[-1] += "\n" + line
         else:
             lines.append(line)
@@ -1528,6 +1536,9 @@ def build_alert_blocks(message, channel_name=None):
     is_soccer_alert = bool(
         re.search(r"\b(?:soccer\s*ml\s*alert|soccer\s*spread\s*alert|soccer\s*total\s*alert|soccer\s*alert)\b|⚽", message, re.IGNORECASE)
     )
+    is_composite_score_alert = bool(
+        re.search(r"\b(?:composite\s*score\s*alert)\b|⭐", message, re.IGNORECASE)
+    )
 
     blocks = []
     if is_nhl_intermission_live_edge:
@@ -1684,6 +1695,15 @@ def build_alert_blocks(message, channel_name=None):
             "text": {
                 "type": "plain_text",
                 "text": header_text,
+                "emoji": True,
+            },
+        })
+    elif is_composite_score_alert:
+        blocks.append({
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": "⭐ Composite Score Alert",
                 "emoji": True,
             },
         })
@@ -2147,9 +2167,9 @@ def main(argv=None):
         )
     else:
         is_alert_msg = args.alert or (message and any(message.startswith(p) for p in (
-            "🌳", "🌲", "🏥", "🎯", "🏀", "🏒", ":live:", "⚡", "LIVE BETTING OPPORTUNITY", "LIVE IN-PLAY",
+            "🌳", "🌲", "🏥", "🎯", "🏀", "🏒", "⭐", ":live:", "⚡", "LIVE BETTING OPPORTUNITY", "LIVE IN-PLAY",
             "NHL INTERMISSION LIVE EDGE", "SHOT QUALITY & ROTATION LIVE EDGE",
-            "NBA ALERT", "NBA PRESEASON ALERT", "DECISION TREE ALERT", "HEALTH DECISION TREE ALERT", "📢 MANUAL ANALYSIS", "MANUAL ANALYSIS",
+            "NBA ALERT", "NBA PRESEASON ALERT", "DECISION TREE ALERT", "HEALTH DECISION TREE ALERT", "COMPOSITE SCORE ALERT", "📢 MANUAL ANALYSIS", "MANUAL ANALYSIS",
             "30 MIN WARNING", "20 MIN WARNING", ":moneybag:", "MORNING REPORT",
             "⚽", "SOCCER ML ALERT", "SOCCER SPREAD ALERT", "SOCCER TOTAL ALERT"
         )))

@@ -2,7 +2,9 @@
 """
 check_starting_soon_alerts.py
 
-Checks upcoming games starting within < 30 minutes for high-gap criteria:
+Checks upcoming games starting within < 45 minutes for qualifying play criteria:
+0. Decision Tree leaves (Multi-Sport, Health, Tennis, EuroLeague, PlayerProps, CBB Hot-Pockets)
+0B. Betsy Pre-AI Composite Score [B] >= Sport/Market Floor (NFL/NBA >=44, NHL ML >=36, Totals/MLB/CBB >=50, CFB >=53)
 1. Combined Side Gap / Num Sources > 25.0
 2. Total Combined Gap / Num Sources > 17.5
 3. Combined Team Total (TT) Gap / Num Sources > 35.0
@@ -42,7 +44,16 @@ try:
     django.setup()
     from django.db import connection
     from django.utils import timezone
-    from sports.board import normalize_board_row, attach_vsin_picks, attach_health_grades, evaluate_decision_tree_game, impute_three_way_soccer_moneyline, is_nba_preseason_game
+    from sports.board import (
+        normalize_board_row,
+        attach_vsin_picks,
+        attach_health_grades,
+        attach_composite_scores,
+        evaluate_composite_threshold_plays,
+        evaluate_decision_tree_game,
+        impute_three_way_soccer_moneyline,
+        is_nba_preseason_game,
+    )
     from sports.models import ModelAnalysisAttempt
     from sports.analysis import (
         create_snapshot,
@@ -75,7 +86,16 @@ except Exception:
         sys.modules[m] = MagicMock()
     timezone = MagicMock()
     timezone.now = lambda: datetime.datetime.now(datetime.timezone.utc)
-    from sports.board import normalize_board_row, attach_vsin_picks, attach_health_grades, evaluate_decision_tree_game, impute_three_way_soccer_moneyline, is_nba_preseason_game
+    from sports.board import (
+        normalize_board_row,
+        attach_vsin_picks,
+        attach_health_grades,
+        attach_composite_scores,
+        evaluate_composite_threshold_plays,
+        evaluate_decision_tree_game,
+        impute_three_way_soccer_moneyline,
+        is_nba_preseason_game,
+    )
     ModelAnalysisAttempt = MagicMock()
     def create_snapshot(*args, **kwargs): return MagicMock()
     def create_attempt(*args, **kwargs): return MagicMock()
@@ -159,6 +179,8 @@ def is_pick_type_already_sent(sent_state, game_id, pick_type, market_type=None, 
             f"{game_id}_moneyline_",
             f"{game_id}_dt_spread_",
             f"{game_id}_dt_moneyline_",
+            f"{game_id}_comp_spread_",
+            f"{game_id}_comp_moneyline_",
             f"{game_id}_soc_ml_",
             f"{game_id}_soc_sp_",
         )
@@ -175,6 +197,7 @@ def is_pick_type_already_sent(sent_state, game_id, pick_type, market_type=None, 
         total_prefixes = (
             f"{game_id}_total_",
             f"{game_id}_dt_total_",
+            f"{game_id}_comp_total_",
             f"{game_id}_soc_tot_",
         )
         if any(str(k).startswith(total_prefixes) for k in sent_state):
@@ -221,6 +244,13 @@ def group_triggers_by_pick_type(triggers):
         )
         if dt_trig:
             primary_trig = dt_trig
+        else:
+            comp_trigs = [
+                t for t in bucket
+                if t.get("is_composite") or str(t.get("type") or "").startswith("composite_")
+            ]
+            if comp_trigs:
+                primary_trig = max(comp_trigs, key=lambda t: int(t.get("composite_score") or 0))
 
         market_type = primary_trig.get("market_key", "")
         pick_key = primary_trig.get("pick_key", "")
@@ -981,9 +1011,10 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
     board_rows = [normalize_board_row(r) for r in raw_db_rows]
     raw_by_id = {r["id"]: r for r in raw_db_rows}
 
-    # Join VSiN picks table and attach picks & health grades
+    # Join VSiN picks table and attach picks, health grades & Pre-AI [B] composite scores
     attach_vsin_picks(board_rows)
     attach_health_grades(board_rows)
+    attach_composite_scores(board_rows)
 
     print(f"Evaluating {len(board_rows)} raw games starting within 45 minutes...")
 
@@ -1007,26 +1038,28 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
         g_date = raw_game.get("date")
         is_nba_pre = (sport_prefix == "NBA" and (is_nba_preseason_game(g_date) or bool(r.get("is_nba_preseason") or raw_game.get("is_nba_preseason"))))
 
-        # Pre-evaluate Decision Tree leaves so CBB Hot-Pocket Decision Tree plays can run
-        # even when Pikkit backfill or $30K volume threshold hasn't been reached yet on mid-major slates.
+        # Pre-evaluate Decision Tree leaves and Pre-AI [B] Composite Score threshold plays
+        # so qualifying plays always enter the AI pipeline even if Pikkit volume is still building.
         dt_eval = evaluate_decision_tree_game(r, ruleset="default", min_sources=1 if is_euro else 2)
         has_cbb_dt_edge = is_cbb and any(
             p.get("is_cbb_dt") or p.get("leaf_id") == "PP_CBB_PKvsPPDog"
             for p in dt_eval.get("plays", [])
         )
+        composite_plays = evaluate_composite_threshold_plays(r, min_sources=2)
+        has_composite_edge = bool(composite_plays)
 
-        # Filter 2: Must have Pikkit data (exempt for Soccer, EuroLeague, Health Edge, and CBB DT Hot-Pocket)
+        # Filter 2: Must have Pikkit data (exempt for Soccer, EuroLeague, Health Edge, CBB DT Hot-Pocket, and Composite Score Threshold)
         has_pikkit = bool(raw_game.get("pk_id") or raw_game.get("tickets_pk") or raw_game.get("total_wagered_pk"))
-        if not has_pikkit and not is_soccer and not is_euro and not has_health_edge and not has_cbb_dt_edge:
+        if not has_pikkit and not is_soccer and not is_euro and not has_health_edge and not has_cbb_dt_edge and not has_composite_edge:
             print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Missing Pikkit data.")
             continue
 
-        # Filter 3: Minimum Volume ($30K default, $15K for Tennis; no threshold for Soccer, EuroLeague, Health Edge, NBA Preseason DT, and CBB DT Hot-Pocket)
+        # Filter 3: Minimum Volume ($30K default, $15K for Tennis; exempt for Soccer, EuroLeague, Health Edge, NBA Preseason DT, CBB DT Hot-Pocket, and Composite Score Threshold)
         raw_vol = float(raw_game.get("wager_sum") or 0.0)
         pk_vol = float(raw_game.get("total_wagered_pk") or 0.0)
         wager_volume = max(raw_vol, pk_vol)
         min_vol_threshold = TENNIS_MIN_VOLUME_THRESHOLD if is_tennis else MIN_VOLUME_THRESHOLD
-        if not is_soccer and not is_euro and not has_health_edge and not is_nba_pre and not has_cbb_dt_edge and wager_volume < min_vol_threshold:
+        if not is_soccer and not is_euro and not has_health_edge and not is_nba_pre and not has_cbb_dt_edge and not has_composite_edge and wager_volume < min_vol_threshold:
             print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Volume ${wager_volume:,.0f} < ${min_vol_threshold:,.0f}.")
             continue
 
@@ -1166,6 +1199,51 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     "is_health": is_health_play,
                     "is_cbb_dt": is_cbb_play,
                 })
+
+        # 0B. ⭐ BETSY COMPOSITE SCORE [B] THRESHOLD ALERT! (Pre-AI [B] >= Sport/Market Floor, min 2 sources)
+        for cp in composite_plays:
+            cp_mkey = cp["market_key"]
+            cp_pick = cp["recommended_pick"]
+            cp_pre_ai = int(cp["pre_ai_score"])
+            cp_thresh = int(cp["threshold"])
+            cp_win_pct = cp.get("win_pct") or ""
+            cp_src = int(cp.get("source_count") or 0)
+
+            # Sport-specific side market optimization (matches Decision Tree & ML>=74 routing):
+            # - NHL: Prefer Moneyline over ±1.5 puckline spread
+            # - NFL / CFB / CBB: Prefer Spread over Moneyline
+            trig_mkey = cp_mkey
+            if sport_prefix in ("NHL", "HOCKEY") and trig_mkey == "spread" and ml_m:
+                trig_mkey = "moneyline"
+            elif sport_prefix in ("NFL", "CFB", "NCAAF", "CBB", "NCAAB") and trig_mkey == "moneyline" and spread_m:
+                trig_mkey = "spread"
+
+            instruction_str = format_alert_pick_instruction(
+                trig_mkey, cp_pick, home, away,
+                markets=markets, raw_game=raw_game, sport_prefix=sport_prefix,
+            )
+            comp_lm_lbl = format_alert_lm_rlm_label(raw_game, trig_mkey, cp_pick, markets=markets)
+            routed_note = f" (via {cp_mkey.upper()})" if trig_mkey != cp_mkey else ""
+            home_only_note = " [🏠 Home-Only]" if cp.get("is_home_only") else ""
+            lm_suffix = f" • {comp_lm_lbl}" if comp_lm_lbl else ""
+            win_pct_suffix = f" ({cp_win_pct})" if cp_win_pct else ""
+            detail_str = (
+                f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#board-legend|"
+                f"Composite [B {cp_pre_ai}] ≥ {cp_thresh} {sport_prefix} Floor{win_pct_suffix}>"
+                f"{routed_note} ({cp_src} sources{home_only_note}){lm_suffix}"
+            )
+            triggers.append({
+                "type": f"composite_{trig_mkey}",
+                "prefix": "⭐ COMPOSITE SCORE ALERT!:",
+                "key": f"{game_id}_comp_{trig_mkey}_{cp_pick}",
+                "market_key": trig_mkey,
+                "pick_key": cp_pick,
+                "instruction": instruction_str,
+                "detail": detail_str,
+                "composite_score": cp_pre_ai,
+                "composite_threshold": cp_thresh,
+                "is_composite": True,
+            })
 
         # Soccer Moneyline Sweet-Spot: 25 <= Gap < 35 and LM < +2.0% (min 1 source)
         if is_soccer and ml_m:
@@ -1616,7 +1694,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 avg_cash_tot, avg_tix_tot = get_market_averages(r, ["total"])
             elif trig_type == "side":
                 avg_cash_str, avg_tickets_str = get_market_averages(r, ["spread", "moneyline"])
-            elif trig_type in ("total", "spread_74", "ml_74", "soccer_spread_25", "soccer_total_25", "soccer_ml_25") or trig_type.startswith("vsin_"):
+            elif trig_type in ("total", "spread_74", "ml_74", "soccer_spread_25", "soccer_total_25", "soccer_ml_25") or trig_type.startswith(("vsin_", "composite_")):
                 avg_cash_str, avg_tickets_str = get_market_averages(r, [m_key])
             else:
                 avg_cash_str, avg_tickets_str = get_market_averages(r, [m_key] if m_key else ["spread", "moneyline", "total"])

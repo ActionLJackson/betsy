@@ -6536,8 +6536,13 @@ def find_good_ai_candidates(rows, min_sources=2, thresh=85):
         if not gid:
             continue
 
+        if "max_composite_score" not in row:
+            attach_composite_scores([row])
+
         dt_eval = evaluate_decision_tree_game(row, ruleset="default", min_sources=min_sources)
         dt_plays_by_mkt = {p.get("market_key"): p for p in dt_eval.get("plays", [])} if dt_eval.get("qualifies") else {}
+        comp_plays = evaluate_composite_threshold_plays(row, min_sources=min_sources)
+        comp_plays_by_mkt = {p["market_key"]: p for p in comp_plays}
 
         for m in row.get("markets", []):
             m_key = m.get("key")
@@ -6549,8 +6554,7 @@ def find_good_ai_candidates(rows, min_sources=2, thresh=85):
                 continue
 
             bv = evaluate_best_value_market(row, m, thresh=18.0, min_sources=min_sources)
-            if not bv.get("lm_preserves_value", True):
-                continue
+            lm_preserves_value = bv.get("lm_preserves_value", True)
 
             sharp_pick = m.get("sharp_pick")
             gap = m.get("combined_gap")
@@ -6566,13 +6570,19 @@ def find_good_ai_candidates(rows, min_sources=2, thresh=85):
                 rec_pick = dt_plays_by_mkt[m_key].get("recommended_pick")
                 priority_score = 100.0 + abs(f_gap)
                 reason = dt_plays_by_mkt[m_key].get("leaf_title") or "Decision Tree"
-            # 2. Best Value (Unanimous + RLM/LM value intact + not opposed by health)
-            elif bv.get("qualifies") and sharp_pick:
+            # 2. Composite Score [B] Threshold play (Pre-AI [B] >= sport/market floor)
+            elif m_key in comp_plays_by_mkt:
+                cp = comp_plays_by_mkt[m_key]
+                rec_pick = cp["recommended_pick"]
+                priority_score = 90.0 + float(cp["pre_ai_score"])
+                reason = f"Composite [B {cp['pre_ai_score']}] ≥ {cp['threshold']} ({cp['win_pct']})"
+            # 3. Best Value (Unanimous + RLM/LM value intact + not opposed by health)
+            elif lm_preserves_value and bv.get("qualifies") and sharp_pick:
                 rec_pick = sharp_pick
                 priority_score = 80.0 + float(bv.get("score", 0.0))
                 reason = "Best Value (Unanimous)"
-            # 3. Top Signal (gap >= pos_thresh or <= neg_thresh, or >= 70 with 2+ sources)
-            elif sharp_pick and src_cnt >= min_sources and (f_gap >= min(pos_thresh, 70.0) or f_gap <= max(neg_thresh, -70.0)):
+            # 4. Top Signal (gap >= pos_thresh or <= neg_thresh, or >= 70 with 2+ sources)
+            elif lm_preserves_value and sharp_pick and src_cnt >= min_sources and (f_gap >= min(pos_thresh, 70.0) or f_gap <= max(neg_thresh, -70.0)):
                 rec_pick = sharp_pick
                 priority_score = 70.0 + abs(f_gap)
                 reason = f"Top Signal ({f_gap:+.0f})"
@@ -8079,6 +8089,89 @@ def attach_composite_scores(rows):
                 max_c = best_two_sided
         r["max_composite_score"] = max_c
     balance_row_market_notes(rows)
+
+
+def evaluate_composite_threshold_plays(row, min_sources=2):
+    """
+    Identifies all markets on a normalized board row whose Pre-AI Betsy Composite
+    Score [B] meets or exceeds the sport/market floor from
+    `get_sport_composite_threshold(sport, market_key)` (with at least `min_sources`
+    reporting books).
+
+    Returns a list of play dicts ordered by sport-preferred market priority and
+    descending Pre-AI [B] score.
+    """
+    if not row:
+        return []
+
+    if "max_composite_score" not in row:
+        attach_composite_scores([row])
+
+    sport = (row.get("sport") or row.get("sport_prefix") or "").upper()
+    plays = []
+
+    for m in row.get("markets") or []:
+        m_key = (m.get("key") or "").lower().strip()
+        if m_key not in ("spread", "moneyline", "total"):
+            continue
+        m_src = int(m.get("source_count") or len([s for s in (m.get("sources") or []) if s.get("gap") is not None]))
+        if m_src < int(min_sources):
+            continue
+
+        sport_thresh, thresh_win_pct = get_sport_composite_threshold(sport, m_key)
+        side_pair = ("under", "over") if m_key == "total" else ("away", "home")
+        side_comps = m.get("side_composites")
+        if not side_comps or any(sk not in side_comps for sk in side_pair):
+            side_comps = {
+                side_pair[0]: compute_side_composite_score(row, m, side_pair[0]),
+                side_pair[1]: compute_side_composite_score(row, m, side_pair[1]),
+            }
+            m["side_composites"] = side_comps
+
+        best_side = None
+        best_info = None
+        best_pre_ai = 0
+        best_score = 0
+        for sk in side_pair:
+            info = side_comps.get(sk) or {}
+            pre_val = info.get("pre_ai")
+            if pre_val is None:
+                pre_val = info.get("score")
+            pre_int = int(pre_val or 0)
+            sc_int = int(info.get("score") or pre_int)
+            if pre_int >= sport_thresh and pre_int > 0:
+                if (pre_int, sc_int) > (best_pre_ai, best_score):
+                    best_side = sk
+                    best_info = info
+                    best_pre_ai = pre_int
+                    best_score = sc_int
+
+        if best_side and best_info is not None:
+            plays.append({
+                "market_key": m_key,
+                "recommended_pick": best_side,
+                "pre_ai_score": best_pre_ai,
+                "composite_score": best_score,
+                "threshold": int(sport_thresh),
+                "win_pct": thresh_win_pct,
+                "source_count": m_src,
+                "is_home_only": bool(best_info.get("is_home_only", False)),
+                "flipped_score": int(best_info.get("flipped_score") or 0),
+                "combined_gap": m.get("combined_gap"),
+            })
+
+    def _market_sort_key(item):
+        mk = item["market_key"]
+        if sport in ("NHL", "HOCKEY", "MLB", "BASEBALL") or sport.startswith(("NHL", "MLB")):
+            mkt_prio = {"moneyline": 0, "spread": 1, "total": 2}.get(mk, 3)
+        elif sport in ("NFL", "CFB", "NCAAF", "CBB", "NCAAB") or sport.startswith(("NFL", "CFB", "NCAAF", "CBB", "NCAAB")):
+            mkt_prio = {"spread": 0, "moneyline": 1, "total": 2}.get(mk, 3)
+        else:
+            mkt_prio = {"spread": 0, "moneyline": 0, "total": 1}.get(mk, 2)
+        return (mkt_prio, -item["pre_ai_score"], -abs(float(item.get("combined_gap") or 0.0)))
+
+    plays.sort(key=_market_sort_key)
+    return plays
 
 
 def fetch_betsy_ai_scores(rows, model_type="moe"):

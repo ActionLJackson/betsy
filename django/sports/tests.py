@@ -8117,6 +8117,295 @@ class VsinPauseControlTests(TestCase):
         mock_apply.assert_called_once_with(paused=False, trigger_refresh=True)
 
 
+class CompositeScorePickPipelineTests(TestCase):
+    def _make_row(self, gid, sport, market_key, sources, combined_gap, away="AwayTeam", home="HomeTeam"):
+        return {
+            "id": gid,
+            "sport": sport,
+            "sport_prefix": sport,
+            "away_team": away,
+            "home_team": home,
+            "is_final": False,
+            "time_label": "7:30 PM",
+            "markets": [
+                {
+                    "key": market_key,
+                    "combined_gap": combined_gap,
+                    "source_count": len(sources),
+                    "sharp_pick": ("over" if combined_gap > 0 else "under") if market_key == "total" else ("home" if combined_gap > 0 else "away"),
+                    "sources": sources,
+                }
+            ],
+        }
+
+    def test_evaluate_composite_threshold_plays_across_sports(self):
+        from .board import evaluate_composite_threshold_plays
+
+        # NHL ML floor is B >= 36 (balanced multi-book agreement with low gap/src < 25)
+        nhl_row = self._make_row(
+            991001,
+            "NHL",
+            "moneyline",
+            [
+                {"key": "dk", "gap": 18.0, "tickets": 40, "cash": 58},
+                {"key": "circa", "gap": 16.0, "tickets": 42, "cash": 58},
+                {"key": "pikkit", "gap": 15.0, "tickets": 44, "cash": 59},
+                {"key": "sbd", "gap": 14.0, "tickets": 45, "cash": 59},
+            ],
+            combined_gap=63.0,
+        )
+        nhl_plays = evaluate_composite_threshold_plays(nhl_row, min_sources=2)
+        self.assertEqual(len(nhl_plays), 1)
+        self.assertEqual(nhl_plays[0]["market_key"], "moneyline")
+        self.assertEqual(nhl_plays[0]["recommended_pick"], "home")
+        self.assertEqual(nhl_plays[0]["threshold"], 36)
+        self.assertGreaterEqual(nhl_plays[0]["pre_ai_score"], 36)
+
+        # CBB Total floor is B >= 50 (e.g. 6 books agreeing at ~18% each -> gap/src=18, side_pre >= 50)
+        cbb_tot_row = self._make_row(
+            991002,
+            "CBB",
+            "total",
+            [
+                {"key": "dk", "gap": -24.0, "tickets": 70, "cash": 46},
+                {"key": "circa", "gap": -22.0, "tickets": 65, "cash": 43},
+                {"key": "pikkit", "gap": -20.0, "tickets": 64, "cash": 44},
+                {"key": "sbd", "gap": -20.0, "tickets": 66, "cash": 46},
+                {"key": "pp", "gap": -18.0, "tickets": 62, "cash": 44},
+                {"key": "action", "gap": -16.0, "tickets": 60, "cash": 44},
+            ],
+            combined_gap=-120.0,
+        )
+        cbb_plays = evaluate_composite_threshold_plays(cbb_tot_row, min_sources=2)
+        self.assertEqual(len(cbb_plays), 1)
+        self.assertEqual(cbb_plays[0]["market_key"], "total")
+        self.assertEqual(cbb_plays[0]["recommended_pick"], "under")
+        self.assertEqual(cbb_plays[0]["threshold"], 50)
+        self.assertGreaterEqual(cbb_plays[0]["pre_ai_score"], 50)
+
+        # Weak row below threshold must not qualify
+        weak_row = self._make_row(
+            991003,
+            "CBB",
+            "spread",
+            [
+                {"key": "dk", "gap": 5.0, "tickets": 50, "cash": 55},
+                {"key": "pikkit", "gap": 4.0, "tickets": 50, "cash": 54},
+            ],
+            combined_gap=9.0,
+        )
+        self.assertEqual(evaluate_composite_threshold_plays(weak_row, min_sources=2), [])
+
+        # Single-source market must not qualify when min_sources=2
+        single_src_row = self._make_row(
+            991004,
+            "NHL",
+            "moneyline",
+            [{"key": "dk", "gap": 32.0, "tickets": 30, "cash": 62}],
+            combined_gap=32.0,
+        )
+        self.assertEqual(evaluate_composite_threshold_plays(single_src_row, min_sources=2), [])
+
+    def test_find_good_ai_candidates_includes_composite_threshold_plays(self):
+        from .board import find_good_ai_candidates
+
+        # NHL ML play: combined_gap=55 (<70 Top Signal), 1 opposing book (not unanimous Best Value),
+        # yet clears NHL ML composite threshold B >= 36.
+        nhl_row = self._make_row(
+            991010,
+            "NHL",
+            "moneyline",
+            [
+                {"key": "dk", "gap": 24.0, "tickets": 35, "cash": 59},
+                {"key": "circa", "gap": 22.0, "tickets": 38, "cash": 60},
+                {"key": "pikkit", "gap": 18.0, "tickets": 42, "cash": 60},
+                {"key": "sbd", "gap": -2.0, "tickets": 52, "cash": 50},
+            ],
+            combined_gap=62.0,
+            away="Rangers",
+            home="Bruins",
+        )
+        cands = find_good_ai_candidates([nhl_row], min_sources=2)
+        self.assertEqual(len(cands), 1)
+        self.assertEqual(cands[0]["sports_data_id"], 991010)
+        self.assertEqual(cands[0]["market"], "moneyline")
+        self.assertEqual(cands[0]["pick"], "home")
+        self.assertIn("Composite [B", cands[0]["reason"])
+
+    def test_check_starting_soon_composite_trigger_grouping_dedup_and_slack_parsing(self):
+        import sys
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from check_starting_soon_alerts import (
+            group_triggers_by_pick_type,
+            is_pick_type_already_sent,
+        )
+        from post_slack import (
+            build_alert_blocks,
+            parse_alert_line,
+            split_alert_message,
+        )
+
+        # Dedup recognizes composite trigger prefixes
+        self.assertTrue(is_pick_type_already_sent({"2530127_comp_spread_away": "2026-11-24T19:15:00"}, 2530127, "side"))
+        self.assertTrue(is_pick_type_already_sent({"2530084_comp_total_under": "2026-11-24T19:15:00"}, 2530084, "total"))
+
+        # Grouping prioritizes DT > Composite > Standard Gap
+        grouped = group_triggers_by_pick_type([
+            {"type": "side", "key": "1_side_25", "market_key": "spread", "pick_key": "away"},
+            {"type": "composite_spread", "is_composite": True, "composite_score": 57, "key": "1_comp_spread_away", "market_key": "spread", "pick_key": "away"},
+        ])
+        self.assertEqual(len(grouped), 1)
+        self.assertEqual(grouped[0][3]["type"], "composite_spread")
+
+        # Slack block parsing renders ⭐ Composite Score Alert header cleanly
+        msg = (
+            "⭐ COMPOSITE SCORE ALERT!: 8:00 PM CBB Take Louisville (-1.5 Points) against rotation number: 601 "
+            "threshold: <https://betsy.gpt-bet.com/betsy/decision-tree/glossary#board-legend|Composite [B 57] ≥ 50 CBB Floor (60.6%)> (7 sources) "
+            "matchup: Louisville @ Texas Tech volume: $133,708 avg_cash: 62% avg_tickets: 44% ai_score: 7.4/10"
+        )
+        title, lines = split_alert_message(msg)
+        self.assertIn("Composite Score Alert", title)
+        self.assertEqual(len(lines), 1)
+        parsed = parse_alert_line(lines[0])
+        self.assertIn("Louisville", parsed.get("instruction", ""))
+        blocks = build_alert_blocks(msg, channel_name="cbb")
+        self.assertEqual(blocks[0]["type"], "header")
+        self.assertEqual(blocks[0]["text"]["text"], "⭐ Composite Score Alert")
+
+    def test_check_and_send_alerts_queues_composite_threshold_play_into_ai_pipeline(self):
+        import sys
+        from unittest.mock import MagicMock
+        from datetime import datetime, timedelta
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        import check_starting_soon_alerts as csa
+
+        # Upcoming CBB game in 25 minutes with volume < $30K ($22K) and gap/src < 25 (112/6 = 18.7),
+        # so ONLY the Composite Score [B] threshold qualifies it for the AI pipeline!
+        future_dt = datetime.now() + timedelta(minutes=25)
+        fake_raw = {
+            "id": 999888,
+            "sport": "CBB",
+            "away_team": "Louisville",
+            "home_team": "Texas Tech",
+            "date": future_dt,
+            "start_time_confirmed": True,
+            "status": "notstarted",
+            "is_final": False,
+            "away_score": None,
+            "home_score": None,
+            "rot": 601,
+            "pk_id": "pk_test_1",
+            "total_wagered_pk": 22000.0,
+            "wager_sum": 22000.0,
+            "line_spread_dk": 2.5,
+            "tickets_dk": 30, "cash_dk": 56,
+            "tickets_circa": 35, "cash_circa": 58,
+            "tickets_pk": 66, "cash_pk": 44,
+            "tickets_sbd": 36, "cash_sbd": 56,
+            "tickets_pp": 38, "cash_pp": 58,
+            "tickets_a": 40, "cash_a": 56,
+        }
+
+        fake_cols = list(fake_raw.keys())
+        fake_vals = [fake_raw[k] for k in fake_cols]
+
+        mock_cursor = MagicMock()
+        mock_cursor.__enter__.return_value = mock_cursor
+        mock_cursor.description = [(c,) for c in fake_cols]
+        mock_cursor.fetchall.return_value = [tuple(fake_vals)]
+
+        fake_snap = MagicMock()
+        fake_snap.pk = "11111111-1111-1111-1111-111111111111"
+        fake_snap.ai_summary = "• Strong road composite alignment."
+        fake_snap.super_grok_fable_avg_score = None
+
+        fake_attempt = MagicMock()
+        fake_attempt.pk = 42
+        fake_attempt.status = csa.ModelAnalysisAttempt.STATUS_PENDING
+
+        with patch.object(csa.connection, "cursor", return_value=mock_cursor), \
+             patch.object(csa, "load_sent_state", return_value={}), \
+             patch.object(csa, "attach_vsin_picks", lambda rows: None), \
+             patch.object(csa, "attach_health_grades", lambda rows: None), \
+             patch.object(csa, "evaluate_decision_tree_game", return_value={"qualifies": False, "plays": []}), \
+             patch("sports.models.GameAnalysisSnapshot.objects.filter", return_value=MagicMock(order_by=MagicMock(return_value=[]))), \
+             patch.object(csa, "create_snapshot", return_value=fake_snap) as mock_create_snap, \
+             patch.object(csa, "latest_attempts", side_effect=[{}, {"openai": fake_attempt}]), \
+             patch.object(csa, "create_attempt") as mock_create_att, \
+             patch.object(csa, "launch_attempts") as mock_launch, \
+             patch.object(csa, "provider_results", return_value=[
+                 {"provider": "openai", "score": 7.5, "status": "complete"},
+                 {"provider": "gemini", "score": 7.6, "status": "complete"},
+                 {"provider": "gpt_oss", "score": 7.4, "status": "complete"},
+             ]), \
+             patch.object(csa, "is_three_models_summary_complete", return_value=True), \
+             patch.object(csa.ModelAnalysisAttempt.objects, "filter") as mock_att_filter, \
+             patch("update_live_scores.resolve_bovada_matchup", return_value={}), \
+             patch.object(csa.subprocess, "run", return_value=MagicMock(returncode=0, stdout="ok", stderr="")) as mock_sub:
+            mock_att_filter.return_value.count.return_value = 0
+            csa.check_and_send_alerts(dry_run=True, channel="ai-service-plays")
+
+        mock_create_snap.assert_called_once_with(
+            sports_data_id=999888,
+            market="spread",
+            pick="away",
+            requested_by=None,
+        )
+        self.assertGreaterEqual(mock_create_att.call_count, 1)
+        # In dry_run=True launch_attempts is intentionally skipped, while Slack dry-run cmd is invoked
+        mock_launch.assert_not_called()
+        mock_sub.assert_called_once()
+        slack_args = mock_sub.call_args[0][0]
+        self.assertIn("--alert", slack_args)
+        alert_msg = slack_args[slack_args.index("--alert") + 1]
+        self.assertIn("⭐ COMPOSITE SCORE ALERT!:", alert_msg)
+        self.assertIn("Composite [B", alert_msg)
+        self.assertIn("Louisville", alert_msg)
+
+    @patch("sports.views.queue_all_providers", return_value=[101, 102, 103])
+    @patch("sports.views.get_or_create_shared_snapshot")
+    @patch("sports.views.attach_consensus", lambda *a, **kw: None)
+    @patch("sports.views.attach_vsin_picks", lambda *a, **kw: None)
+    @patch("sports.views.fetch_board_rows")
+    def test_ai_grade_good_candidates_view_queues_composite_play(self, mock_fetch, mock_get_snap, mock_queue):
+        from .models import UserProfile
+        vip_u = User.objects.create_superuser(username="comp_vip_test", email="compvip@example.com", password="pw")
+        UserProfile.objects.update_or_create(user=vip_u, defaults={"role": "ADMIN"})
+        self.client.force_login(vip_u)
+
+        mock_fetch.return_value = [
+            self._make_row(
+                991020,
+                "NBA",
+                "spread",
+                [
+                    {"key": "dk", "gap": 24.0, "tickets": 32, "cash": 56},
+                    {"key": "circa", "gap": 22.0, "tickets": 34, "cash": 56},
+                    {"key": "pikkit", "gap": 20.0, "tickets": 36, "cash": 56},
+                    {"key": "sbd", "gap": 18.0, "tickets": 38, "cash": 56},
+                ],
+                combined_gap=84.0,
+                away="Bulls",
+                home="Celtics",
+            )
+        ]
+        snap_mock = MagicMock()
+        snap_mock.pk = "22222222-2222-2222-2222-222222222222"
+        mock_get_snap.return_value = (snap_mock, True)
+
+        resp = self.client.post(
+            reverse("ai_grade_good_candidates"),
+            data=json.dumps({"sport": "NBA"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["queued_games"], 1)
+        self.assertEqual(data["queued_attempts"], 3)
+        mock_queue.assert_called_once_with(snap_mock, vip_u)
+
+
 
 
 

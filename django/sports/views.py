@@ -7369,7 +7369,7 @@ def ai_grade_good_candidates(request):
             GameAnalysisSnapshot.objects.filter(
                 sports_data_id__in=[c["sports_data_id"] for c in candidates],
                 attempts__status__in=[
-                    ModelAnalysisAttempt.STATUS_QUEUED,
+                    ModelAnalysisAttempt.STATUS_PENDING,
                     ModelAnalysisAttempt.STATUS_RUNNING,
                     ModelAnalysisAttempt.STATUS_COMPLETE,
                 ],
@@ -7386,7 +7386,7 @@ def ai_grade_good_candidates(request):
             key = (cand["sports_data_id"], cand["market"])
             if key in active_or_complete_keys:
                 continue
-            snapshot = get_or_create_shared_snapshot(
+            snapshot, _ = get_or_create_shared_snapshot(
                 cand["sports_data_id"],
                 cand["market"],
                 cand["pick"],
