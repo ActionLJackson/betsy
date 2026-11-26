@@ -144,9 +144,39 @@ CREATE INDEX IF NOT EXISTS idx_ws_snapshots_sport_pre
 """
 
 
+def _is_primary_publisher(conn) -> bool:
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'betsy_data_pub')")
+            row = cur.fetchone()
+            return bool(row and row[0])
+    except Exception:
+        return False
+
+
 def get_db_connection(dsn: Optional[str] = None):
-    conn = psycopg2.connect(dsn or os.environ.get("SPORTS_DB_DSN") or DEFAULT_DB_DSN)
+    explicit = dsn or os.environ.get("SPORTS_DB_DSN")
+    if explicit:
+        conn = psycopg2.connect(explicit)
+        conn.autocommit = True
+        return conn
+
+    conn = psycopg2.connect(DEFAULT_DB_DSN)
     conn.autocommit = True
+    # If running on Lightsail replica (no betsy_data_pub on :5432) and Mac Studio tunnel (:15432) is up,
+    # route writes directly to Mac Studio's Primary Publisher so all hosts land in one canonical table.
+    if not _is_primary_publisher(conn):
+        try:
+            with socket.create_connection(("127.0.0.1", 15432), timeout=1.0):
+                tunnel_dsn = "dbname='sports' user='postgres' host='127.0.0.1' port='15432'"
+                t_conn = psycopg2.connect(tunnel_dsn, connect_timeout=4)
+                t_conn.autocommit = True
+                if _is_primary_publisher(t_conn):
+                    conn.close()
+                    return t_conn
+                t_conn.close()
+        except Exception:
+            pass
     return conn
 
 
