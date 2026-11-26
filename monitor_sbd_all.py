@@ -805,6 +805,17 @@ def main():
                         f"No sports.data match for {values['away_team']} @ "
                         f"{values['home_team']} on {values['game_date']}"
                     )
+            if updated > 0:
+                try:
+                    cursor.execute(
+                        """
+                        INSERT INTO sports.source_feed_status (source_key, last_updated_at)
+                        VALUES ('sbd', NOW())
+                        ON CONFLICT (source_key) DO UPDATE SET last_updated_at = NOW();
+                        """
+                    )
+                except Exception:
+                    pass
     finally:
         conn.close()
 

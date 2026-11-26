@@ -1352,12 +1352,8 @@ def scrape_covers_sport_matchups(
                 )
             )
             new_dt_val = game_dt if needs_time_update else existing_dt
-            kicked_off = is_kicked_off_py(
-                new_dt_val,
-                status=existing.get("status"),
-                is_final=bool(existing.get("is_final")),
-                grace_minutes=0,
-            )
+            # Only Pikkit uses T-0 frozen numbers; Covers splits update whenever available.
+            kicked_off = False
 
             # Determine scores oriented to existing row
             a_sc = live_info["away_score"]
@@ -2068,6 +2064,18 @@ def run_covers_pipeline(
             dry_run=dry_run,
         )
         totals["consensus_updated"] = c_up + c_today
+
+    if not dry_run and (totals["inserted"] + totals["updated"] + totals["live_updated"] + totals["consensus_updated"]) > 0:
+        try:
+            cur.execute(
+                """
+                INSERT INTO sports.source_feed_status (source_key, last_updated_at)
+                VALUES ('covers', NOW())
+                ON CONFLICT (source_key) DO UPDATE SET last_updated_at = NOW();
+                """
+            )
+        except Exception:
+            pass
 
     print(
         f"\n✅ [update_covers] Done: seeded={totals['inserted']}, "

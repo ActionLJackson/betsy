@@ -952,6 +952,17 @@ def main() -> int:
 
             updated_data, times_data = apply_batch_updates(cur, "data", data_updates)
             updated_tennis, times_tennis = apply_batch_updates(cur, "tennis", tennis_updates)
+            if (updated_data + updated_tennis) > 0:
+                try:
+                    cur.execute(
+                        """
+                        INSERT INTO sports.source_feed_status (source_key, last_updated_at)
+                        VALUES ('pp', NOW())
+                        ON CONFLICT (source_key) DO UPDATE SET last_updated_at = NOW();
+                        """
+                    )
+                except Exception:
+                    pass
             print(
                 f"[playerprops] Successfully updated {updated_data} row(s) in sports.data and {updated_tennis} row(s) in sports.tennis "
                 f"({times_data + times_tennis} start times confirmed/resolved from 12:00 AM)."

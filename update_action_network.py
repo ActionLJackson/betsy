@@ -617,19 +617,18 @@ def record_action_translation(cur, sport: str, raw_name: str, translated_name: s
 
 
 def _build_update_sql(table_name: str) -> str:
-    pre_cond = "%s IS TRUE"
     return f"""
         UPDATE {table_name} AS target
         SET action_id = COALESCE(%s, target.action_id),
             date = CASE WHEN %s THEN %s ELSE target.date END,
             start_time_confirmed = CASE WHEN %s THEN TRUE ELSE target.start_time_confirmed END,
-            tickets_a = {freeze_split_col_sql("tickets_a", "%s", alias="target", pregame_cond=pre_cond, grace_minutes=0)},
-            cash_a = {freeze_split_col_sql("cash_a", "%s", alias="target", pregame_cond=pre_cond, grace_minutes=0)},
-            gap_a = {freeze_split_col_sql("gap_a", "%s", alias="target", pregame_cond=pre_cond, grace_minutes=0)},
-            tickets_a_ml = {freeze_split_col_sql("tickets_a_ml", "%s", alias="target", pregame_cond=pre_cond, grace_minutes=0)},
-            cash_a_ml = {freeze_split_col_sql("cash_a_ml", "%s", alias="target", pregame_cond=pre_cond, grace_minutes=0)},
-            tickets_a_t = {freeze_split_col_sql("tickets_a_t", "%s", alias="target", pregame_cond=pre_cond, grace_minutes=0)},
-            cash_a_t = {freeze_split_col_sql("cash_a_t", "%s", alias="target", pregame_cond=pre_cond, grace_minutes=0)},
+            tickets_a = CASE WHEN %s THEN COALESCE(%s, target.tickets_a) ELSE target.tickets_a END,
+            cash_a = CASE WHEN %s THEN COALESCE(%s, target.cash_a) ELSE target.cash_a END,
+            gap_a = CASE WHEN %s THEN COALESCE(%s, target.gap_a) ELSE target.gap_a END,
+            tickets_a_ml = CASE WHEN %s THEN COALESCE(%s, target.tickets_a_ml) ELSE target.tickets_a_ml END,
+            cash_a_ml = CASE WHEN %s THEN COALESCE(%s, target.cash_a_ml) ELSE target.cash_a_ml END,
+            tickets_a_t = CASE WHEN %s THEN COALESCE(%s, target.tickets_a_t) ELSE target.tickets_a_t END,
+            cash_a_t = CASE WHEN %s THEN COALESCE(%s, target.cash_a_t) ELSE target.cash_a_t END,
             close_spread_pk = COALESCE(target.close_spread_pk, %s),
             close_total_pk = COALESCE(target.close_total_pk, %s),
             close_ml_pk = COALESCE(target.close_ml_pk, %s),
@@ -647,7 +646,7 @@ def _build_update_sql(table_name: str) -> str:
 UPDATE_DATA_SQL = _build_update_sql("sports.data")
 UPDATE_TENNIS_SQL = _build_update_sql("sports.tennis")
 
-INSERT_ACTION_SEED_SQL = f"""
+INSERT_ACTION_SEED_SQL = """
     INSERT INTO sports.data (
         sport, date, start_time_confirmed, away_team, home_team,
         status, is_final, action_id,
@@ -671,13 +670,13 @@ INSERT_ACTION_SEED_SQL = f"""
     ON CONFLICT (home_team, away_team, date) DO UPDATE SET
         action_id = COALESCE(EXCLUDED.action_id, sports.data.action_id),
         start_time_confirmed = COALESCE(sports.data.start_time_confirmed, FALSE) OR EXCLUDED.start_time_confirmed,
-        tickets_a = {freeze_split_col_sql("tickets_a", "EXCLUDED.tickets_a", alias="sports.data", grace_minutes=0)},
-        cash_a = {freeze_split_col_sql("cash_a", "EXCLUDED.cash_a", alias="sports.data", grace_minutes=0)},
-        gap_a = {freeze_split_col_sql("gap_a", "EXCLUDED.gap_a", alias="sports.data", grace_minutes=0)},
-        tickets_a_ml = {freeze_split_col_sql("tickets_a_ml", "EXCLUDED.tickets_a_ml", alias="sports.data", grace_minutes=0)},
-        cash_a_ml = {freeze_split_col_sql("cash_a_ml", "EXCLUDED.cash_a_ml", alias="sports.data", grace_minutes=0)},
-        tickets_a_t = {freeze_split_col_sql("tickets_a_t", "EXCLUDED.tickets_a_t", alias="sports.data", grace_minutes=0)},
-        cash_a_t = {freeze_split_col_sql("cash_a_t", "EXCLUDED.cash_a_t", alias="sports.data", grace_minutes=0)},
+        tickets_a = COALESCE(EXCLUDED.tickets_a, sports.data.tickets_a),
+        cash_a = COALESCE(EXCLUDED.cash_a, sports.data.cash_a),
+        gap_a = COALESCE(EXCLUDED.gap_a, sports.data.gap_a),
+        tickets_a_ml = COALESCE(EXCLUDED.tickets_a_ml, sports.data.tickets_a_ml),
+        cash_a_ml = COALESCE(EXCLUDED.cash_a_ml, sports.data.cash_a_ml),
+        tickets_a_t = COALESCE(EXCLUDED.tickets_a_t, sports.data.tickets_a_t),
+        cash_a_t = COALESCE(EXCLUDED.cash_a_t, sports.data.cash_a_t),
         close_spread_pk = COALESCE(sports.data.close_spread_pk, EXCLUDED.close_spread_pk),
         close_total_pk = COALESCE(sports.data.close_total_pk, EXCLUDED.close_total_pk),
         close_ml_pk = COALESCE(sports.data.close_ml_pk, EXCLUDED.close_ml_pk),
@@ -901,16 +900,8 @@ def run_action_network_pipeline(
                     )
                 )
                 eff_dt = game_dt if needs_time_update else existing_dt
-                db_kicked_off = is_kicked_off_py(
-                    eff_dt,
-                    status=existing.get("status"),
-                    is_final=bool(existing.get("is_final")),
-                    now_et=now_naive_et,
-                    grace_minutes=0,
-                )
-
-                # STRICT T-0 FREEZE: NEVER overwrite or backfill Action splits once kicked off or in-progress!
-                allow_pregame_splits = bool(an_is_pregame and time_is_pregame and not db_kicked_off)
+                # Only Pikkit uses T-0 frozen numbers; Action Network splits update whenever available.
+                allow_pregame_splits = True
 
                 if not allow_pregame_splits:
                     stats["frozen_skipped_live"] += 1
@@ -1057,6 +1048,18 @@ def run_action_network_pipeline(
                 )
             else:
                 stats["unmatched_skipped"] += 1
+
+    if not dry_run and (stats["seeded"] + stats["splits_updated"]) > 0:
+        try:
+            cur.execute(
+                """
+                INSERT INTO sports.source_feed_status (source_key, last_updated_at)
+                VALUES ('action', NOW())
+                ON CONFLICT (source_key) DO UPDATE SET last_updated_at = NOW();
+                """
+            )
+        except Exception:
+            pass
 
     print(
         f"\n✅ [update_action_network] Done: fetched={stats['fetched_unique']}, "
