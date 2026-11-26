@@ -11513,4 +11513,486 @@ def find_similar_historical_games_api(request, sports_data_id):
                 if hvec["has_lm"]:
                     t_lm_log = math.copysign(math.log1p(abs(target_vec["lm_pct"])), target_vec["lm_pct"])
                     h_lm_log = math.copysign(math.log1p(abs(hvec["lm_pct"])), hvec["lm_pct"])
-... [truncated for diff preview]
+                    lm_diff = min(2.2, abs(t_lm_log - h_lm_log) / 3.0) + (
+                        0.0 if target_vec["is_rlm"] == hvec["is_rlm"] else 0.30
+                    )
+                else:
+                    lm_diff = 1.15
+                dist_terms.append((0.14, lm_diff))
+
+            w_sum = sum(w for w, _ in dist_terms)
+            pre_dist = math.sqrt(sum((w / w_sum) * (val ** 2) for w, val in dist_terms))
+
+            h_kw = set(base_h_kw)
+            if not is_multi_year and hvec["is_rlm"]:
+                h_kw.update({"rlm", "reverse line", "public", "sharp"})
+            if abs(hvec["circa_gap"] or 0) >= 18:
+                h_kw.update({"circa", "divergence", "sharp"})
+            if abs(hvec["covers_gap"] or 0) >= 10:
+                h_kw.update({"consensus"})
+            if hvec["retail_avg"] >= 65 or hvec["retail_avg"] <= 35:
+                h_kw.update({"public", "consensus", "tickets"})
+            if hvec["vol"] >= 100000:
+                h_kw.update({"handle", "whale", "late money"})
+            if abs(hvec["sp_line"]) <= 3.0:
+                h_kw.update({"close game"})
+            elif abs(hvec["sp_line"]) >= 8.5:
+                h_kw.update({"favorite", "underdog", "blowout"})
+
+            if has_current_handicap and current_kw_set:
+                overlap = current_kw_set & h_kw
+                union_sz = max(1, len(current_kw_set | h_kw))
+                jaccard = len(overlap) / union_sz
+                concept_cov = len(overlap) / max(1, min(len(current_kw_set), 12))
+                text_match = min(1.0, 0.5 * jaccard + 0.5 * concept_cov)
+                text_dist = max(0.0, 1.0 - text_match)
+                post_dist = 0.82 * pre_dist + 0.18 * text_dist
+                shared_concepts = [
+                    c for c in sorted(overlap)
+                    if c not in ("tickets", "handle", "public", "sharp")
+                ][:4]
+            else:
+                post_dist = pre_dist
+                shared_concepts = []
+
+            factor_tags = []
+            if not is_multi_year and hvec["is_rlm"]:
+                factor_tags.append("RLM")
+            if hvec["circa_gap"] is not None and abs(hvec["circa_gap"]) >= 18:
+                factor_tags.append("Circa Sharp")
+            if hvec["covers_gap"] is not None and abs(hvec["covers_gap"]) >= 10:
+                factor_tags.append("Covers Top10")
+            if hvec["retail_avg"] >= 65 or hvec["retail_avg"] <= 35:
+                factor_tags.append("Heavy Public")
+            for sc in shared_concepts:
+                if sc not in factor_tags and len(factor_tags) < 4:
+                    factor_tags.append(sc)
+
+            pre_sim = round(max(5.0, min(99.6, 100.0 * math.exp(-0.72 * pre_dist))), 1)
+            post_sim = round(max(5.0, min(99.6, 100.0 * math.exp(-0.72 * post_dist))), 1)
+
+            raw_away_sc = float(hrow["away_score"])
+            raw_home_sc = float(hrow["home_score"])
+            eff_away_sc = raw_home_sc if flipped else raw_away_sc
+            eff_home_sc = raw_away_sc if flipped else raw_home_sc
+            eff_away_team = hrow["home_team"] if flipped else hrow["away_team"]
+            eff_home_team = hrow["away_team"] if flipped else hrow["home_team"]
+            sp_val = hvec["sp_line"]
+            tot_val = hvec["tot_line"]
+
+            # Perspective-aligned Cover Margin (>0 = WIN, <0 = LOSS, 0 = PUSH)
+            cover_margin = None
+            cover_status = "UNGRADED"
+            if focus_market == "total":
+                if tot_val > 0:
+                    comb = raw_away_sc + raw_home_sc
+                    cover_margin = round((comb - tot_val) if focus_pick == "over" else (tot_val - comb), 1)
+                line_col_label = f"O/U {tot_val:g}" if tot_val else "—"
+            elif focus_market == "moneyline":
+                cover_margin = round((eff_home_sc - eff_away_sc) if focus_pick == "home" else (eff_away_sc - eff_home_sc), 1)
+                ml_v = hvec["ml_line"]
+                line_col_label = f"ML {ml_v:+g}" if ml_v else (f"Sp {sp_val:+g}" if sp_val else "PK")
+            else:
+                if focus_pick == "home":
+                    cover_margin = round((eff_home_sc - eff_away_sc) + sp_val, 1)
+                    line_col_label = f"Home {sp_val:+g}" if sp_val else "PK"
+                else:
+                    cover_margin = round((eff_away_sc - eff_home_sc) - sp_val, 1)
+                    line_col_label = f"Road {-sp_val:+g}" if sp_val else "PK"
+
+            if cover_margin is not None:
+                if cover_margin > 0:
+                    cover_status = "WIN"
+                elif cover_margin < 0:
+                    cover_status = "LOSS"
+                else:
+                    cover_status = "PUSH"
+
+            # Standard game outcomes for angle summary
+            ats_outcome = "UNGRADED"
+            ats_winner_label = "—"
+            if sp_val != 0 or eff_away_sc != eff_home_sc:
+                adj_home = eff_home_sc + sp_val
+                if adj_home > eff_away_sc:
+                    ats_outcome = "HOME"
+                    ats_winner_label = f"Home ATS ({eff_home_team} {sp_val:+g})"
+                elif adj_home < eff_away_sc:
+                    ats_outcome = "AWAY"
+                    ats_winner_label = f"Road ATS ({eff_away_team} {-sp_val:+g})"
+                else:
+                    ats_outcome = "PUSH"
+                    ats_winner_label = "ATS Push"
+
+            ml_outcome = "HOME" if eff_home_sc > eff_away_sc else ("AWAY" if eff_away_sc > eff_home_sc else "PUSH")
+            ml_winner_label = f"Home ML ({eff_home_team})" if ml_outcome == "HOME" else (f"Road ML ({eff_away_team})" if ml_outcome == "AWAY" else "Tie")
+
+            tot_outcome = "UNGRADED"
+            tot_winner_label = "—"
+            combined_pts = raw_away_sc + raw_home_sc
+            if tot_val > 0:
+                if combined_pts > tot_val:
+                    tot_outcome = "OVER"
+                    tot_winner_label = f"OVER {tot_val:g} ({combined_pts:g})"
+                elif combined_pts < tot_val:
+                    tot_outcome = "UNDER"
+                    tot_winner_label = f"UNDER {tot_val:g} ({combined_pts:g})"
+                else:
+                    tot_outcome = "PUSH"
+                    tot_winner_label = f"Push ({tot_val:g})"
+
+            dt_obj = hrow.get("date")
+            date_str = dt_obj.strftime("%Y-%m-%d") if dt_obj else ""
+
+            dk_lbl = f"{hvec['dk_gap']:+.0f}%" if hvec["dk_gap"] is not None else "—"
+            circa_lbl = f"{hvec['circa_gap']:+.0f}%" if hvec["circa_gap"] is not None else "—"
+            covers_lbl = f"{hvec['covers_gap']:+.0f}%" if hvec["covers_gap"] is not None else ("N/A" if not covers_market_supported else "—")
+            pk_lbl = f"{hvec['pk_gap']:+.0f}%" if hvec["pk_gap"] is not None else "—"
+            lm_lbl = (f"{hvec['lm_pct']:+.1f}%{' (RLM)' if hvec['is_rlm'] else ''}") if (not is_multi_year and hvec["has_lm"]) else "—"
+            vol_lbl = f"${hvec['vol']:,.0f}" if hvec["vol"] >= 1000 else ("—" if not hvec["has_vol"] else f"${hvec['vol']:.0f}")
+
+            cand_entry = {
+                "id": hrow["id"],
+                "date": date_str,
+                "matchup": f"{hrow['away_team']} @ {hrow['home_team']}",
+                "away_team": hrow["away_team"],
+                "home_team": hrow["home_team"],
+                "is_mirrored": flipped,
+                "went_to_ot": bool(hrow.get("is_overtime")),
+                "score_label": f"{int(raw_away_sc)}-{int(raw_home_sc)}{' (OT)' if hrow.get('is_overtime') else ''}",
+                "line_focus_label": line_col_label,
+                "line_spread_label": f"{sp_val:+g}" if sp_val else "PK",
+                "line_total_label": f"{tot_val:g}" if tot_val else "—",
+                "total_gap": round(hvec["total_gap"], 1),
+                "total_gap_label": f"{hvec['total_gap']:+.0f}%",
+                "avg_gap": round(hvec["avg_gap"], 1),
+                "avg_gap_label": f"{hvec['avg_gap']:+.1f}%",
+                "dk_gap": round(hvec["dk_gap"], 1) if hvec["dk_gap"] is not None else None,
+                "dk_gap_label": dk_lbl,
+                "circa_gap": round(hvec["circa_gap"], 1) if hvec["circa_gap"] is not None else None,
+                "circa_gap_label": circa_lbl,
+                "covers_gap": round(hvec["covers_gap"], 1) if hvec["covers_gap"] is not None else None,
+                "covers_gap_label": covers_lbl,
+                "pk_gap": round(hvec["pk_gap"], 1) if hvec["pk_gap"] is not None else None,
+                "pk_gap_label": pk_lbl,
+                "retail_avg": round(hvec["retail_avg"], 1),
+                "volume_label": vol_lbl,
+                "lm_label": lm_lbl,
+                "pre_distance": round(pre_dist, 3),
+                "distance": round(post_dist, 3),
+                "pre_similarity_pct": pre_sim,
+                "post_similarity_pct": post_sim,
+                "has_stored_handicap": bool(h_text),
+                "shared_concepts": shared_concepts,
+                "factor_tags": factor_tags,
+                "cover_margin": cover_margin,
+                "cover_margin_label": (f"{cover_margin:+.1f}" if cover_margin != 0 else "0.0") if cover_margin is not None else "—",
+                "cover_status": cover_status,
+                "ats_outcome": ats_outcome,
+                "ats_winner_label": ats_winner_label,
+                "ml_outcome": ml_outcome,
+                "ml_winner_label": ml_winner_label,
+                "tot_outcome": tot_outcome,
+                "tot_winner_label": tot_winner_label,
+            }
+
+            prev = best_by_game_id.get(hrow["id"])
+            if prev is None or cand_entry["distance"] < prev["distance"]:
+                best_by_game_id[hrow["id"]] = cand_entry
+
+    scored_candidates = list(best_by_game_id.values())
+
+    # Pre-Handicap distance rank first
+    scored_candidates.sort(key=lambda x: x["pre_distance"])
+    for idx, item in enumerate(scored_candidates):
+        item["pre_rank"] = idx + 1
+
+    # Order strictly ascending by final multi-factor `distance`
+    scored_candidates.sort(key=lambda x: (x["distance"], x["pre_distance"]))
+    for idx, item in enumerate(scored_candidates):
+        item["post_rank"] = idx + 1
+        item["rank_shift"] = item["pre_rank"] - item["post_rank"]
+
+    top_games = scored_candidates[:top_n]
+
+    # Perspective Cover Margin Record & Average across Top N
+    persp_wins = sum(1 for g in top_games if g["cover_status"] == "WIN")
+    persp_losses = sum(1 for g in top_games if g["cover_status"] == "LOSS")
+    persp_pushes = sum(1 for g in top_games if g["cover_status"] == "PUSH")
+    persp_decided = persp_wins + persp_losses
+    persp_win_pct = round(100.0 * persp_wins / persp_decided, 1) if persp_decided > 0 else 50.0
+    valid_margins = [g["cover_margin"] for g in top_games if g["cover_margin"] is not None]
+    avg_cover_margin = round(sum(valid_margins) / len(valid_margins), 2) if valid_margins else 0.0
+
+    # Compute Common Historical Angles across Top N
+    home_ats_w = sum(1 for g in top_games if g["ats_outcome"] == "HOME")
+    away_ats_w = sum(1 for g in top_games if g["ats_outcome"] == "AWAY")
+    ats_decided = home_ats_w + away_ats_w
+
+    home_ml_w = sum(1 for g in top_games if g["ml_outcome"] == "HOME")
+    away_ml_w = sum(1 for g in top_games if g["ml_outcome"] == "AWAY")
+    ml_decided = home_ml_w + away_ml_w
+
+    over_w = sum(1 for g in top_games if g["tot_outcome"] == "OVER")
+    under_w = sum(1 for g in top_games if g["tot_outcome"] == "UNDER")
+    tot_decided = over_w + under_w
+
+    angles = []
+    if ats_decided > 0:
+        if home_ats_w >= away_ats_w:
+            pct = round(100.0 * home_ats_w / ats_decided, 1)
+            angles.append({
+                "market": "spread",
+                "side": "home",
+                "label": f"Home Spread ({target_raw.get('home_team', 'Home')})",
+                "record": f"{home_ats_w}-{away_ats_w}",
+                "win_pct": pct,
+                "AlignsWithSignal": target_vec["total_gap"] > 0 if focus_market == "spread" else None,
+            })
+        else:
+            pct = round(100.0 * away_ats_w / ats_decided, 1)
+            angles.append({
+                "market": "spread",
+                "side": "away",
+                "label": f"Road Spread ({target_raw.get('away_team', 'Road')})",
+                "record": f"{away_ats_w}-{home_ats_w}",
+                "win_pct": pct,
+                "AlignsWithSignal": target_vec["total_gap"] < 0 if focus_market == "spread" else None,
+            })
+
+    if ml_decided > 0:
+        if home_ml_w >= away_ml_w:
+            pct = round(100.0 * home_ml_w / ml_decided, 1)
+            angles.append({
+                "market": "moneyline",
+                "side": "home",
+                "label": f"Home Moneyline ({target_raw.get('home_team', 'Home')} ML)",
+                "record": f"{home_ml_w}-{away_ml_w}",
+                "win_pct": pct,
+                "AlignsWithSignal": target_vec["total_gap"] > 0 if focus_market == "moneyline" else None,
+            })
+        else:
+            pct = round(100.0 * away_ml_w / ml_decided, 1)
+            angles.append({
+                "market": "moneyline",
+                "side": "away",
+                "label": f"Road Moneyline ({target_raw.get('away_team', 'Road')} ML)",
+                "record": f"{away_ml_w}-{home_ml_w}",
+                "win_pct": pct,
+                "AlignsWithSignal": target_vec["total_gap"] < 0 if focus_market == "moneyline" else None,
+            })
+
+    if tot_decided > 0:
+        if over_w >= under_w:
+            pct = round(100.0 * over_w / tot_decided, 1)
+            angles.append({
+                "market": "total",
+                "side": "over",
+                "label": "Game Total OVER",
+                "record": f"{over_w}-{under_w}",
+                "win_pct": pct,
+                "AlignsWithSignal": target_vec["total_gap"] > 0 if focus_market == "total" else None,
+            })
+        else:
+            pct = round(100.0 * under_w / tot_decided, 1)
+            angles.append({
+                "market": "total",
+                "side": "under",
+                "label": "Game Total UNDER",
+                "record": f"{under_w}-{over_w}",
+                "win_pct": pct,
+                "AlignsWithSignal": target_vec["total_gap"] < 0 if focus_market == "total" else None,
+            })
+
+    angles.sort(key=lambda a: a["win_pct"], reverse=True)
+    best_angle = angles[0] if angles else None
+
+    current_data_lean = ""
+    if target_vec["total_gap"] > 5:
+        current_data_lean = "OVER" if focus_market == "total" else f"HOME ({target_raw.get('home_team', 'Home')})"
+    elif target_vec["total_gap"] < -5:
+        current_data_lean = "UNDER" if focus_market == "total" else f"ROAD ({target_raw.get('away_team', 'Road')})"
+    else:
+        current_data_lean = "Neutral / Balanced Splits"
+
+    persp_rec_str = f"{persp_wins}-{persp_losses}" + (f"-{persp_pushes}" if persp_pushes else "")
+    headline_summary = (
+        f"Top {len(top_games)} nearest {sport} analogs ({years_label}, {len(scored_candidates):,} candidates) for {perspective_label}: "
+        f"{persp_rec_str} ({persp_win_pct}%) with {avg_cover_margin:+.1f} avg cover margin."
+    )
+
+    t_dk_lbl = f"{target_vec['dk_gap']:+.0f}%" if target_vec["dk_gap"] is not None else "—"
+    t_circa_lbl = f"{target_vec['circa_gap']:+.0f}%" if target_vec["circa_gap"] is not None else "—"
+    t_covers_lbl = f"{target_vec['covers_gap']:+.0f}%" if target_vec["covers_gap"] is not None else ("N/A" if not covers_market_supported else "—")
+    t_pk_lbl = f"{target_vec['pk_gap']:+.0f}%" if target_vec["pk_gap"] is not None else "—"
+    t_lm_lbl = (f"{target_vec['lm_pct']:+.1f}%{' (RLM)' if target_vec['is_rlm'] else ''}") if (not is_multi_year and target_vec["has_lm"]) else "—"
+    t_vol_lbl = f"${target_vec['vol']:,.0f}" if target_vec["vol"] >= 1000 else ("—" if not target_vec["has_vol"] else f"${target_vec['vol']:.0f}")
+
+    return JsonResponse({
+        "ok": True,
+        "sport": sport,
+        "focus_market": focus_market,
+        "focus_pick": focus_pick,
+        "years": years_param,
+        "years_label": years_label,
+        "is_multi_year": is_multi_year,
+        "covers_market_supported": covers_market_supported,
+        "covers_na_reason": covers_na_reason,
+        "candidate_pool_size": len(scored_candidates),
+        "perspective_label": perspective_label,
+        "margin_glow_scale": margin_glow_scale,
+        "top_n": len(top_games),
+        "has_post_handicap_adjustment": has_current_handicap,
+        "perspective_summary": {
+            "record": persp_rec_str,
+            "wins": persp_wins,
+            "losses": persp_losses,
+            "pushes": persp_pushes,
+            "win_pct": persp_win_pct,
+            "avg_cover_margin": avg_cover_margin,
+            "avg_cover_margin_label": f"{avg_cover_margin:+.1f}",
+        },
+        "current_profile": {
+            "matchup": f"{target_raw.get('away_team', 'Away')} @ {target_raw.get('home_team', 'Home')}",
+            "line_focus_label": target_line_display,
+            "total_gap": round(target_vec["total_gap"], 1),
+            "total_gap_label": f"{target_vec['total_gap']:+.0f}%",
+            "avg_gap": round(target_vec["avg_gap"], 1),
+            "avg_gap_label": f"{target_vec['avg_gap']:+.1f}%",
+            "dk_gap": round(target_vec["dk_gap"], 1) if target_vec["dk_gap"] is not None else None,
+            "dk_gap_label": t_dk_lbl,
+            "circa_gap": round(target_vec["circa_gap"], 1) if target_vec["circa_gap"] is not None else None,
+            "circa_gap_label": t_circa_lbl,
+            "covers_gap": round(target_vec["covers_gap"], 1) if target_vec["covers_gap"] is not None else None,
+            "covers_gap_label": t_covers_lbl,
+            "pk_gap": round(target_vec["pk_gap"], 1) if target_vec["pk_gap"] is not None else None,
+            "pk_gap_label": t_pk_lbl,
+            "volume_label": t_vol_lbl,
+            "lm_label": t_lm_lbl,
+            "factor_tags": target_factor_pills,
+            "data_lean": current_data_lean,
+        },
+        "angles": angles,
+        "best_angle": best_angle,
+        "headline_summary": headline_summary,
+        "games": top_games,
+    })
+
+
+
+@login_required
+def board_game_autocomplete(request):
+    """
+    Fast JSON autocomplete endpoint for the top-left game search bar.
+    Matches team names, sport codes, rotation numbers, and `sports.team_translations`
+    aliases, returning links directly to `/betsy/games/<id>/` (Game Analysis page).
+    """
+    if is_free_user(request.user, request):
+        return JsonResponse({"results": []})
+
+    q = (request.GET.get("q") or "").strip()
+    if not q:
+        return JsonResponse({"results": []})
+
+    like_pat = f"%{q}%"
+    rot_val = int(q) if q.isdigit() and len(q) <= 6 else None
+    results = []
+    try:
+        with connection.cursor() as cur:
+            cur.execute(
+                """
+                WITH alias_matches AS (
+                    SELECT DISTINCT UPPER(sport) AS sp, translated_name
+                    FROM sports.team_translations
+                    WHERE raw_name ILIKE %s OR translated_name ILIKE %s
+                    LIMIT 40
+                )
+                SELECT d.id,
+                       COALESCE(d.sport, '') AS sport,
+                       d.rot,
+                       COALESCE(d.away_team, '') AS away_team,
+                       COALESCE(d.home_team, '') AS home_team,
+                       d.date,
+                       COALESCE(d.status, '') AS status,
+                       COALESCE(d.is_final, FALSE) AS is_final,
+                       d.away_score,
+                       d.home_score,
+                       COALESCE(d.away_logo_url, '') AS away_logo_url,
+                       COALESCE(d.home_logo_url, '') AS home_logo_url,
+                       COALESCE(d.line_spread_dk, d.close_spread_pk) AS sp_line,
+                       COALESCE(d.line_total_dk, d.close_total_pk) AS tot_line
+                FROM sports.data d
+                WHERE d.date >= CURRENT_DATE - INTERVAL '14 days'
+                  AND d.date <= CURRENT_DATE + INTERVAL '10 days'
+                  AND (
+                      d.away_team ILIKE %s
+                      OR d.home_team ILIKE %s
+                      OR (d.away_team || ' @ ' || d.home_team) ILIKE %s
+                      OR (d.away_team || ' vs ' || d.home_team) ILIKE %s
+                      OR d.sport ILIKE %s
+                      OR (%s IS NOT NULL AND d.rot = %s)
+                      OR EXISTS (
+                          SELECT 1 FROM alias_matches am
+                          WHERE am.sp = UPPER(d.sport)
+                            AND (d.away_team = am.translated_name OR d.home_team = am.translated_name)
+                      )
+                  )
+                ORDER BY
+                    CASE
+                        WHEN d.status IN ('inprogress', 'halftime') AND COALESCE(d.is_final, FALSE) IS FALSE THEN 0
+                        WHEN d.date >= CURRENT_DATE AND COALESCE(d.is_final, FALSE) IS FALSE THEN 1
+                        ELSE 2
+                    END ASC,
+                    ABS(EXTRACT(EPOCH FROM (d.date - CURRENT_TIMESTAMP))) ASC
+                LIMIT 10
+                """,
+                (like_pat, like_pat, like_pat, like_pat, like_pat, like_pat, like_pat, rot_val, rot_val),
+            )
+            for row in cur.fetchall():
+                (
+                    gid, sp, rot, away, home, gdt, status_str, is_fin,
+                    a_sc, h_sc, a_logo, h_logo, sp_line, tot_line
+                ) = row
+                dt_lbl = ""
+                tm_lbl = ""
+                if gdt:
+                    dt_lbl = gdt.strftime("%b %d")
+                    if hasattr(gdt, "hour") and (gdt.hour != 0 or gdt.minute != 0):
+                        tm_lbl = gdt.strftime("%-I:%M %p ET")
+                is_live_now = status_str in ("inprogress", "halftime") and not is_fin
+                if is_live_now and a_sc is not None and h_sc is not None:
+                    badge = f"🔴 LIVE {int(a_sc)}-{int(h_sc)}"
+                elif is_fin and a_sc is not None and h_sc is not None:
+                    badge = f"FINAL {int(a_sc)}-{int(h_sc)}"
+                else:
+                    badge = f"{dt_lbl} · {tm_lbl}" if tm_lbl else dt_lbl
+
+                line_bits = []
+                if sp_line is not None:
+                    try:
+                        f_sp = float(sp_line)
+                        line_bits.append(f"{home} {f_sp:+g}" if f_sp != 0 else "PK")
+                    except Exception:
+                        pass
+                if tot_line is not None:
+                    try:
+                        line_bits.append(f"O/U {float(tot_line):g}")
+                    except Exception:
+                        pass
+
+                results.append({
+                    "id": gid,
+                    "sport": (sp or "").split(" - ")[0].strip()[:8],
+                    "rot": rot,
+                    "away_team": away,
+                    "home_team": home,
+                    "away_logo_url": a_logo,
+                    "home_logo_url": h_logo,
+                    "badge": badge,
+                    "lines": " · ".join(line_bits),
+                    "is_live": is_live_now,
+                    "url": reverse("game_default_analysis_redirect", args=[gid]),
+                })
+    except Exception:
+        pass
+
+    return JsonResponse({"results": results})
