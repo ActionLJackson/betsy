@@ -6442,6 +6442,23 @@ def gpt_plays_fades(request):
             float(eff_score) if is_rec else (10.0 - float(eff_score))
         )
 
+        if stake_u >= 3.5:
+            torch_gif = "sports/betsygpt_robot_torch_4u.gif"
+            torch_bill_label = "Two $1,000 Bills (4u)"
+            torch_caption = "🔥 2x $1,000 Flip → LOSS"
+        elif stake_u >= 2.5:
+            torch_gif = "sports/betsygpt_robot_torch_3u.gif"
+            torch_bill_label = "$1,000 + $500 Bills (3u/*)"
+            torch_caption = "🔥 $1K+$500 Flip → LOSS"
+        elif stake_u >= 1.5:
+            torch_gif = "sports/betsygpt_robot_torch_2u.gif"
+            torch_bill_label = "$1,000 Bill (2u)"
+            torch_caption = "🔥 $1,000 Flip → LOSS"
+        else:
+            torch_gif = "sports/betsygpt_robot_torch.gif"
+            torch_bill_label = "$500 Bill (1u)"
+            torch_caption = "🔥 $500 Flip → LOSS"
+
         graded_banner_rows.append({
             "mid": mid,
             "sport": sport_code,
@@ -6451,6 +6468,9 @@ def gpt_plays_fades(request):
             "stake_is_multi": stake_info["is_multi_unit"],
             "stake_pill": stake_info["pill_label"],
             "stake_risk_display": stake_info["risk_display"],
+            "torch_gif": torch_gif,
+            "torch_bill_label": torch_bill_label,
+            "torch_caption": torch_caption,
             "is_jd_multi_lock": is_jd_multi_lock,
             "no_reverse_jd_multi": no_reverse_jd_multi,
             "is_prop": bool(is_prop),

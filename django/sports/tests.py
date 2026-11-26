@@ -7335,6 +7335,7 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         self.assertIn("Missed by -13.5 pts", html_vip)
         self.assertIn("betsygpt_robot_dance.gif", html_vip)
         self.assertIn("betsygpt_robot_torch.gif", html_vip)
+        self.assertIn("$500 Bill (1u)", html_vip)
         self.assertIn("gpf-closeness-bar-shell is-flip-featured", html_vip)
         self.assertIn("Last 3 Days", html_vip)
         self.assertIn(">Today<", html_vip)

@@ -270,8 +270,8 @@
         gap: 3px;
     }
     .gpf-robot-gif {
-        width: 118px;
-        height: 38px;
+        width: 132px;
+        height: 42px;
         border-radius: 8px;
         display: block;
         box-shadow: 0 3px 10px rgba(0, 0, 0, 0.42);
@@ -915,11 +915,11 @@
                                     <span style="font-size: 0.67rem; font-weight: 850; color: #6ee7b7;">🤖 &lt;4.0 Flip → WIN!</span>
                                 </div>
                             {% elif row.flip_caused_loss %}
-                                <div class="gpf-robot-gif-wrap" title="AI Flip turned a Winning Pick into a Loss!">
-                                    <img src="{% static 'sports/betsygpt_robot_torch.gif' %}"
-                                         alt="Robot Torching BetsyGPT Logo — Flip Caused Loss"
+                                <div class="gpf-robot-gif-wrap" title="AI Flip turned a Winning Pick into a Loss — Burning {{ row.torch_bill_label|default:'$500 Bill (1u)' }}!">
+                                    <img src="{% static row.torch_gif|default:'sports/betsygpt_robot_torch.gif' %}"
+                                         alt="Robot Torching {{ row.torch_bill_label|default:'$500 Bill (1u)' }} — Flip Caused Loss"
                                          class="gpf-robot-gif">
-                                    <span style="font-size: 0.67rem; font-weight: 850; color: #fdba74;">🔥 Flip → LOSS</span>
+                                    <span style="font-size: 0.67rem; font-weight: 850; color: #fdba74;">{{ row.torch_caption|default:"🔥 $500 Flip → LOSS" }}</span>
                                 </div>
                             {% elif row.magic_turnaround %}
                                 <div class="gpf-robot-gif-wrap" title="Consensus Derivative Pivot turned a Losing Pick into a Winner!">
