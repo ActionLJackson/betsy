@@ -1185,38 +1185,53 @@
     overflow: visible;
 }
 .deck-sport-with-legend.has-live-gemini-chat {
-    flex-wrap: wrap;
-    align-items: stretch;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
 }
 .deck-sport-with-legend.has-live-gemini-chat .sport-deck-container {
     flex: 0 1 auto;
+    width: auto;
 }
 .live-gemini-bar-card {
-    flex: 1 1 420px;
-    min-width: 300px;
+    flex: 0 1 430px;
+    width: 430px;
+    max-width: 440px;
+    min-width: 260px;
+    margin: 0 auto;
     background: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.90));
     border: 1px solid rgba(56, 189, 248, 0.42);
     box-shadow: 0 0 16px rgba(56, 189, 248, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     border-radius: 0.65rem;
-    padding: 6px 10px;
+    padding: 5px 9px;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    gap: 5px;
+    justify-content: center;
+    gap: 4px;
+}
+@media (max-width: 960px) {
+    .deck-sport-with-legend.has-live-gemini-chat {
+        flex-wrap: wrap;
+    }
+    .live-gemini-bar-card {
+        flex: 1 1 100%;
+        max-width: 100%;
+    }
 }
 .live-gemini-bar-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
-    flex-wrap: wrap;
+    gap: 4px;
+    flex-wrap: nowrap;
 }
 .live-gemini-brand {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    font-size: 0.70rem;
-    font-weight: 800;
+    gap: 3px;
+    font-size: 0.64rem;
+    font-weight: 850;
     color: #7dd3fc;
     letter-spacing: 0.03em;
     text-transform: uppercase;
@@ -1225,16 +1240,16 @@
 .live-gemini-chips {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    flex-wrap: wrap;
+    gap: 3px;
+    flex-wrap: nowrap;
 }
 .live-gemini-chip {
     background: rgba(15, 23, 42, 0.85);
     border: 1px solid rgba(125, 211, 252, 0.30);
     color: #e0f2fe;
     border-radius: 999px;
-    padding: 2px 8px;
-    font-size: 0.65rem;
+    padding: 1px 6px;
+    font-size: 0.60rem;
     font-weight: 700;
     cursor: pointer;
     transition: all 0.14s ease;
@@ -1963,40 +1978,44 @@
                         <div class="live-gemini-bar-top">
                             <span class="live-gemini-brand"
                                 title="Talk to Gemini about active live games: Pre-Flop [B] Composite scores + Post-Flop live line cushions, Shot Quality & 3PT variance, Starter Foul Trouble, NHL Intermission rules, and Post-Tip Live Player Props.">
-                                ✨ Gemini Live In-Play Advisor
+                                ✨ Gemini Live
                             </span>
                             <div class="live-gemini-chips">
                                 <button type="button" class="live-gemini-chip"
+                                    title="Top 3 +EV live bets combining pre-flop [B] scores, post-flop cushion & live advantage rules"
                                     onclick="askLiveGeminiPrompt('What are the top 3 +EV live bets on the board right now combining pre-flop [B] composite scores/sharp splits, post-flop live line extra value, and our in-play advantage rules?')">
-                                    🔥 Top 3 +EV Live Bets
+                                    🔥 +EV Plays
                                 </button>
                                 <button type="button" class="live-gemini-chip"
+                                    title="Check live basketball games for Shot Quality / 3PT variance & starter foul trouble"
                                     onclick="askLiveGeminiPrompt('Check all live basketball games for Shot Quality / 3PT shooting luck swings (NBA-SQ-LIVE) and starter foul trouble or rotation advantages.')">
-                                    🏀 Shot Quality &amp; Foul Trouble
+                                    🏀 Shot/Fouls
                                 </button>
                                 <button type="button" class="live-gemini-chip"
+                                    title="Evaluate live NHL games against NHL Intermission rules (NHL-DT-1..4)"
                                     onclick="askLiveGeminiPrompt('Evaluate all live NHL games against our NHL Intermission score-dynamics rules (NHL-DT-1 0-1 comeback ML, NHL-DT-2 0-2 score-effects +1.5 PL, NHL-DT-3 1-0 siege Over, NHL-DT-4 3+ goal P3 blowout clock-kill Under).')">
-                                    🏒 NHL Intermission Rules
+                                    🏒 NHL Rules
                                 </button>
                                 <button type="button" class="live-gemini-chip"
+                                    title="Best post-tip live player prop opportunities right now"
                                     onclick="askLiveGeminiPrompt('What are the best post-tip live player prop opportunities right now based on starter foul trouble, minutes/TOI played, cold-shooting volume buy-lows, and teammate usage shifts?')">
-                                    🎯 Post-Tip Live Props
+                                    🎯 Live Props
                                 </button>
                                 <button type="button" id="live-gemini-toggle-drawer-btn" class="live-gemini-chip"
                                     style="display: none; border-color: rgba(16, 185, 129, 0.5); color: #6ee7b7;"
                                     onclick="toggleLiveGeminiDrawer()">
-                                    💬 Thread
+                                    💬
                                 </button>
                             </div>
                         </div>
                         <div class="live-gemini-input-row">
                             <input type="text" id="live-gemini-chat-input" class="live-gemini-input"
-                                placeholder="Ask Gemini for +EV live bets (pre-flop [B] + post-flop value, shot quality, foul trouble, NHL intermission, post-tip props)..."
+                                placeholder="Ask Gemini for +EV live bets, shot quality, fouls, NHL rules, props..."
                                 autocomplete="off"
                                 onkeydown="if(event.key==='Enter'){event.preventDefault();submitLiveGeminiChat();}">
                             <button type="button" id="live-gemini-send-btn" class="live-gemini-send-btn"
                                 onclick="submitLiveGeminiChat()">
-                                ✨ Ask Gemini
+                                ✨ Ask
                             </button>
                         </div>
                     </div>
@@ -3496,7 +3515,7 @@ function renderLiveGeminiMessages() {
     const hist = loadLiveGeminiHistory();
     if (toggleBtn) {
         toggleBtn.style.display = hist.length > 0 ? 'inline-flex' : 'none';
-        toggleBtn.textContent = `💬 Thread (${Math.ceil(hist.length / 2)})`;
+        toggleBtn.textContent = `💬 (${Math.ceil(hist.length / 2)})`;
     }
     container.innerHTML = '';
     hist.forEach(item => {
@@ -3549,7 +3568,7 @@ async function submitLiveGeminiChat(overrideText) {
     if (inp) inp.value = '';
     if (btn) {
         btn.disabled = true;
-        btn.textContent = '⏳ Analyzing Live Board...';
+        btn.textContent = '⏳...';
     }
 
     const hist = loadLiveGeminiHistory();
@@ -3603,7 +3622,7 @@ async function submitLiveGeminiChat(overrideText) {
         liveGeminiInFlight = false;
         if (btn) {
             btn.disabled = false;
-            btn.textContent = '✨ Ask Gemini';
+            btn.textContent = '✨ Ask';
         }
     }
 }
