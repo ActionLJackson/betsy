@@ -11996,3 +11996,364 @@ def board_game_autocomplete(request):
         pass
 
     return JsonResponse({"results": results})
+
+
+def _build_live_inplay_gemini_context(selected_sport: str = "ALL") -> Tuple[str, int, list]:
+    """
+    Compiles a real-time multi-factor intelligence dossier across all active live games for
+    the Live In-Play Gemini Chat Assistant:
+      (a) Pre-Flop Foundation: Betsy Pre-AI Composite Score [B] (vs sport floors), Decision Tree
+          leaves, sharp Circa/Pikkit/DK/Covers Top-10% splits, Pikkit volume & RLM, pre-game AI scores.
+      (b) Post-Flop Extra Value: Current score, clock, Covers 'Trending to' projection, live lines/odds,
+          and exact point/goal cushion vs pre-game closing lines + 1-click $200 Bovada Auto-Cart links.
+      (c) Established In-Play Advantage Rules:
+          - NBA/CBB Live Shot Quality & 3PT Shooting Luck Swing (NBA-SQ-LIVE: 87.5% ATS Win, +67.1% ROI)
+          - Starter Foul Trouble, bench rotation stints, and minutes/usage shifts
+          - NHL Intermission Score Dynamics (NHL-DT-1..4: 0-1 Comeback ML, 0-2 Score-Effects +1.5 PL,
+            1-0 Inner-Slot Siege Over, 3+ Goal P3 Blowout Clock-Kill Under)
+      (d) Post-Tip Live Player Props: Foul-trouble Unders, teammate usage-absorption Overs,
+          high-FGA cold-shooting buy-low Overs, and NHL score-effects SOG Overs.
+    """
+    from .board import (
+        attach_composite_scores,
+        attach_health_grades,
+        attach_vsin_picks,
+        evaluate_composite_threshold_plays,
+        evaluate_decision_tree_game,
+        normalize_board_row,
+    )
+    from .live_telemetry import (
+        build_game_live_telemetry,
+        extract_live_inplay_advantage_telemetry,
+    )
+    try:
+        from bovada_deep_linker import resolve_bovada_live_link
+    except Exception:
+        resolve_bovada_live_link = None
+
+    with connection.cursor() as cur:
+        cur.execute(
+            """
+            SELECT *
+            FROM sports.data
+            WHERE date >= CURRENT_DATE - INTERVAL '1 day'
+              AND date <= CURRENT_DATE + INTERVAL '1 day'
+              AND COALESCE(is_final, FALSE) = FALSE
+              AND (
+                  status IN ('inprogress', 'halftime', 'live')
+                  OR (away_score IS NOT NULL AND home_score IS NOT NULL)
+                  OR live_clock IS NOT NULL
+              )
+            ORDER BY
+              CASE WHEN status IN ('inprogress', 'halftime', 'live') THEN 0 ELSE 1 END,
+              date ASC, id ASC
+            """
+        )
+        cols = [c[0] for c in cur.description]
+        raw_rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+
+    norm_rows = [normalize_board_row(dict(r)) for r in raw_rows]
+    attach_vsin_picks(norm_rows)
+    attach_health_grades(norm_rows)
+    prepare_ai_filter_rows(norm_rows)
+    attach_composite_scores(norm_rows)
+
+    sp_filter = (selected_sport or "ALL").strip().upper()
+    paired = list(zip(raw_rows, norm_rows))
+    if sp_filter and sp_filter != "ALL":
+        filtered_paired = [
+            (d, nr) for d, nr in paired
+            if str(d.get("sport") or "").upper().startswith(sp_filter[:3])
+        ]
+        if filtered_paired:
+            paired = filtered_paired
+
+    sections = []
+    quick_cards = []
+
+    for d, nr in paired[:14]:
+        gid = d["id"]
+        sport = str(d.get("sport") or "").upper()
+        away = str(d.get("away_team") or "Away")
+        home = str(d.get("home_team") or "Home")
+        dt_res = evaluate_decision_tree_game(nr)
+        comp_plays = evaluate_composite_threshold_plays(nr)
+
+        try:
+            game_tel = build_game_live_telemetry(game_row=d, sports_data_id=gid, force_refresh=False)
+        except Exception:
+            game_tel = {}
+        try:
+            adv_tel = extract_live_inplay_advantage_telemetry(d, game_tel=game_tel, force_refresh=False)
+        except Exception:
+            adv_tel = {}
+
+        away_sc = game_tel.get("away_score") if game_tel.get("away_score") is not None else d.get("away_score")
+        home_sc = game_tel.get("home_score") if game_tel.get("home_score") is not None else d.get("home_score")
+        clock_lbl = ((game_tel.get("time") or {}).get("clock_display")) or d.get("live_clock") or d.get("status") or "Live"
+        time_left_lbl = ((game_tel.get("time") or {}).get("time_left_display")) or ""
+        on_pace_lbl = game_tel.get("on_pace_headline") or d.get("trending_to") or ""
+
+        pre_sp = d.get("line_spread_dk") if d.get("line_spread_dk") is not None else d.get("close_spread_pk")
+        pre_tot = d.get("line_total_dk") if d.get("line_total_dk") is not None else d.get("close_total_pk")
+        pre_ml = d.get("line_moneyline_dk") if d.get("line_moneyline_dk") is not None else d.get("close_ml_pk")
+
+        live_odds_obj = game_tel.get("live_odds") or {}
+        live_sp = live_odds_obj.get("home_spread") if live_odds_obj.get("home_spread") is not None else d.get("live_spread")
+        live_tot = live_odds_obj.get("total") if live_odds_obj.get("total") is not None else (d.get("live_total") or d.get("trending_total"))
+        live_home_ml = live_odds_obj.get("home_ml") if live_odds_obj.get("home_ml") is not None else d.get("live_moneyline")
+        live_away_ml = live_odds_obj.get("away_ml")
+
+        # Compute Post-Flop Extra Value (Cushion / Middle vs Pre-Game Line)
+        post_flop_deltas = []
+        try:
+            if pre_sp is not None and live_sp is not None:
+                sp_delta = round(float(live_sp) - float(pre_sp), 1)
+                if abs(sp_delta) >= 1.5:
+                    if sp_delta > 0:
+                        post_flop_deltas.append(
+                            f"Home ({home}) Live Spread is {float(live_sp):+g} vs Pre-Game {float(pre_sp):+g} (+{sp_delta:g} pts extra cushion on {home})"
+                        )
+                    else:
+                        post_flop_deltas.append(
+                            f"Away ({away}) Live Spread is {-float(live_sp):+g} vs Pre-Game {-float(pre_sp):+g} (+{abs(sp_delta):g} pts extra cushion on {away})"
+                        )
+        except Exception:
+            pass
+        try:
+            if pre_tot is not None and live_tot is not None:
+                tot_delta = round(float(live_tot) - float(pre_tot), 1)
+                if abs(tot_delta) >= 2.0 or (sport == "NHL" and abs(tot_delta) >= 0.5):
+                    if tot_delta > 0:
+                        post_flop_deltas.append(
+                            f"Live Total/Pace is {float(live_tot):g} vs Pre-Game {float(pre_tot):g} (+{tot_delta:g} pts/goals of extra UNDER cushion)"
+                        )
+                    else:
+                        post_flop_deltas.append(
+                            f"Live Total/Pace is {float(live_tot):g} vs Pre-Game {float(pre_tot):g} (+{abs(tot_delta):g} pts/goals of extra OVER cushion)"
+                        )
+        except Exception:
+            pass
+
+        # Pre-Flop Composite [B] Scores per market
+        mkt_summaries = []
+        max_b = 0
+        for m in (nr.get("markets") or []):
+            m_key = m.get("key")
+            b_sc = m.get("composite_score") or 0
+            if b_sc > max_b:
+                max_b = b_sc
+            avg_g = m.get("avg_gap")
+            lean_t = m.get("composite_team") or m.get("lean_label") or ""
+            tier = m.get("composite_tier") or ""
+            mkt_summaries.append(
+                f"{m_key.upper()}: [B]={b_sc} ({tier}) | avg_gap={f'{avg_g:+.1f}%' if isinstance(avg_g, (int, float)) else avg_g} | lean={lean_t}"
+            )
+
+        dt_badges = [p.get("badge_text") or p.get("leaf_title") for p in (dt_res.get("plays") or []) if p]
+        comp_badges = [
+            f"{cp.get('market_key','').upper()}->{cp.get('recommended_pick','').upper()} ([B]={cp.get('composite_score')}, Floor>={cp.get('threshold')}, {cp.get('win_pct')} hist win)"
+            for cp in (comp_plays or [])
+        ]
+
+        # Pre-game AI snapshot summaries
+        snap_notes = []
+        snaps = GameAnalysisSnapshot.objects.filter(sports_data_id=gid).order_by("-created_at")[:2]
+        for s in snaps:
+            atts = ModelAnalysisAttempt.objects.filter(snapshot=s, status="complete")
+            sc_list = [f"{a.provider}:{a.score}" for a in atts if getattr(a, "score", None) is not None]
+            sum_txt = (s.ai_summary or s.super_grok_fable_summary_text or "").replace("\n", " ").strip()[:240]
+            snap_notes.append(f"[{s.market}:{s.pick}] scores=({', '.join(sc_list)}) summary={sum_txt}")
+
+        # Bovada $200 1-click Auto-Cart deep links
+        bov_links = []
+        if resolve_bovada_live_link and sport in ("NBA", "CBB", "NHL", "NFL", "CFB", "TEN", "MLB"):
+            for mkt_t, tgt_n, lbl_n in (
+                ("spread", away, f"{away} Spread"),
+                ("spread", home, f"{home} Spread"),
+                ("total", "Under", "Total UNDER"),
+                ("total", "Over", "Total OVER"),
+                ("moneyline", away, f"{away} ML"),
+                ("moneyline", home, f"{home} ML"),
+            ):
+                try:
+                    bres = resolve_bovada_live_link(sport, tgt_n, home if tgt_n != home else away, market_type=mkt_t, stake_usd=200)
+                    if bres and bres.get("matched") and bres.get("outcome_id"):
+                        h_str = f" {bres['live_handicap']}" if bres.get("live_handicap") else ""
+                        o_str = f" ({bres['live_american_odds']})" if bres.get("live_american_odds") else ""
+                        bov_links.append(f"[{lbl_n}{h_str}{o_str} — $200 Auto-Cart]({bres['deep_link']})")
+                except Exception:
+                    pass
+
+        game_block = [
+            f"### GAME ID={gid}: [{sport}] {away} @ {home}",
+            f"- **LIVE STATE**: Score **{away} {away_sc} - {home} {home_sc}** | Clock: `{clock_lbl}` ({time_left_lbl}) | Pace: `{on_pace_lbl}` | Cover Margin: `{d.get('covers_cover_by') or 'N/A'}`",
+            f"- **PRE-FLOP LINES**: Home Spread `{pre_sp}` | Total `{pre_tot}` | Home ML `{pre_ml}` | Pikkit Volume: `${d.get('total_wagered_pk') or 0:,.0f}` ({d.get('num_bets_pk') or 0} bets) | Oriented Line Move: `Spread {d.get('lm_spread_change_pk')}%, ML {d.get('lm_ml_change_pk')}%, Total {d.get('lm_total_change_pk')}%`",
+            f"- **LIVE LINES NOW**: Home Spread `{live_sp}` | Live Total `{live_tot}` | Live ML `{away}: {live_away_ml} / {home}: {live_home_ml}`",
+            f"- **POST-FLOP EXTRA VALUE / LINE DELTA**: {'; '.join(post_flop_deltas) if post_flop_deltas else 'Lines currently tracking near pre-game expectation'}",
+            f"- **PRE-FLOP COMPOSITE [B] SCORES**: {' || '.join(mkt_summaries)}",
+            f"- **QUALIFYING [B] FLOOR PLAYS**: {', '.join(comp_badges) if comp_badges else 'None above sport floor'}",
+            f"- **DECISION TREE TRIGGERS**: {', '.join(dt_badges) if dt_badges else 'None'}",
+            f"- **BOOKMAKER SPLITS (Home Tix%/Cash% for Side/ML; Over Tix%/Cash% for Total)**:",
+            f"  * Spread: DK={d.get('tickets_dk')}/{d.get('cash_dk')} | Circa={d.get('tickets_circa')}/{d.get('cash_circa')} | Pikkit={d.get('tickets_pk')}/{d.get('cash_pk')} | SBD={d.get('tickets_sbd')}/{d.get('cash_sbd')} | PP={d.get('tickets_pp')}/{d.get('cash_pp')} | Covers(Away)={d.get('tickets_covers')}/Top10={d.get('top10_covers')}",
+            f"  * Total:  DK={d.get('tickets_dk_t')}/{d.get('cash_dk_t')} | Circa={d.get('tickets_circa_t')}/{d.get('cash_circa_t')} | Pikkit={d.get('tickets_pk_t')}/{d.get('cash_pk_t')} | SBD={d.get('tickets_sbd_t')}/{d.get('cash_sbd_t')} | PP={d.get('tickets_pp_t')}/{d.get('cash_pp_t')} | Covers(Over)={d.get('tickets_covers_t')}/Top10={d.get('top10_covers_t')}",
+            f"  * ML:     DK={d.get('tickets_dk_ml')}/{d.get('cash_dk_ml')} | Circa={d.get('tickets_circa_ml')}/{d.get('cash_circa_ml')} | Pikkit={d.get('tickets_pk_ml')}/{d.get('cash_pk_ml')} | SBD={d.get('tickets_sbd_ml')}/{d.get('cash_sbd_ml')} | PP={d.get('tickets_pp_ml')}/{d.get('cash_pp_ml')}",
+        ]
+        if nr.get("health_gap_label") or nr.get("away_health_score") or nr.get("home_health_score"):
+            game_block.append(
+                f"- **SIC HEALTH GRADES**: {away}={nr.get('away_health_score')} vs {home}={nr.get('home_health_score')} ({nr.get('health_gap_label')})"
+            )
+        if adv_tel.get("shot_quality_summary"):
+            game_block.append(f"- **LIVE SHOT QUALITY & SHOOTING VARIANCE**: {adv_tel['shot_quality_summary']}")
+        if adv_tel.get("foul_trouble_alerts"):
+            game_block.append(f"- **STARTER FOUL TROUBLE ALERTS**: {' | '.join(adv_tel['foul_trouble_alerts'])}")
+        if adv_tel.get("nhl_intermission_triggers"):
+            game_block.append(f"- **NHL INTERMISSION & PERIOD DYNAMICS**: {' | '.join(adv_tel['nhl_intermission_triggers'])}")
+        if adv_tel.get("live_prop_angles"):
+            game_block.append(f"- **POST-TIP LIVE PLAYER PROP ANGLES**: {' | '.join(adv_tel['live_prop_angles'])}")
+        if adv_tel.get("top_players_live"):
+            game_block.append(f"- **LIVE BOXSCORE LEADERS (Stats/Minutes/Fouls)**: {' ; '.join(adv_tel['top_players_live'])}")
+        if snap_notes:
+            game_block.append(f"- **PRE-GAME AI HANDICAP SUMMARIES**: {' || '.join(snap_notes)}")
+        if bov_links:
+            game_block.append(f"- **BOVADA $200 1-CLICK AUTO-CART LINKS**: {' | '.join(bov_links)}")
+
+        sections.append("\n".join(game_block))
+        quick_cards.append({
+            "id": gid,
+            "sport": sport,
+            "matchup": f"{away} @ {home}",
+            "score": f"{away_sc}-{home_sc}" if (away_sc is not None and home_sc is not None) else "Live",
+            "clock": clock_lbl,
+            "max_b": max_b,
+        })
+
+    full_context = "\n\n".join(sections) if sections else "No active in-play games currently on the board."
+    return full_context, len(paired), quick_cards
+
+
+@login_required
+@require_POST
+def live_in_play_gemini_chat_api(request):
+    """
+    Interactive Gemini Live In-Play Advisor endpoint (`/betsy/api/live/gemini-chat/`).
+    Evaluates all active live games combining:
+      a) Pre-flop Composite [B] scores, Decision Trees, Circa/Pikkit sharp splits & RLM
+      b) Post-flop extra value (live spread/total cushion vs pre-game lines)
+      c) Established profitable in-play advantage rules (Live Shot Quality / 3PT variance,
+         Starter Foul Trouble & bench stints, NHL Intermission rules NHL-DT-1..4)
+      d) Post-tip live player props (foul trouble Unders, usage-shift Overs, high-FGA buy-low Overs)
+    """
+    if is_free_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "Pro/VIP access required for Live In-Play Gemini Advisor."}, status=403)
+
+    try:
+        payload = json.loads(request.body.decode("utf-8") or "{}") if request.body else {}
+    except Exception:
+        payload = request.POST or {}
+
+    user_msg = (payload.get("message") or "").strip()
+    if not user_msg:
+        return JsonResponse({"ok": False, "error": "Please enter a question for Gemini."}, status=400)
+
+    selected_sport = (payload.get("sport") or "ALL").strip().upper()
+    raw_history = payload.get("history") or []
+    prior_turns = []
+    if isinstance(raw_history, list):
+        for turn in raw_history[-6:]:
+            if isinstance(turn, dict) and turn.get("text"):
+                role_lbl = "USER" if turn.get("role") == "user" else "GEMINI LIVE ADVISOR"
+                prior_turns.append(f"{role_lbl}: {str(turn.get('text'))[:900]}")
+    prior_turns_str = "\n\n".join(prior_turns)
+
+    live_context_md, active_count, quick_cards = _build_live_inplay_gemini_context(selected_sport=selected_sport)
+
+    system_prompt = (
+        "You are **Betsy Gemini Live In-Play Advisor**, an elite quantitative live sports & player-prop betting analyst embedded on the `/betsy/live/` board.\n"
+        "Your mission is to identify the highest +EV live in-play bets (Sides, Totals, Moneylines, Derivatives, and Post-Tip Live Player Props) across the currently active games below using Betsy's 4 pillars:\n\n"
+        "1. **(a) Pre-Flop Foundation (`[B]` Composite Scores, Decision Trees & Sharp Splits)**:\n"
+        "   - Backtested >60% Pre-AI `[B]` Composite Score floors (34,247 graded markets): NFL/NBA Sides >=44 (62.6%), NHL ML >=36 (62.4%), Totals >=50 (60.1%), MLB/CBB >=50 (60.6%), CFB >=53 (66.7%), 5+ Books >=54 (64.6%).\n"
+        "   - Validated Decision Tree triggers (e.g. `CBB DK+PK Sharp` 71% Win, `NBA PK vs PP Public` 69% Win, `CBB Fade Over Steam` 68% Win, `Public Fade` 89% Win).\n"
+        "   - Sharp vs Retail divergences: Circa Cash % vs Retail Tickets %, Pikkit Cash % + Handle $, Covers Top 10% Experts vs Normal Public, and Pikkit Oriented Reverse Line Movement (RLM).\n\n"
+        "2. **(b) Post-Flop Extra Value (Live Line Cushion / Middle Opportunity)**:\n"
+        "   - Look for games where a strong Pre-Flop side or total (`[B]` near/above floor, Circa/Pikkit sharp backing, or Decision Tree trigger) now offers **better live value post-tip** because of early scoring variance:\n"
+        "     * Example Side: Pre-game `-4.5` sharp favorite trailing at halftime and available at `+1.5` to `+4.5` live (+6 to +9 pts of post-flop extra value).\n"
+        "     * Example Total: Pre-game sharp Under (`131.5` or `223.5`) inflated by a hot shooting half to `155.5` or `232.5` live (+8 to +24 pts of free Under cushion).\n"
+        "   - Exclude or warn against games that are already in the final ~2 minutes of regulation or blowouts with no actionable edge left.\n\n"
+        "3. **(c) Established Profitable In-Play Advantage Rules**:\n"
+        "   - **NBA/CBB Live Shot Quality & Shooting Variance (`NBA-SQ-LIVE` — 87.5% ATS Win, 14-2 record, +67.1% ROI)**: Pre-game favorite (`<= -3.5`) trailing by 8–24 pts between Q1 and mid-Q3 when the deficit is driven by unsustainable 3PT/FG shooting luck (`>= +6 to +8 pts` net 3PT luck swing against the favorite) and/or starter bench stints.\n"
+        "   - **Starter Foul Trouble & Rotation Context**: Starters picking up 2+ fouls in Q1, 3+ fouls in 1H, or 4+ fouls in Q3 sit extended bench minutes and play passive defense upon return—creating both team spread/total edges and post-tip live player prop edges.\n"
+        "   - **NHL Intermission Score Dynamics (`/betsy/live-shot-quality/glossary/`)**:\n"
+        "     * `NHL-DT-1` (1st INT `0–1` Deficit Comeback ML, `+20.3% ROI` @ `+182` avg): Trailing by 1 at 1st Intermission (non-B2B) + Pre-Game Sharp/KNN floor (`[B] >= 36` or Circa ML Cash >=55%) + P1 xG/Fenwick surge.\n"
+        "     * `NHL-DT-2` (1st INT `0–2` Hole Score-Effects `+1.5` Puckline at plus money `~+88`, `52.3% Win`, `+19.7% ROI`): Trailing 0–2 at 1st Intermission (non-B2B) with >=52% P1 xG/shot share as 2-goal P1 leader retreats into passive P2 shell.\n"
+        "     * `NHL-DT-3` (1st INT `1–0` High-Danger Inner-Slot Siege OVER, `59.8% Win`, `+14.1% ROI`): 1–0 score after P1 with high xG/inner-slot shots breaks the 0–0 neutral-zone trap.\n"
+        "     * `NHL-DT-4` (2nd INT `3+ Goal Blowout` Clock-Kill UNDER, `59.4% Win`, `+13.4% ROI` across 175 triggers): Margin >=3 goals entering/in P3 with >=4 goals scored eliminates OT/SO (~0.23g) & 6v5 empty-net pulls (~0.32g) as coaches roll depth lines.\n\n"
+        "4. **(d) Post-Tip Live Player Props & Derivative Markets**:\n"
+        "   - Highlight actionable live player prop setups using live boxscore minutes/TOI, foul trouble, shot volume, and score scripts:\n"
+        "     * **Foul-Trouble / Blowout Unders**: Starters with 3+ 1H fouls or 4+ 3Q fouls (or stars in 20+ pt 2H blowouts) -> Live Points / PRA UNDER.\n"
+        "     * **Teammate Usage-Absorption Overs**: Co-stars or backup guards/bigs absorbing usage while a primary starter sits in foul trouble -> Live Points / Assists / Rebounds OVER.\n"
+        "     * **Buy-Low Volume Overs**: Starters playing full minutes with high FGA/3PA (e.g. 2-for-10 FG in 17 min) in a competitive game -> discounted Live Points OVER.\n"
+        "     * **NHL Score-Effects Skater SOG Overs**: Top-line forwards/defensemen on a team trailing by 1–2 goals entering P2/P3 pushing pace against a passive prevent shell.\n\n"
+        f"=== CURRENT LIVE IN-PLAY BOARD DOSSIER ({active_count} Active Games, Filter={selected_sport}) ===\n"
+        f"{live_context_md}\n\n"
+        + (f"=== PRIOR CONVERSATION ===\n{prior_turns_str}\n\n" if prior_turns_str else "")
+        + f"=== USER QUESTION ===\n{user_msg}\n\n"
+        "Respond in clean, scannable Markdown with concrete numbers (`[B]` score, pre-game vs live line delta, splits/RLM, live shot quality / foul trouble / NHL intermission rule match, and specific post-tip player prop angles). When a Bovada $200 1-Click Auto-Cart link is available in the dossier for a recommended play, include the clickable markdown link `[... — $200 Auto-Cart](https://www.bovada.lv/...)` so the user can launch it with one click."
+    )
+
+    reply_text = None
+    model_used = "Gemini 2.5 Flash"
+
+    try:
+        from google import genai
+        api_key = _get_repo_env_var("GEMINI_API_KEY") or _get_repo_env_var("GOOGLE_API_KEY")
+        if api_key:
+            client = genai.Client(api_key=api_key)
+            resp = client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=system_prompt,
+            )
+            if resp and getattr(resp, "text", None):
+                reply_text = resp.text.strip()
+    except Exception as exc:
+        logger.warning(f"[live_in_play_gemini_chat_api] Gemini call warning: {exc}")
+        reply_text = None
+
+    if not reply_text:
+        try:
+            import urllib.request
+            oai_key = _get_repo_env_var("OPENAI_API_KEY")
+            if oai_key:
+                req_body = json.dumps({
+                    "model": "gpt-4o-mini",
+                    "messages": [{"role": "user", "content": system_prompt}],
+                    "temperature": 0.3,
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    "https://api.openai.com/v1/chat/completions",
+                    data=req_body,
+                    headers={"Content-Type": "application/json", "Authorization": f"Bearer {oai_key}"},
+                )
+                with urllib.request.urlopen(req, timeout=22) as resp:
+                    resp_json = json.loads(resp.read().decode("utf-8"))
+                    reply_text = resp_json["choices"][0]["message"]["content"].strip()
+                    model_used = "Gemini Live Fallback (GPT-4o)"
+        except Exception as exc:
+            logger.warning(f"[live_in_play_gemini_chat_api] OpenAI fallback warning: {exc}")
+            reply_text = None
+
+    if not reply_text:
+        reply_text = (
+            f"### 🔴 Live In-Play Quantitative Scan ({active_count} Active Games)\n\n"
+            f"{live_context_md[:3500]}"
+        )
+
+    return JsonResponse({
+        "ok": True,
+        "reply": reply_text,
+        "model": model_used,
+        "active_games_count": active_count,
+        "quick_cards": quick_cards,
+        "timestamp": datetime.now().strftime("%-I:%M:%S %p ET"),
+    })
+

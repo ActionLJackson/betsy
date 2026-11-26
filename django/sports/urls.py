@@ -151,6 +151,11 @@ urlpatterns = [
         name='game_live_telemetry_api',
     ),
     path(
+        'api/live/gemini-chat/',
+        views.live_in_play_gemini_chat_api,
+        name='live_in_play_gemini_chat_api',
+    ),
+    path(
         'api/vsin/<int:mid>/live-telemetry/',
         views.prop_live_telemetry_api,
         name='prop_live_telemetry_api',

@@ -2247,3 +2247,207 @@ def build_prop_live_telemetry(
     with _CACHE_LOCK:
         _PROP_TELEMETRY_CACHE[cache_key] = {"ts": now, "payload": payload}
     return payload
+
+
+def extract_live_inplay_advantage_telemetry(
+    game_row: Dict[str, Any],
+    game_tel: Optional[Dict[str, Any]] = None,
+    force_refresh: bool = False,
+) -> Dict[str, Any]:
+    """
+    Extracts live in-game boxscore telemetry for the Live In-Play Gemini Assistant:
+      1. Team Shot Quality & 3PT/FG Shooting Luck Variance (NBA/CBB/WNBA)
+      2. Starter Foul Trouble, Minutes Played & Usage Shifts for Post-Tip Live Player Props
+      3. NHL Intermission Score-Effects, Shot Share, and Rule Matches (NHL-DT-1..4)
+    """
+    if game_tel is None:
+        game_tel = build_game_live_telemetry(game_row=game_row, force_refresh=force_refresh)
+
+    sport = _normalize_sport(game_row.get("sport") or game_tel.get("sport") or "")
+    home_team = str(game_row.get("home_team") or game_tel.get("home_team") or "Home")
+    away_team = str(game_row.get("away_team") or game_tel.get("away_team") or "Away")
+    espn_event_id = game_tel.get("espn_event_id")
+
+    result: Dict[str, Any] = {
+        "sport": sport,
+        "shot_quality_summary": "",
+        "foul_trouble_alerts": [],
+        "nhl_intermission_triggers": [],
+        "live_prop_angles": [],
+        "top_players_live": [],
+    }
+
+    away_sc = _safe_float(game_tel.get("away_score") if game_tel.get("away_score") is not None else game_row.get("away_score"))
+    home_sc = _safe_float(game_tel.get("home_score") if game_tel.get("home_score") is not None else game_row.get("home_score"))
+    clock_str = str((game_tel.get("time") or {}).get("clock_display") or game_row.get("live_clock") or "").strip()
+    pct_elapsed = _safe_float((game_tel.get("time") or {}).get("pct_elapsed")) or 0.0
+
+    # Evaluate NHL Intermission / Score-State Rules even if ESPN boxscore isn't attached yet
+    if sport == "NHL" and away_sc is not None and home_sc is not None:
+        comb_goals = int(round(away_sc + home_sc))
+        margin = abs(int(round(home_sc - away_sc)))
+        trailing_team = away_team if away_sc < home_sc else (home_team if home_sc < away_sc else None)
+        leading_team = home_team if home_sc > away_sc else (away_team if away_sc > home_sc else None)
+        clk_low = clock_str.lower()
+        is_p1_late_or_int1 = ("1st" in clk_low and any(x in clk_low for x in ("00:00", "end", "int", "01:", "02:", "03:", "04:", "05:"))) or ("2nd • 20:00" in clk_low)
+        is_p2_late_or_int2_or_p3 = ("2nd" in clk_low and any(x in clk_low for x in ("00:00", "end", "int"))) or ("3rd" in clk_low)
+
+        if margin == 1 and trailing_team and (is_p1_late_or_int1 or "2nd" in clk_low):
+            result["nhl_intermission_triggers"].append(
+                f"NHL-DT-1 Candidate (1st INT 0-1 Comeback ML, +20.3% ROI): {trailing_team} trails by 1 goal ({int(away_sc)}-{int(home_sc)} @ {clock_str}). Check pre-game sharp/KNN ML floor ([B] >= 36 or Circa ML cash >= 55%) + P1 shot/xG surge."
+            )
+        if margin == 2 and trailing_team and (is_p1_late_or_int1 or "2nd" in clk_low):
+            result["nhl_intermission_triggers"].append(
+                f"NHL-DT-2 Active Window (1st INT 0-2 Deficit Score-Effects +1.5 Puckline, 52.3% Win, +19.7% ROI): {trailing_team} trails by 2 ({int(away_sc)}-{int(home_sc)} @ {clock_str}). 2-goal P1 leaders retreat into passive P2 prevent shell—look at {trailing_team} Live +1.5/+2.5 Puckline or {trailing_team} skater SOG Overs."
+            )
+        if comb_goals == 1 and (is_p1_late_or_int1 or "2nd" in clk_low):
+            result["nhl_intermission_triggers"].append(
+                f"NHL-DT-3 Candidate (1st INT 1-0 High-Danger Siege OVER, 59.8% Win, +14.1% ROI): Score is {int(away_sc)}-{int(home_sc)} ({clock_str}), breaking the 0-0 neutral-zone trap."
+            )
+        if margin >= 3 and comb_goals >= 4 and is_p2_late_or_int2_or_p3:
+            result["nhl_intermission_triggers"].append(
+                f"NHL-DT-4 TRIGGERED (2nd INT / P3 3+ Goal Blowout Clock-Kill UNDER, 59.4% Win, +13.4% ROI across 175 plays): {leading_team} leads by {margin} ({int(away_sc)}-{int(home_sc)} @ {clock_str}, {comb_goals} goals scored). 3+ goal P3 margin eliminates OT/SO (~0.23g) & 6v5 empty-net pulls (~0.32g) as coaches roll depth lines to bleed the clock -> Live Total UNDER edge."
+            )
+
+    if not espn_event_id:
+        return result
+
+    summary = _fetch_espn_summary(sport, espn_event_id, is_final=False, force_refresh=force_refresh)
+    if not summary:
+        return result
+
+    box = summary.get("boxscore") or {}
+    teams_box = box.get("teams") or []
+    players_box = box.get("players") or []
+
+    def _parse_made_att(s: str) -> Tuple[int, int]:
+        m = re.match(r"^\s*(\d+)\s*[-/]\s*(\d+)\s*$", str(s or ""))
+        if m:
+            return int(m.group(1)), int(m.group(2))
+        return 0, 0
+
+    # 1. Team-level shooting & shot quality stats
+    if sport in ("NBA", "CBB", "WNBA") and teams_box:
+        exp_3pt_rate = 0.36 if sport == "NBA" else 0.34
+        team_sq_parts = []
+        luck_by_team: List[Tuple[str, float, str]] = []
+        for tb in teams_box:
+            t_disp = ((tb.get("team") or {}).get("shortDisplayName") or (tb.get("team") or {}).get("displayName") or "").strip()
+            s_dict = {str(st.get("name") or "").lower(): str(st.get("displayValue") or "") for st in (tb.get("statistics") or [])}
+            fg_str = s_dict.get("fieldgoalsmade-fieldgoalsattempted") or s_dict.get("fg") or ""
+            fg_pct = s_dict.get("fieldgoalpct") or ""
+            tp_str = s_dict.get("threepointfieldgoalsmade-threepointfieldgoalsattempted") or s_dict.get("3pt") or ""
+            tp_pct = s_dict.get("threepointfieldgoalpct") or ""
+            ft_str = s_dict.get("freethrowsmade-freethrowsattempted") or s_dict.get("ft") or ""
+            tov_str = s_dict.get("turnovers") or s_dict.get("totalturnovers") or ""
+            reb_str = s_dict.get("totalrebounds") or ""
+            tp_m, tp_a = _parse_made_att(tp_str)
+            luck_pts = round((tp_m - (tp_a * exp_3pt_rate)) * 3.0, 1) if tp_a >= 4 else 0.0
+            luck_by_team.append((t_disp, luck_pts, f"{tp_str} ({tp_pct}%)"))
+            team_sq_parts.append(
+                f"{t_disp}: FG {fg_str} ({fg_pct}%), 3PT {tp_str} ({tp_pct}%, 3PT Luck {luck_pts:+.1f} pts), FT {ft_str}, REB {reb_str}, TOV {tov_str}"
+            )
+        if len(luck_by_team) == 2:
+            t1, l1, _ = luck_by_team[0]
+            t2, l2, _ = luck_by_team[1]
+            net_swing = round(l1 - l2, 1)
+            if abs(net_swing) >= 6.0:
+                hot_t = t1 if net_swing > 0 else t2
+                cold_t = t2 if net_swing > 0 else t1
+                team_sq_parts.append(
+                    f"⚡ SHOT QUALITY VARIANCE ALERT (NBA-SQ-LIVE Rule, 87.5% ATS Win): {hot_t} has +{abs(net_swing):.1f} pts of 3PT shooting luck over {cold_t} -> regression favors {cold_t} Live Spread / Total adjustment."
+                )
+        result["shot_quality_summary"] = " | ".join(team_sq_parts)
+
+    elif sport == "NHL" and teams_box:
+        nhl_parts = []
+        sog_by_team: List[Tuple[str, int]] = []
+        for tb in teams_box:
+            t_disp = ((tb.get("team") or {}).get("shortDisplayName") or (tb.get("team") or {}).get("displayName") or "").strip()
+            s_dict = {str(st.get("name") or "").lower(): str(st.get("displayValue") or "") for st in (tb.get("statistics") or [])}
+            sog_val = _safe_int(s_dict.get("shots") or s_dict.get("shotstotal")) or 0
+            pp_str = s_dict.get("powerplaygoals-powerplayopportunities") or s_dict.get("powerplay") or ""
+            pim_str = s_dict.get("penaltyminutes") or ""
+            fo_pct = s_dict.get("faceoffwinpercent") or ""
+            sog_by_team.append((t_disp, sog_val))
+            nhl_parts.append(f"{t_disp}: {sog_val} SOG, PP {pp_str}, PIM {pim_str}, FO% {fo_pct}")
+        if len(sog_by_team) == 2 and (sog_by_team[0][1] + sog_by_team[1][1]) > 0:
+            tot_sog = sog_by_team[0][1] + sog_by_team[1][1]
+            sh0 = round(100.0 * sog_by_team[0][1] / tot_sog, 1)
+            sh1 = round(100.0 * sog_by_team[1][1] / tot_sog, 1)
+            nhl_parts.append(f"Shot Share: {sog_by_team[0][0]} {sh0}% vs {sog_by_team[1][0]} {sh1}% ({tot_sog} combined SOG)")
+        result["shot_quality_summary"] = " | ".join(nhl_parts)
+
+    # 2. Player-level Starter Foul Trouble & Post-Tip Live Prop Angles
+    if sport in ("NBA", "CBB", "WNBA") and players_box:
+        is_first_half = pct_elapsed <= 52.0 or "1st" in clock_str.lower() or "2nd" in clock_str.lower() or "half" in clock_str.lower()
+        foul_thresh = 2 if (pct_elapsed <= 26.0 and sport == "NBA") else (3 if is_first_half else 4)
+
+        for tb in players_box:
+            t_disp = ((tb.get("team") or {}).get("shortDisplayName") or (tb.get("team") or {}).get("displayName") or "").strip()
+            for sg in tb.get("statistics") or []:
+                labels = [str(x).upper() for x in (sg.get("labels") or sg.get("names") or [])]
+                for entry in sg.get("athletes") or []:
+                    if entry.get("didNotPlay"):
+                        continue
+                    ath = entry.get("athlete") or {}
+                    p_name = ath.get("shortName") or ath.get("displayName") or ""
+                    is_starter = bool(entry.get("starter"))
+                    vals = [str(x) for x in (entry.get("stats") or [])]
+                    if not vals:
+                        continue
+                    lmap = dict(zip(labels, vals))
+                    mins = _parse_toi_or_min(lmap.get("MIN")) or 0.0
+                    pts = int(_safe_float(lmap.get("PTS")) or 0)
+                    reb = int(_safe_float(lmap.get("REB")) or 0)
+                    ast = int(_safe_float(lmap.get("AST")) or 0)
+                    pf = int(_safe_float(lmap.get("PF")) or 0)
+                    fg_s = lmap.get("FG", "")
+                    tp_s = lmap.get("3PT", "")
+                    fg_m, fg_a = _parse_made_att(fg_s)
+
+                    if is_starter and pf >= foul_thresh:
+                        foul_msg = f"{p_name} ({t_disp} Starter): {pf} PF in {mins:.0f} MIN ({pts}p/{reb}r/{ast}a @ {clock_str})"
+                        result["foul_trouble_alerts"].append(foul_msg)
+                        result["live_prop_angles"].append(
+                            f"Foul-Trouble Prop Angle: {p_name} ({t_disp}) has {pf} fouls ({mins:.0f} MIN) -> look at {p_name} Live Points/PRA UNDER (bench rotation risk + passive defense) or secondary {t_disp} teammate usage OVER."
+                        )
+
+                    if is_starter and fg_a >= 7 and (fg_m / max(1, fg_a)) <= 0.25 and mins >= 12:
+                        result["live_prop_angles"].append(
+                            f"Buy-Low Volume Prop Angle: {p_name} ({t_disp} Starter) has high shot volume ({fg_s} FG, {tp_s} 3PT in {mins:.0f} MIN) with {pts} PTS -> candidate for discounted Live Points OVER if game stays competitive."
+                        )
+
+                    if mins >= 10 or pts >= 8:
+                        result["top_players_live"].append((pts + reb + ast, f"{p_name} ({t_disp}{'*' if is_starter else ''}): {pts}p/{reb}r/{ast}a, {fg_s} FG, {pf} PF ({mins:.0f}m)"))
+
+        result["top_players_live"].sort(key=lambda x: x[0], reverse=True)
+        result["top_players_live"] = [x[1] for x in result["top_players_live"][:8]]
+
+    elif sport == "NHL" and players_box:
+        skater_rows = []
+        for tb in players_box:
+            t_disp = ((tb.get("team") or {}).get("shortDisplayName") or (tb.get("team") or {}).get("displayName") or "").strip()
+            for sg in tb.get("statistics") or []:
+                grp_name = str(sg.get("name") or "").lower()
+                labels = [str(x).upper() for x in (sg.get("labels") or sg.get("names") or [])]
+                keys = [str(x) for x in (sg.get("keys") or [])]
+                for entry in sg.get("athletes") or []:
+                    ath = entry.get("athlete") or {}
+                    p_name = ath.get("shortName") or ath.get("displayName") or ""
+                    vals = [str(x) for x in (entry.get("stats") or [])]
+                    if not vals or "goalie" in grp_name:
+                        continue
+                    kmap = dict(zip(keys, vals))
+                    lmap = dict(zip(labels, vals))
+                    sog = int(_safe_float(kmap.get("shotsTotal") or lmap.get("S")) or 0)
+                    g = int(_safe_float(kmap.get("goals") or lmap.get("G")) or 0)
+                    a = int(_safe_float(kmap.get("assists") or lmap.get("A")) or 0)
+                    toi = _parse_toi_or_min(kmap.get("timeOnIce") or lmap.get("TOI")) or 0.0
+                    if sog >= 2 or (g + a) >= 1 or toi >= 10.0:
+                        skater_rows.append((sog * 10 + toi, f"{p_name} ({t_disp}): {sog} SOG, {g}G/{a}A ({toi:.1f} TOI)"))
+        skater_rows.sort(key=lambda x: x[0], reverse=True)
+        result["top_players_live"] = [x[1] for x in skater_rows[:8]]
+
+    return result
+
