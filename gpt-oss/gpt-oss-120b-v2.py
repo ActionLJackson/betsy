@@ -265,11 +265,12 @@ def run_single_model_agy(input_text, model, max_retries=3):
                             (BASE_DIR / "last_conversation_id.txt").write_text(f"{conv_id}\n", encoding="utf-8")
                         except Exception:
                             pass
-                        try:
-                            from web_search_lake import ingest_single_conversation
-                            ingest_single_conversation(conv_id, provider="gpt_oss")
-                        except Exception as ws_exc:
-                            print(f"[gpt-oss-120b-v2] Warning archiving web search for cid={conv_id}: {ws_exc}", file=sys.stderr)
+                        if os.environ.get("WEB_SEARCH_SNAPSHOTS_PAUSED", "1").strip().lower() in ("0", "false", "no", "off"):
+                            try:
+                                from web_search_lake import ingest_single_conversation
+                                ingest_single_conversation(conv_id, provider="gpt_oss")
+                            except Exception as ws_exc:
+                                print(f"[gpt-oss-120b-v2] Warning archiving web search for cid={conv_id}: {ws_exc}", file=sys.stderr)
                     pred = extract_prediction_json(resp_text, model=model)
                     if pred:
                         return pred, False, ""

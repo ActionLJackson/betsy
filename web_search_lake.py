@@ -63,6 +63,16 @@ DEFAULT_DB_DSN = (
     or f"dbname='sports' user='postgres' host='{os.environ.get('PGHOST', 'localhost')}' port='{os.environ.get('PGPORT', '5432')}'"
 )
 
+
+def is_web_search_snapshots_paused() -> bool:
+    """
+    Paused by default (`WEB_SEARCH_SNAPSHOTS_PAUSED=1`) so background transcript
+    scanning and DB snapshot ingestion add zero CPU, disk I/O, or replication load.
+    Set `WEB_SEARCH_SNAPSHOTS_PAUSED=0` in the environment to resume capturing.
+    """
+    val = os.environ.get("WEB_SEARCH_SNAPSHOTS_PAUSED", "1").strip().lower()
+    return val not in ("0", "false", "no", "off")
+
 BETSY_PROMPT_MARKERS = (
     "Target Selection:",
     "Target Pick Under Evaluation:",
@@ -1036,7 +1046,10 @@ def ingest_single_conversation(
     dry_run: bool = False,
     dsn: Optional[str] = None,
     lake_dir: Path = LAKE_DIR,
+    ignore_pause: bool = False,
 ) -> Optional[Dict[str, Any]]:
+    if not dry_run and not ignore_pause and is_web_search_snapshots_paused():
+        return None
     t_path = Path(brain_root) / conversation_id / ".system_generated" / "logs" / "transcript_full.jsonl"
     if not t_path.is_file():
         return None
@@ -1476,7 +1489,7 @@ def extract_agy_json_and_capture(
         except Exception:
             pass
 
-    if capture and conv_id:
+    if capture and conv_id and not is_web_search_snapshots_paused():
         try:
             rec = ingest_single_conversation(
                 conversation_id=conv_id,
@@ -1506,6 +1519,7 @@ def main() -> int:
     parser.add_argument("--source-host", default=None, help="Override source_host label")
     parser.add_argument("--force", action="store_true", help="Re-parse and refresh already-indexed conversation_ids")
     parser.add_argument("--dry-run", action="store_true", help="Parse and link without writing to DB or JSONL")
+    parser.add_argument("--unpaused", action="store_true", help="Override WEB_SEARCH_SNAPSHOTS_PAUSED=1 for manual runs")
     parser.add_argument("--limit", type=int, default=None, help="Max new conversations to ingest")
 
     # Helper mode for shell wrappers using `agy --output-format json`
@@ -1557,6 +1571,8 @@ def main() -> int:
         return 0
 
     if args.conversation_id:
+        if is_web_search_snapshots_paused() and not args.unpaused and not args.dry_run:
+            return 0
         rec = ingest_single_conversation(
             conversation_id=args.conversation_id,
             brain_root=Path(args.brain_root),
@@ -1567,6 +1583,7 @@ def main() -> int:
             mid=args.mid,
             provider=args.provider,
             dry_run=args.dry_run,
+            ignore_pause=args.unpaused,
         )
         if rec:
             print(
@@ -1578,6 +1595,9 @@ def main() -> int:
         return 0
 
     if args.sync:
+        if is_web_search_snapshots_paused() and not args.unpaused and not args.dry_run:
+            print("[web_search_lake] Paused (WEB_SEARCH_SNAPSHOTS_PAUSED=1); skipping sync.")
+            return 0
         local_stats = sync_local_brain(
             brain_root=Path(args.brain_root),
             source_host=args.source_host,

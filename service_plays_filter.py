@@ -96,11 +96,15 @@ def get_long_term_qualified_cappers(
     min_plays: int = MIN_LONG_TERM_PLAYS,
     min_win_pct: float = MIN_LONG_TERM_WIN_PCT,
     force_refresh: bool = False,
+    allow_heavy_regrade: bool = False,
 ) -> Dict[str, dict]:
     """
     Returns `{normalized_name: {"name": ..., "wins": ..., "losses": ..., "plays": ..., "win_pct": ..., "scope": ...}}`
     for all cappers in `temp.picks` meeting `plays >= min_plays` and `win_pct >= min_win_pct`.
-    Checks both All-Plays (`result IS NOT NULL`) and Full-Game Sides/Totals (`NOT COALESCE(prop, FALSE)`).
+    Checks All-Plays (`result IS NOT NULL`), Full-Game Sides/Totals (`NOT COALESCE(prop, FALSE)`),
+    and single-sport specialization directly via fast SQL aggregation.
+    Heavy full-history ORM regrading (`allow_heavy_regrade=True`) is reserved strictly for
+    background primary-node maintenance jobs and never runs synchronously inside web requests.
     """
     global _DYNAMIC_CACHE
     now = time.time()
@@ -119,12 +123,12 @@ def get_long_term_qualified_cappers(
                 "dbname='sports' user='postgres' host='localhost' port='5432'",
             )
             db_conn = psycopg2.connect(dsn, connect_timeout=4)
+            db_conn.autocommit = True
             own_conn = True
 
-        # If Django sports app is already initialized (e.g. inside vsin_background_scheduler),
-        # include dynamic sports.data full-game grading via merge_vsin_picks + build_vsin_historical_analysis
+        is_web_replica = os.environ.get("DISABLE_VSIN_BACKGROUND_CRON", "").strip() == "1"
         used_django_grading = False
-        if "django.conf" in __import__("sys").modules:
+        if allow_heavy_regrade and not is_web_replica and "django.conf" in __import__("sys").modules:
             try:
                 from django.conf import settings as dj_settings
                 if getattr(dj_settings, "configured", False):
@@ -285,6 +289,42 @@ def get_long_term_qualified_cappers(
                                 "plays": fg_dec,
                                 "win_pct": round(fg_pct, 2),
                                 "scope": "sides_totals",
+                            }
+                # Single-sport specialization (>= min_plays at >= min_win_pct in one sport)
+                cur.execute(
+                    """
+                    SELECT
+                        TRIM(expert_name) AS exp_name,
+                        UPPER(TRIM(sport)) AS sp_code,
+                        COUNT(*) FILTER (WHERE result IS TRUE) AS sp_w,
+                        COUNT(*) FILTER (WHERE result IS FALSE) AS sp_l
+                    FROM temp.picks
+                    WHERE expert_name IS NOT NULL
+                      AND TRIM(expert_name) != ''
+                      AND sport IS NOT NULL
+                      AND TRIM(sport) != ''
+                      AND result IS NOT NULL
+                      AND LOWER(TRIM(expert_name)) NOT IN ('unknown expert', 'dk differential', 'goldmine props', 'propawinnabaego', 'user_ai')
+                    GROUP BY TRIM(expert_name), UPPER(TRIM(sport))
+                    HAVING COUNT(*) >= %s
+                    """,
+                    (min_plays,),
+                )
+                for exp_name, sp_code, sp_w, sp_l in cur.fetchall():
+                    norm = _norm_name(exp_name)
+                    if not norm or norm in DEDICATED_CHANNEL_EXPERTS or norm in qualified:
+                        continue
+                    sp_dec = int(sp_w or 0) + int(sp_l or 0)
+                    if sp_dec >= min_plays:
+                        sp_pct = (100.0 * int(sp_w)) / sp_dec
+                        if sp_pct >= min_win_pct:
+                            qualified[norm] = {
+                                "name": exp_name,
+                                "wins": int(sp_w),
+                                "losses": int(sp_l),
+                                "plays": sp_dec,
+                                "win_pct": round(sp_pct, 2),
+                                "scope": f"sport:{sp_code}",
                             }
         _DYNAMIC_CACHE = (now, qualified)
     except Exception as exc:

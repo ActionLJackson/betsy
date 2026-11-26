@@ -900,7 +900,7 @@ def run_attempt(attempt_id):
             if captured_conv_id:
                 update_kwargs["conversation_id"] = captured_conv_id[:128]
             ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(**update_kwargs)
-            if captured_conv_id:
+            if captured_conv_id and os.environ.get("WEB_SEARCH_SNAPSHOTS_PAUSED", "1").strip().lower() in ("0", "false", "no", "off"):
                 try:
                     from web_search_lake import ingest_single_conversation
                     ingest_single_conversation(

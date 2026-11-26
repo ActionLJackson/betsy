@@ -896,9 +896,10 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             except Exception as e:
                 print(f"Warning running {extra_label}: {e}")
 
-    # Incremental web_search data lake sync (freezes verbatim agy search_web results for backtesting)
+    # Incremental web_search data lake sync (paused by default unless WEB_SEARCH_SNAPSHOTS_PAUSED=0)
     ws_lake_script = os.path.join(repo_dir, "web_search_lake.py")
-    if os.path.exists(ws_lake_script) and not dry_run:
+    ws_paused = os.environ.get("WEB_SEARCH_SNAPSHOTS_PAUSED", "1").strip().lower() not in ("0", "false", "no", "off")
+    if not ws_paused and os.path.exists(ws_lake_script) and not dry_run:
         try:
             ws_cmd = [sys.executable, "-u", ws_lake_script, "--sync"]
             if sys.platform == "darwin":

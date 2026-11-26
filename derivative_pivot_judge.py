@@ -271,11 +271,26 @@ def enqueue_pending_candidates(candidates: List[Dict[str, Any]]) -> None:
 
 def _get_pg_conn():
     import psycopg2
+    import socket
+
+    # On the Lightsail web subscriber, write directly through the reverse SSH tunnel
+    # to the Mac Studio Publisher (:15432) whenever reachable so subscriber tables
+    # never experience logical-replication `insert_exists` conflicts.
+    if sys.platform != "darwin" and not os.environ.get("SPORTS_DB_DSN"):
+        try:
+            with socket.create_connection(("127.0.0.1", 15432), timeout=0.5):
+                return psycopg2.connect(
+                    "dbname='sports' user='postgres' host='127.0.0.1' port='15432'",
+                    connect_timeout=4,
+                )
+        except Exception:
+            pass
+
     dsn = os.environ.get(
         "SPORTS_DB_DSN",
         "dbname='sports' user='postgres' host='localhost' port='5432'",
     )
-    return psycopg2.connect(dsn)
+    return psycopg2.connect(dsn, connect_timeout=4)
 
 
 def drain_queue(max_items: int = 25) -> int:

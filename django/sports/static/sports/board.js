@@ -672,7 +672,7 @@ function initBoardSearch() {
         }
 
         const histLink = document.createElement("a");
-        histLink.href = historicalUrl || `/historical/?days=30&sport=ALL&q=${encodeURIComponent(query)}`;
+        histLink.href = historicalUrl || `/betsy/historical/?days=30&sport=ALL&q=${encodeURIComponent(query)}`;
         histLink.textContent = `📜 Search Historical Board →`;
         footerEl.appendChild(histLink);
 
@@ -697,7 +697,7 @@ function initBoardSearch() {
                 showWeekBtn.addEventListener("click", () => submitFullWeekSearch(query));
 
                 const hLink = document.createElement("a");
-                hLink.href = historicalUrl || `/historical/?days=30&sport=ALL&q=${encodeURIComponent(query)}`;
+                hLink.href = historicalUrl || `/betsy/historical/?days=30&sport=ALL&q=${encodeURIComponent(query)}`;
                 hLink.style.cssText = "color: #93c5fd; font-weight: 800; font-size: 0.78rem; text-decoration: none;";
                 hLink.textContent = "📜 Search Historical Board →";
 
@@ -723,7 +723,7 @@ function initBoardSearch() {
         }
         acAbortCtrl = new AbortController();
         try {
-            const resp = await fetch(`/api/board/autocomplete/?q=${encodeURIComponent(query)}`, {
+            const resp = await fetch(`/betsy/api/board/autocomplete/?q=${encodeURIComponent(query)}`, {
                 headers: { "Accept": "application/json" },
                 signal: acAbortCtrl.signal,
             });
