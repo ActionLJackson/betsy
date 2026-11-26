@@ -1184,6 +1184,200 @@
     min-width: 0;
     overflow: visible;
 }
+.deck-sport-with-legend.has-live-gemini-chat {
+    flex-wrap: wrap;
+    align-items: stretch;
+}
+.deck-sport-with-legend.has-live-gemini-chat .sport-deck-container {
+    flex: 0 1 auto;
+}
+.live-gemini-bar-card {
+    flex: 1 1 420px;
+    min-width: 300px;
+    background: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(30, 41, 59, 0.90));
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    box-shadow: 0 0 16px rgba(56, 189, 248, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    border-radius: 0.65rem;
+    padding: 6px 10px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 5px;
+}
+.live-gemini-bar-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.live-gemini-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.70rem;
+    font-weight: 800;
+    color: #7dd3fc;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+.live-gemini-chips {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+.live-gemini-chip {
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(125, 211, 252, 0.30);
+    color: #e0f2fe;
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 0.65rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.14s ease;
+    white-space: nowrap;
+}
+.live-gemini-chip:hover {
+    background: rgba(14, 165, 233, 0.22);
+    border-color: #38bdf8;
+    color: #ffffff;
+    transform: translateY(-1px);
+}
+.live-gemini-input-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+}
+.live-gemini-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 29px;
+    padding: 0 10px;
+    border-radius: 6px;
+    background: rgba(2, 6, 23, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    color: #f8fafc;
+    font-size: 0.75rem;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.live-gemini-input:focus {
+    border-color: #38bdf8;
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.20);
+}
+.live-gemini-send-btn {
+    flex: 0 0 auto;
+    height: 29px;
+    padding: 0 11px;
+    border-radius: 6px;
+    background: linear-gradient(135deg, #0284c7, #10b981);
+    border: 1px solid rgba(110, 231, 183, 0.5);
+    color: #ffffff;
+    font-size: 0.72rem;
+    font-weight: 800;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: filter 0.15s ease, transform 0.1s ease;
+}
+.live-gemini-send-btn:hover:not(:disabled) {
+    filter: brightness(1.12);
+}
+.live-gemini-send-btn:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+.live-gemini-drawer {
+    margin-top: 8px;
+    background: rgba(9, 14, 28, 0.96);
+    border: 1px solid rgba(56, 189, 248, 0.40);
+    border-radius: 0.75rem;
+    padding: 10px 14px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    display: none;
+}
+.live-gemini-drawer.is-open {
+    display: block;
+}
+.live-gemini-drawer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 7px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+    font-size: 0.73rem;
+    color: #94a3b8;
+}
+.live-gemini-messages {
+    max-height: 370px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-right: 4px;
+}
+.live-gemini-msg {
+    padding: 9px 12px;
+    border-radius: 8px;
+    font-size: 0.80rem;
+    line-height: 1.5;
+    color: #e2e8f0;
+}
+.live-gemini-msg.is-user {
+    align-self: flex-end;
+    max-width: 85%;
+    background: rgba(14, 165, 233, 0.18);
+    border: 1px solid rgba(56, 189, 248, 0.38);
+    color: #f0f9ff;
+    font-weight: 600;
+}
+.live-gemini-msg.is-assistant {
+    background: rgba(15, 23, 42, 0.90);
+    border: 1px solid rgba(47, 191, 113, 0.30);
+}
+.live-gemini-msg.is-assistant h3,
+.live-gemini-msg.is-assistant h4 {
+    margin: 6px 0 4px;
+    color: #6ee7b7;
+    font-size: 0.86rem;
+}
+.live-gemini-msg.is-assistant ul,
+.live-gemini-msg.is-assistant ol {
+    margin: 4px 0 6px 18px;
+    padding: 0;
+}
+.live-gemini-msg.is-assistant li {
+    margin-bottom: 3px;
+}
+.live-gemini-msg.is-assistant code {
+    background: rgba(30, 41, 59, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: #7dd3fc;
+    font-size: 0.74rem;
+}
+.live-gemini-msg.is-assistant a {
+    display: inline-block;
+    margin: 2px 3px 2px 0;
+    padding: 2px 8px;
+    border-radius: 5px;
+    background: rgba(16, 185, 129, 0.20);
+    border: 1px solid rgba(16, 185, 129, 0.55);
+    color: #6ee7b7;
+    font-weight: 800;
+    font-size: 0.73rem;
+    text-decoration: none;
+}
+.live-gemini-msg.is-assistant a:hover {
+    background: rgba(16, 185, 129, 0.35);
+    color: #ffffff;
+}
 .deck-sport-with-legend .sport-deck {
     display: flex;
     align-items: center;
@@ -1745,9 +1939,9 @@
 
             <input type="hidden" name="q" id="board-form-q-sync" value="{{ search_query|default:'' }}">
 
-            <!-- ROW 2: Sport Selector Buttons (Left) + Historical [B] Thresholds Legend Table (Right) -->
+            <!-- ROW 2: Sport Selector Buttons (Left) + Live Gemini Advisor (Center on Live Board) + Historical [B] Thresholds Legend Table (Right) -->
             <div class="deck-row deck-sport-row" style="margin-top: 8px;">
-                <div class="deck-sport-with-legend">
+                <div class="deck-sport-with-legend {% if is_live_board %}has-live-gemini-chat{% endif %}">
                     <div class="sport-deck-container">
                         <div class="sport-deck" role="tablist" aria-label="Select Sport">
                             {% for card in sport_cards %}
@@ -1763,6 +1957,50 @@
                             {% endfor %}
                         </div>
                     </div>
+
+                    {% if is_live_board %}
+                    <div id="live-gemini-advisor-card" class="live-gemini-bar-card">
+                        <div class="live-gemini-bar-top">
+                            <span class="live-gemini-brand"
+                                title="Talk to Gemini about active live games: Pre-Flop [B] Composite scores + Post-Flop live line cushions, Shot Quality & 3PT variance, Starter Foul Trouble, NHL Intermission rules, and Post-Tip Live Player Props.">
+                                ✨ Gemini Live In-Play Advisor
+                            </span>
+                            <div class="live-gemini-chips">
+                                <button type="button" class="live-gemini-chip"
+                                    onclick="askLiveGeminiPrompt('What are the top 3 +EV live bets on the board right now combining pre-flop [B] composite scores/sharp splits, post-flop live line extra value, and our in-play advantage rules?')">
+                                    🔥 Top 3 +EV Live Bets
+                                </button>
+                                <button type="button" class="live-gemini-chip"
+                                    onclick="askLiveGeminiPrompt('Check all live basketball games for Shot Quality / 3PT shooting luck swings (NBA-SQ-LIVE) and starter foul trouble or rotation advantages.')">
+                                    🏀 Shot Quality &amp; Foul Trouble
+                                </button>
+                                <button type="button" class="live-gemini-chip"
+                                    onclick="askLiveGeminiPrompt('Evaluate all live NHL games against our NHL Intermission score-dynamics rules (NHL-DT-1 0-1 comeback ML, NHL-DT-2 0-2 score-effects +1.5 PL, NHL-DT-3 1-0 siege Over, NHL-DT-4 3+ goal P3 blowout clock-kill Under).')">
+                                    🏒 NHL Intermission Rules
+                                </button>
+                                <button type="button" class="live-gemini-chip"
+                                    onclick="askLiveGeminiPrompt('What are the best post-tip live player prop opportunities right now based on starter foul trouble, minutes/TOI played, cold-shooting volume buy-lows, and teammate usage shifts?')">
+                                    🎯 Post-Tip Live Props
+                                </button>
+                                <button type="button" id="live-gemini-toggle-drawer-btn" class="live-gemini-chip"
+                                    style="display: none; border-color: rgba(16, 185, 129, 0.5); color: #6ee7b7;"
+                                    onclick="toggleLiveGeminiDrawer()">
+                                    💬 Thread
+                                </button>
+                            </div>
+                        </div>
+                        <div class="live-gemini-input-row">
+                            <input type="text" id="live-gemini-chat-input" class="live-gemini-input"
+                                placeholder="Ask Gemini for +EV live bets (pre-flop [B] + post-flop value, shot quality, foul trouble, NHL intermission, post-tip props)..."
+                                autocomplete="off"
+                                onkeydown="if(event.key==='Enter'){event.preventDefault();submitLiveGeminiChat();}">
+                            <button type="button" id="live-gemini-send-btn" class="live-gemini-send-btn"
+                                onclick="submitLiveGeminiChat()">
+                                ✨ Ask Gemini
+                            </button>
+                        </div>
+                    </div>
+                    {% endif %}
 
                     <a href="{% if is_public_paid %}{% url 'public_glossary' %}{% else %}{% url 'decision_tree_glossary' %}{% endif %}#board-legend"
                        class="sport-b-legend-card"
@@ -1781,6 +2019,30 @@
                         </div>
                     </a>
                 </div>
+
+                {% if is_live_board %}
+                <div id="live-gemini-chat-drawer" class="live-gemini-drawer" aria-live="polite">
+                    <div class="live-gemini-drawer-header">
+                        <div>
+                            <strong style="color: #7dd3fc;">✨ Gemini Live In-Play Advisor</strong>
+                            <span id="live-gemini-meta-badge" style="margin-left: 8px; font-size: 0.69rem; color: #6ee7b7;">
+                                Pre-Flop [B] + Post-Flop Line Cushion • Shot Quality • Starter Foul Trouble • NHL Intermission • Post-Tip Props
+                            </span>
+                        </div>
+                        <div style="display: inline-flex; align-items: center; gap: 6px;">
+                            <button type="button" class="live-gemini-chip" onclick="clearLiveGeminiChat()"
+                                title="Clear conversation history">
+                                🗑️ Clear
+                            </button>
+                            <button type="button" class="live-gemini-chip" onclick="toggleLiveGeminiDrawer(false)"
+                                title="Collapse chat thread">
+                                ✕ Hide
+                            </button>
+                        </div>
+                    </div>
+                    <div id="live-gemini-messages" class="live-gemini-messages"></div>
+                </div>
+                {% endif %}
             </div>
 
             {% if source_feed_freshness %}
@@ -3156,8 +3418,208 @@ function getLiveCsrf() {
     return m ? decodeURIComponent(m[1]) : '';
 }
 let liveSyncInFlight = false;
+let liveGeminiInFlight = false;
+const LIVE_GEMINI_HISTORY_KEY = 'betsy_live_gemini_chat_history_v1';
+const LIVE_GEMINI_OPEN_KEY = 'betsy_live_gemini_chat_open_v1';
+
+function loadLiveGeminiHistory() {
+    try {
+        const raw = sessionStorage.getItem(LIVE_GEMINI_HISTORY_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+        return [];
+    }
+}
+
+function saveLiveGeminiHistory(hist) {
+    try {
+        sessionStorage.setItem(LIVE_GEMINI_HISTORY_KEY, JSON.stringify((hist || []).slice(-16)));
+    } catch (e) {}
+}
+
+function formatLiveGeminiMarkdown(md) {
+    if (!md) return '';
+    let html = String(md)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+    html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, function (_, label, url) {
+        return `<a href="${url}" target="_blank" rel="noopener noreferrer">🚀 ${label}</a>`;
+    });
+    html = html.replace(/^####\s+(.+)$/gm, '<h4>$1</h4>');
+    html = html.replace(/^###\s+(.+)$/gm, '<h3>$1</h3>');
+    html = html.replace(/^##\s+(.+)$/gm, '<h3>$1</h3>');
+    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+
+    const lines = html.split('\n');
+    const out = [];
+    let inList = false;
+    for (let i = 0; i < lines.length; i++) {
+        const ln = lines[i].trim();
+        if (/^[-*•]\s+/.test(ln)) {
+            if (!inList) {
+                out.push('<ul>');
+                inList = true;
+            }
+            out.push('<li>' + ln.replace(/^[-*•]\s+/, '') + '</li>');
+        } else if (/^\d+\.\s+/.test(ln)) {
+            if (!inList) {
+                out.push('<ul>');
+                inList = true;
+            }
+            out.push('<li><strong>' + ln.match(/^\d+\./)[0] + '</strong> ' + ln.replace(/^\d+\.\s+/, '') + '</li>');
+        } else {
+            if (inList) {
+                out.push('</ul>');
+                inList = false;
+            }
+            if (ln.startsWith('<h3>') || ln.startsWith('<h4>')) {
+                out.push(ln);
+            } else if (ln === '---') {
+                out.push('<hr style="border:0;border-top:1px solid rgba(148,163,184,0.18);margin:6px 0;">');
+            } else if (ln.length > 0) {
+                out.push('<div style="margin-bottom:5px;">' + ln + '</div>');
+            }
+        }
+    }
+    if (inList) out.push('</ul>');
+    return out.join('');
+}
+
+function renderLiveGeminiMessages() {
+    const container = document.getElementById('live-gemini-messages');
+    const toggleBtn = document.getElementById('live-gemini-toggle-drawer-btn');
+    if (!container) return;
+    const hist = loadLiveGeminiHistory();
+    if (toggleBtn) {
+        toggleBtn.style.display = hist.length > 0 ? 'inline-flex' : 'none';
+        toggleBtn.textContent = `💬 Thread (${Math.ceil(hist.length / 2)})`;
+    }
+    container.innerHTML = '';
+    hist.forEach(item => {
+        const div = document.createElement('div');
+        div.className = 'live-gemini-msg ' + (item.role === 'user' ? 'is-user' : 'is-assistant');
+        if (item.role === 'user') {
+            div.textContent = item.text || '';
+        } else {
+            const hdr = item.meta ? `<div style="font-size:0.68rem;color:#94a3b8;margin-bottom:4px;">🤖 ${item.meta}</div>` : '';
+            div.innerHTML = hdr + formatLiveGeminiMarkdown(item.text || '');
+        }
+        container.appendChild(div);
+    });
+    container.scrollTop = container.scrollHeight;
+}
+
+function toggleLiveGeminiDrawer(forceOpen) {
+    const drawer = document.getElementById('live-gemini-chat-drawer');
+    if (!drawer) return;
+    const isOpen = typeof forceOpen === 'boolean' ? forceOpen : !drawer.classList.contains('is-open');
+    drawer.classList.toggle('is-open', isOpen);
+    try {
+        sessionStorage.setItem(LIVE_GEMINI_OPEN_KEY, isOpen ? '1' : '0');
+    } catch (e) {}
+}
+
+function clearLiveGeminiChat() {
+    try {
+        sessionStorage.removeItem(LIVE_GEMINI_HISTORY_KEY);
+        sessionStorage.setItem(LIVE_GEMINI_OPEN_KEY, '0');
+    } catch (e) {}
+    renderLiveGeminiMessages();
+    toggleLiveGeminiDrawer(false);
+}
+
+function askLiveGeminiPrompt(promptText) {
+    const inp = document.getElementById('live-gemini-chat-input');
+    if (inp) inp.value = promptText;
+    submitLiveGeminiChat(promptText);
+}
+
+async function submitLiveGeminiChat(overrideText) {
+    if (liveGeminiInFlight) return;
+    const inp = document.getElementById('live-gemini-chat-input');
+    const btn = document.getElementById('live-gemini-send-btn');
+    const msg = (typeof overrideText === 'string' ? overrideText : (inp ? inp.value : '')).trim();
+    if (!msg) return;
+
+    liveGeminiInFlight = true;
+    if (inp) inp.value = '';
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ Analyzing Live Board...';
+    }
+
+    const hist = loadLiveGeminiHistory();
+    hist.push({ role: 'user', text: msg });
+    saveLiveGeminiHistory(hist);
+    renderLiveGeminiMessages();
+    toggleLiveGeminiDrawer(true);
+
+    const container = document.getElementById('live-gemini-messages');
+    const pendingDiv = document.createElement('div');
+    pendingDiv.className = 'live-gemini-msg is-assistant';
+    pendingDiv.innerHTML = '<span style="color:#7dd3fc;font-weight:700;">⏳ Scanning pre-flop [B] composite scores, post-flop live line cushions, shot quality, starter foul trouble, NHL intermission rules &amp; post-tip player props...</span>';
+    if (container) {
+        container.appendChild(pendingDiv);
+        container.scrollTop = container.scrollHeight;
+    }
+
+    try {
+        const sportInput = document.getElementById('board-sport-input');
+        const currentSport = sportInput && sportInput.value ? sportInput.value : '{{ selected_sport|default:"ALL"|escapejs }}';
+        const resp = await fetch("{% url 'live_in_play_gemini_chat_api' %}", {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': getLiveCsrf()
+            },
+            body: JSON.stringify({
+                message: msg,
+                sport: currentSport,
+                history: hist.slice(0, -1)
+            })
+        });
+        const data = await resp.json();
+        if (pendingDiv.parentNode) pendingDiv.parentNode.removeChild(pendingDiv);
+        if (data && data.ok) {
+            const metaLbl = `${data.model || 'Gemini 3.8 Flash'} • ${data.active_games_count || 0} live games scanned • ${data.timestamp || ''}`;
+            hist.push({ role: 'assistant', text: data.reply || '', meta: metaLbl });
+            saveLiveGeminiHistory(hist);
+            renderLiveGeminiMessages();
+        } else {
+            hist.push({ role: 'assistant', text: `**Error:** ${(data && data.error) || 'Unable to reach Gemini Live Advisor.'}`, meta: 'System' });
+            saveLiveGeminiHistory(hist);
+            renderLiveGeminiMessages();
+        }
+    } catch (err) {
+        if (pendingDiv.parentNode) pendingDiv.parentNode.removeChild(pendingDiv);
+        hist.push({ role: 'assistant', text: `**Network Error:** ${err.message || err}`, meta: 'System' });
+        saveLiveGeminiHistory(hist);
+        renderLiveGeminiMessages();
+    } finally {
+        liveGeminiInFlight = false;
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = '✨ Ask Gemini';
+        }
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+    const hist = loadLiveGeminiHistory();
+    if (hist.length > 0) {
+        renderLiveGeminiMessages();
+        if (sessionStorage.getItem(LIVE_GEMINI_OPEN_KEY) === '1') {
+            toggleLiveGeminiDrawer(true);
+        }
+    }
+});
+
 async function syncLiveBoardNow() {
-    if (liveSyncInFlight) return;
+    if (liveSyncInFlight || liveGeminiInFlight) return;
     liveSyncInFlight = true;
     const btn = document.getElementById('btn-live-sync-now');
     if (btn) {
@@ -3192,7 +3654,9 @@ async function syncLiveBoardNow() {
         });
     }
     setInterval(() => {
-        if (!toggle || !toggle.checked || liveSyncInFlight || document.hidden) return;
+        const chatInp = document.getElementById('live-gemini-chat-input');
+        const isTypingChat = chatInp && (document.activeElement === chatInp || chatInp.value.trim().length > 0);
+        if (!toggle || !toggle.checked || liveSyncInFlight || liveGeminiInFlight || isTypingChat || document.hidden) return;
         rem -= 1;
         if (secEl) secEl.textContent = String(Math.max(0, rem));
         if (rem <= 0) {

@@ -12302,19 +12302,29 @@ def live_in_play_gemini_chat_api(request):
     )
 
     reply_text = None
-    model_used = "Gemini 2.5 Flash"
+    model_used = "Gemini 3.8 Flash"
 
     try:
         from google import genai
-        api_key = _get_repo_env_var("GEMINI_API_KEY") or _get_repo_env_var("GOOGLE_API_KEY")
-        if api_key:
+        for key_var in ("GEMINI_API_KEY", "GEMINI_API_KEY2", "GOOGLE_API_KEY"):
+            api_key = _get_repo_env_var(key_var)
+            if not api_key:
+                continue
             client = genai.Client(api_key=api_key)
-            resp = client.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=system_prompt,
-            )
-            if resp and getattr(resp, "text", None):
-                reply_text = resp.text.strip()
+            for cand_model in ("gemini-3.8-flash", "gemini-3.8-pro", "gemini-2.5-pro"):
+                try:
+                    resp = client.models.generate_content(
+                        model=cand_model,
+                        contents=system_prompt,
+                    )
+                    if resp and getattr(resp, "text", None):
+                        reply_text = resp.text.strip()
+                        model_used = f"Gemini ({cand_model})"
+                        break
+                except Exception as inner_exc:
+                    logger.warning(f"[live_in_play_gemini_chat_api] {cand_model} ({key_var}) warning: {inner_exc}")
+            if reply_text:
+                break
     except Exception as exc:
         logger.warning(f"[live_in_play_gemini_chat_api] Gemini call warning: {exc}")
         reply_text = None
