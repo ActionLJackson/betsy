@@ -212,8 +212,8 @@ def _read_existing_json_gz(path: str) -> Optional[dict]:
 
 def _is_within_tipoff_window(info_dict: Optional[dict]) -> bool:
     """
-    Returns True if the event is still pre-game OR within 15 minutes after
-    scheduled start_time (and not already closed/final).
+    Returns True if the event is still pre-game OR within 20 minutes after
+    scheduled start_time (45 minutes for 00:00:00 ET midnight games) and not already closed/final.
     """
     if not isinstance(info_dict, dict):
         return False
@@ -226,10 +226,13 @@ def _is_within_tipoff_window(info_dict: Optional[dict]) -> bool:
     if not st_raw:
         return False
     try:
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, time as dtime, timedelta, timezone
+        from zoneinfo import ZoneInfo
         dt_utc = datetime.fromisoformat(str(st_raw).replace("Z", "+00:00"))
+        dt_et = dt_utc.astimezone(ZoneInfo("America/New_York"))
+        grace_min = 45 if dt_et.time() == dtime(0, 0) else 20
         now_utc = datetime.now(timezone.utc)
-        return now_utc <= (dt_utc + timedelta(minutes=15))
+        return now_utc <= (dt_utc + timedelta(minutes=grace_min))
     except Exception:
         return False
 
@@ -237,8 +240,9 @@ def _is_within_tipoff_window(info_dict: Optional[dict]) -> bool:
 def _preserve_pregame_fields(new_data: dict, existing_data: Optional[dict]) -> dict:
     """
     Preserves pre-game `popular_prop_markets`, `community`, `line_movement`, and `odds`
-    when a live or completed Pikkit poll after `T + 15m` would otherwise overwrite the
-    tipoff snapshot. Continues updating the tipoff snapshot until 15 minutes after kickoff.
+    when a live or completed Pikkit poll after the tipoff window would otherwise overwrite the
+    tipoff snapshot. Also upgrades stale early-day `_pregame_snapshot` entries if they missed
+    >15% of the game's handle (`snap_vol < 0.85 * new_vol`).
     """
     if not isinstance(new_data, dict) or not isinstance(existing_data, dict):
         return new_data
@@ -256,8 +260,8 @@ def _preserve_pregame_fields(new_data: dict, existing_data: Optional[dict]) -> d
     if not merged.get("popular_prop_markets") and existing_data.get("popular_prop_markets"):
         merged["popular_prop_markets"] = existing_data["popular_prop_markets"]
 
-    # 2. If incoming data is still within the T+15m tipoff window, refresh `_pregame_snapshot`
-    #    with the latest tipoff numbers so any post-T+15m poll has the final tipoff snapshot.
+    # 2. If incoming data is still within the tipoff window, refresh `_pregame_snapshot`
+    #    with the latest tipoff numbers so any post-window poll has the final tipoff snapshot.
     if new_is_pregame:
         merged["_pregame_snapshot"] = {
             "status": "not_started",
@@ -268,19 +272,32 @@ def _preserve_pregame_fields(new_data: dict, existing_data: Optional[dict]) -> d
             "popular_picks": merged.get("popular_picks") or existing_data.get("popular_picks"),
         }
     else:
-        # Incoming poll is > 15m after kickoff (or final): freeze the tipoff snapshot
-        if isinstance(existing_data.get("_pregame_snapshot"), dict) and not merged.get("_pregame_snapshot"):
-            merged["_pregame_snapshot"] = existing_data["_pregame_snapshot"]
-        elif old_is_pregame:
+        # Incoming poll is after the tipoff window (or final): preserve tipoff snapshot,
+        # but upgrade community/line_movement if the prior snapshot was an early-day poll
+        # that captured < 85% of current handle.
+        new_comm = merged.get("community") if isinstance(merged.get("community"), dict) else {}
+        new_vol = float(new_comm.get("total_wagered") or 0)
+        existing_snap = existing_data.get("_pregame_snapshot") if isinstance(existing_data.get("_pregame_snapshot"), dict) else None
+
+        if existing_snap and not merged.get("_pregame_snapshot"):
+            snap_comm = existing_snap.get("community") if isinstance(existing_snap.get("community"), dict) else {}
+            snap_vol = float(snap_comm.get("total_wagered") or 0)
+            if new_comm and (not snap_comm or (new_vol > 0 and snap_vol < 0.85 * new_vol)):
+                upgraded_snap = dict(existing_snap)
+                upgraded_snap["community"] = new_comm
+                if merged.get("line_movement"):
+                    upgraded_snap["line_movement"] = merged.get("line_movement")
+                merged["_pregame_snapshot"] = upgraded_snap
+            else:
+                merged["_pregame_snapshot"] = existing_snap
+        elif old_is_pregame and not merged.get("_pregame_snapshot"):
             old_comm = existing_data.get("community") if isinstance(existing_data.get("community"), dict) else {}
-            new_comm = merged.get("community") if isinstance(merged.get("community"), dict) else {}
             old_vol = float(old_comm.get("total_wagered") or 0)
-            new_vol = float(new_comm.get("total_wagered") or 0)
-            keep_old_comm = bool(old_comm and old_vol > 0 and (new_vol <= 0 or old_vol >= 0.35 * new_vol))
+            keep_old_comm = bool(old_comm and old_vol > 0 and (new_vol <= 0 or old_vol >= 0.85 * new_vol))
             merged["_pregame_snapshot"] = {
                 "status": old_status or "not_started",
-                "community": existing_data.get("community") if keep_old_comm else None,
-                "line_movement": existing_data.get("line_movement") if keep_old_comm else merged.get("line_movement"),
+                "community": existing_data.get("community") if keep_old_comm else (new_comm or existing_data.get("community")),
+                "line_movement": existing_data.get("line_movement") if keep_old_comm else (merged.get("line_movement") or existing_data.get("line_movement")),
                 "odds": existing_data.get("odds"),
                 "popular_prop_markets": existing_data.get("popular_prop_markets"),
                 "popular_picks": existing_data.get("popular_picks"),

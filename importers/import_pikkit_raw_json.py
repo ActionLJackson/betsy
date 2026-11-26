@@ -277,15 +277,15 @@ def parse_single_pikkit_dict(d):
     live_comm = d.get('community') if isinstance(d.get('community'), dict) else {}
     snap_vol = float((snap_comm or {}).get('total_wagered') or 0)
     live_vol = float(live_comm.get('total_wagered') or 0)
-    # A preserved _pregame_snapshot is only valid if it captured a substantial portion (>=35%)
-    # of current volume; if an early-day poll only had ~$2k while the game now has ~$200k+,
+    # A preserved _pregame_snapshot is only valid if it captured a substantial portion (>=85%)
+    # of current volume; if an early-day poll missed >15% of final handle,
     # the pre-kickoff rush was missed and we fall back to the latest community data.
-    has_pregame_snapshot = bool(snap_comm and snap_vol > 0 and (live_vol <= 0 or snap_vol >= 0.35 * live_vol))
+    has_pregame_snapshot = bool(snap_comm and snap_vol > 0 and (live_vol <= 0 or snap_vol >= 0.85 * live_vol))
     from kickoff_cutoff import is_kicked_off_py
-    kicked_off_now = is_kicked_off_py(game_date, status=status, is_final=is_final, grace_minutes=15)
+    kicked_off_now = is_kicked_off_py(game_date, status=status, is_final=is_final, grace_minutes=20)
 
-    # Community splits — continue updating up to T+15m after kickoff to capture tipoff numbers;
-    # after T+15m use pre-game snapshot when valid.
+    # Community splits — continue updating up to T+20m after kickoff to capture tipoff numbers;
+    # after T+20m use pre-game snapshot when valid.
     if (is_pregame_status or bool(live_comm and live_comm.get('breakdowns'))) and not kicked_off_now:
         comm = live_comm
         lm_source_dict = d
@@ -308,8 +308,10 @@ def parse_single_pikkit_dict(d):
         lm_source_dict = None
         is_pregame_splits = False
 
-    total_wagered = comm.get('total_wagered')
-    num_picks = comm.get('num_picks')
+    total_wagered = max(live_vol, snap_vol) if (live_vol > 0 or snap_vol > 0) else comm.get('total_wagered')
+    live_bets = int(live_comm.get('num_picks') or 0)
+    snap_bets = int((snap_comm or {}).get('num_picks') or 0)
+    num_picks = max(live_bets, snap_bets) if (live_bets > 0 or snap_bets > 0) else comm.get('num_picks')
     
     bdowns = comm.get('breakdowns') if isinstance(comm.get('breakdowns'), dict) else {}
     

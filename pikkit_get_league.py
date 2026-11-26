@@ -660,6 +660,26 @@ def _run_league_main(args):
                 cached_p = None
                 if not args.force or args.cached:
                     cached_data, cached_p = find_cached_response_file(event_id)
+                if cached_data and not args.cached and not args.force:
+                    keep_cache = False
+                    try:
+                        if cached_p and os.path.isfile(cached_p) and not cached_p.endswith(".tar.gz"):
+                            mtime = os.path.getmtime(cached_p)
+                            if (time.time() - mtime) < 600:
+                                keep_cache = True
+                            else:
+                                ev_info = cached_data.get("info") if isinstance(cached_data.get("info"), dict) else {}
+                                ev_status = str(ev_info.get("status") or "").strip().lower()
+                                st_raw = ev_info.get("start_time")
+                                if ev_status in ("closed", "final", "finished", "completed", "ended") and st_raw:
+                                    from datetime import datetime as _dt
+                                    dt_utc = _dt.fromisoformat(str(st_raw).replace("Z", "+00:00"))
+                                    if mtime >= (dt_utc.timestamp() + 3 * 3600):
+                                        keep_cache = True
+                    except Exception:
+                        keep_cache = False
+                    if not keep_cache:
+                        cached_data = None
 
                 if cached_data:
                     print(f"Loading cached response for event: {event_id} from {cached_p}...")

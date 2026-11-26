@@ -470,10 +470,10 @@ def run_setup():
     cur.execute("SELECT EXISTS (SELECT 1 FROM pg_subscription WHERE subenabled = TRUE);")
     is_logical_sub = bool((cur.fetchone() or [False])[0])
     if is_logical_sub:
-        # Subscriber receives active_search_board rows via betsy_data_sub; keep trigger in ORIGIN mode
-        cur.execute("ALTER TABLE sports.data ENABLE TRIGGER trg_sync_active_search_board;")
+        # Subscriber receives active_search_board rows via betsy_data_sub; disable local trigger to prevent conflict=insert_exists
+        cur.execute("ALTER TABLE sports.data DISABLE TRIGGER trg_sync_active_search_board;")
         conn.commit()
-        print("✅ Configured active_search_board schema on logical subscriber (ORIGIN trigger mode; data arrives via replication).")
+        print("✅ Configured active_search_board schema on logical subscriber (trigger disabled; data arrives via replication).")
         conn.close()
         return
 

@@ -11,7 +11,7 @@ from datetime import datetime, time as dtime, timedelta
 from zoneinfo import ZoneInfo
 
 EASTERN = ZoneInfo("America/New_York")
-PIKKIT_POST_KICKOFF_GRACE_MINUTES = 15
+PIKKIT_POST_KICKOFF_GRACE_MINUTES = 20
 
 FINAL_STATUSES = (
     "finished",
@@ -152,11 +152,19 @@ def freeze_split_col_sql(
     if pregame_cond:
         active_pregame = f"({pregame_cond}) AND {active_pregame}"
 
+    if col_name in ("total_wagered_pk", "num_bets_pk"):
+        return (
+            f"CASE "
+            f"WHEN {incoming_expr} IS NOT NULL AND ({col_ref} IS NULL OR {incoming_expr} >= {col_ref}) "
+            f"THEN {incoming_expr} "
+            f"ELSE COALESCE({col_ref}, {incoming_expr}) END"
+        )
+
     if archive_backfill_cond:
         return (
             f"CASE "
             f"WHEN {active_pregame} THEN COALESCE({incoming_expr}, {col_ref}) "
-            f"WHEN {archive_backfill_cond} THEN COALESCE({col_ref}, {incoming_expr}) "
+            f"WHEN {archive_backfill_cond} THEN COALESCE({incoming_expr}, {col_ref}) "
             f"ELSE {col_ref} END"
         )
     return (

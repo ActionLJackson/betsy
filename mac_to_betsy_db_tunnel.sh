@@ -13,20 +13,27 @@ echo "[$(date '+%Y-%m-%d %H:%M:%S')] Starting Mac Studio -> Lightsail reverse tu
 
 while true; do
   # Force-free any stale sshd-session holding port 15432 / 18001 on betsy before binding
-  ssh -S none -o ControlMaster=no -o ClearAllForwardings=yes -o ConnectTimeout=8 betsy \
+  ssh -F /dev/null -S none -o ControlMaster=no -o ConnectTimeout=8 \
+    -o StrictHostKeyChecking=no \
+    -o "ProxyCommand=/opt/homebrew/bin/cloudflared access ssh --hostname %h" \
+    -i "$HOME/.ssh/id_rsa" \
+    ubuntu@ssh.gpt-bet.com \
     "sudo fuser -k ${TUNNEL_PORT}/tcp ${OPS_TUNNEL_PORT}/tcp 2>/dev/null || true" >/dev/null 2>&1 || true
   sleep 1
 
-  ssh -N -S none \
+  ssh -N -F /dev/null -S none \
     -o ControlMaster=no \
     -o ExitOnForwardFailure=yes \
     -o ServerAliveInterval=15 \
     -o ServerAliveCountMax=2 \
     -o TCPKeepAlive=yes \
     -o ConnectTimeout=10 \
+    -o StrictHostKeyChecking=no \
+    -o "ProxyCommand=/opt/homebrew/bin/cloudflared access ssh --hostname %h" \
+    -i "$HOME/.ssh/id_rsa" \
     -R "127.0.0.1:${TUNNEL_PORT}:127.0.0.1:5432" \
     -R "127.0.0.1:${OPS_TUNNEL_PORT}:127.0.0.1:8001" \
-    betsy >> "$LOG_FILE" 2>&1
+    ubuntu@ssh.gpt-bet.com >> "$LOG_FILE" 2>&1
 
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] Tunnel exited; reconnecting in 3s..." >> "$LOG_FILE"
   sleep 3

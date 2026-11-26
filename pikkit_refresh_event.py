@@ -361,7 +361,11 @@ def extract_event_values(event_data, sport_code="", set_time=False):
     raw_status = str(info.get("status") or "").strip().lower()
     is_pregame_status = raw_status in ("open", "scheduled", "notstarted", "not_started", "pre_match", "")
     pregame_snap = event_data.get("_pregame_snapshot") if isinstance(event_data.get("_pregame_snapshot"), dict) else None
-    has_pregame_snapshot = bool(pregame_snap and isinstance(pregame_snap.get("community"), dict))
+    snap_comm = pregame_snap.get("community") if (pregame_snap and isinstance(pregame_snap.get("community"), dict)) else None
+    live_comm = event_data.get("community") if isinstance(event_data.get("community"), dict) else {}
+    snap_vol = float((snap_comm or {}).get("total_wagered") or 0)
+    live_vol = float(live_comm.get("total_wagered") or 0)
+    has_pregame_snapshot = bool(snap_comm and snap_vol > 0 and (live_vol <= 0 or snap_vol >= 0.85 * live_vol))
 
     start_time = info.get("start_time")
     start_date = None
@@ -374,25 +378,32 @@ def extract_event_values(event_data, sport_code="", set_time=False):
         except Exception:
             start_date = None
 
-    kicked_off_now = is_kicked_off_py(start_date, status=raw_status, grace_minutes=15)
-    live_comm = event_data.get("community") if isinstance(event_data.get("community"), dict) else {}
+    kicked_off_now = is_kicked_off_py(start_date, status=raw_status, grace_minutes=20)
     has_live_comm = bool(live_comm and live_comm.get("breakdowns"))
-    is_pregame_splits = bool(((is_pregame_status or has_live_comm) and not kicked_off_now) or has_pregame_snapshot)
+    is_pregame_splits = bool(((is_pregame_status or has_live_comm) and not kicked_off_now) or has_pregame_snapshot or has_live_comm)
 
     if (is_pregame_status or has_live_comm) and not kicked_off_now:
         community = live_comm
         lm_source = event_data
     elif has_pregame_snapshot:
-        community = pregame_snap.get("community") or {}
+        community = snap_comm or {}
         lm_source = {
             "info": info,
             "closing_line": event_data.get("closing_line") or pregame_snap.get("odds"),
             "odds": pregame_snap.get("odds") or event_data.get("odds"),
             "line_movement": pregame_snap.get("line_movement") or event_data.get("line_movement"),
         }
+    elif has_live_comm:
+        community = live_comm
+        lm_source = event_data
     else:
         community = {}
         lm_source = None
+
+    best_vol = max(live_vol, snap_vol) if (live_vol > 0 or snap_vol > 0) else community.get("total_wagered")
+    live_bets = int(live_comm.get("num_picks") or 0)
+    snap_bets = int((snap_comm or {}).get("num_picks") or 0)
+    best_bets = max(live_bets, snap_bets) if (live_bets > 0 or snap_bets > 0) else community.get("num_picks")
 
     breakdowns = community.get("breakdowns") or {}
     home_spread = (breakdowns.get("spread") or {}).get("home") or {}
@@ -415,8 +426,8 @@ def extract_event_values(event_data, sport_code="", set_time=False):
         "cash_moneyline": percentage(home_moneyline.get("handle_pct")),
         "tickets_total": percentage(over_total.get("bet_pct")),
         "cash_total": percentage(over_total.get("handle_pct")),
-        "total_wagered": community.get("total_wagered"),
-        "num_bets": community.get("num_picks"),
+        "total_wagered": best_vol,
+        "num_bets": best_bets,
         "movement_spread": lm_sp,
         "movement_total": lm_tot,
         "movement_moneyline": lm_ml,
@@ -706,9 +717,8 @@ def main():
     if args.cached:
         return _run_refresh_main(args)
 
-    is_batch = bool(args.all_open)
     try:
-        with pikkit_lock(blocking=not is_batch, timeout=25.0, caller="pikkit_refresh_event"):
+        with pikkit_lock(blocking=True, timeout=90.0, caller="pikkit_refresh_event"):
             return _run_refresh_main(args)
     except PikkitLockBusy:
         print("[pikkit_refresh_event] Another Pikkit job is currently running. Skipping background pass to prevent 429/403.")
@@ -760,9 +770,9 @@ def _run_refresh_main(args):
                 order_clause = """
                     ORDER BY
                         CASE
-                            WHEN date >= NOW() - INTERVAL '15 minutes'
+                            WHEN date >= (NOW() AT TIME ZONE 'America/New_York') - INTERVAL '20 minutes'
                                  OR LOWER(COALESCE(status, '')) IN ('notstarted', 'upcoming') THEN 0
-                            WHEN date >= NOW() - INTERVAL '30 minutes' THEN 1
+                            WHEN date >= (NOW() AT TIME ZONE 'America/New_York') - INTERVAL '45 minutes' THEN 1
                             ELSE 2
                         END ASC,
                         date ASC,
@@ -779,18 +789,18 @@ def _run_refresh_main(args):
                     params.append(args.sport.upper())
 
                 if args.today:
-                    filters.append("date::date = CURRENT_DATE")
+                    filters.append("date::date = (NOW() AT TIME ZONE 'America/New_York')::date")
 
                 if args.ignore_window or (args.within_minutes is not None and args.within_minutes < 0):
                     window_msg = "all matching games"
                 else:
                     time_conds = [
-                        "(date::date = CURRENT_DATE AND (tickets_pk IS NULL OR cash_pk IS NULL))",
-                        "(date::time = '00:00:00' AND date::date = CURRENT_DATE)",
-                        "(date <= (NOW() + (%s || ' minutes')::interval) AND date >= (NOW() - INTERVAL '100 minutes'))"
+                        "(date::date = (NOW() AT TIME ZONE 'America/New_York')::date AND (tickets_pk IS NULL OR cash_pk IS NULL))",
+                        "(date::time = '00:00:00' AND date::date >= (NOW() AT TIME ZONE 'America/New_York')::date - 1)",
+                        "(date <= ((NOW() AT TIME ZONE 'America/New_York') + (%s || ' minutes')::interval) AND date >= ((NOW() AT TIME ZONE 'America/New_York') - INTERVAL '180 minutes'))"
                     ]
                     if args.set_time:
-                        time_conds.append("date::date = CURRENT_DATE")
+                        time_conds.append("date::date = (NOW() AT TIME ZONE 'America/New_York')::date")
                     filters.append(f"({' OR '.join(time_conds)})")
                     params.append(args.within_minutes)
                     window_msg = f"starting within {args.within_minutes}m, open today lacking splits, or in-progress / unfinalized"
@@ -819,8 +829,8 @@ def _run_refresh_main(args):
                         FROM sports.data
                         WHERE pk_id IS NOT NULL AND pk_id <> ''
                           AND (is_final IS NOT TRUE)
-                          AND date >= (NOW() - INTERVAL '15 minutes')
-                          AND date <= (NOW() + INTERVAL '5 minutes')
+                          AND date >= ((NOW() AT TIME ZONE 'America/New_York') - INTERVAL '25 minutes')
+                          AND date <= ((NOW() AT TIME ZONE 'America/New_York') + INTERVAL '10 minutes')
                         ORDER BY date ASC, id ASC
                         """
                     )

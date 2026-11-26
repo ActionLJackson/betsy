@@ -607,13 +607,35 @@ def _run_today_main(args):
                         continue
 
                     event_data = None
+                    cached_path = None
                     if not args.no_cache:
-                        event_data, _ = find_cached_response(event_id)
+                        event_data, cached_path = find_cached_response(event_id)
 
-                    # If cached response has no community betting splits (e.g. pulled too early in the morning),
-                    # allow fetching fresh data from online if not in strict offline dry-run mode.
-                    if event_data and event_data.get("community") is None and not (args.dry_run and not args.fill_online):
-                        event_data = None
+                    # Do not reuse a stale early-day cached file when running online:
+                    # only keep cached data in offline mode, or if fetched within the last 10m,
+                    # or if the event was already finalized after a full game duration.
+                    if event_data and not (args.dry_run and not args.fill_online):
+                        if event_data.get("community") is None:
+                            event_data = None
+                        else:
+                            keep_cache = False
+                            try:
+                                if cached_path and os.path.isfile(cached_path):
+                                    mtime = os.path.getmtime(cached_path)
+                                    if (time.time() - mtime) < 600:
+                                        keep_cache = True
+                                    else:
+                                        ev_info = event_data.get("info") if isinstance(event_data.get("info"), dict) else {}
+                                        ev_status = str(ev_info.get("status") or "").strip().lower()
+                                        st_raw = ev_info.get("start_time")
+                                        if ev_status in ("closed", "final", "finished", "completed", "ended") and st_raw:
+                                            dt_utc = datetime.fromisoformat(str(st_raw).replace("Z", "+00:00"))
+                                            if mtime >= (dt_utc.timestamp() + 3 * 3600):
+                                                keep_cache = True
+                            except Exception:
+                                keep_cache = False
+                            if not keep_cache:
+                                event_data = None
 
                     if not event_data:
                         if args.dry_run and not args.fill_online:
