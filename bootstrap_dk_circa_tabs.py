@@ -65,8 +65,8 @@ from vsin_captcha_guard import (
 EASTERN_TZ = ZoneInfo("America/New_York")
 MARKER_FILE_DEFAULT = "/tmp/betsy_dk_circa_tabs_bootstrap_last_date.txt"
 BOOTSTRAP_LOCK_FILE = "/tmp/betsy_bootstrap_tabs_running.lock"
-OTHER_SECTION_LABELS = {"main sports", "other leagues", "other"}
-EXCLUDED_SPORTS = {"BOX", "BOXING", "CBASE"}
+OTHER_SECTION_LABELS = {"main sports", "other leagues", "other", "soccer", "tennis"}
+EXCLUDED_SPORTS = {"BOX", "BOXING", "CBASE", "NAS", "NASCAR", "F1", "GOLF", "PGA", "LIV"}
 
 
 def classify_tab_url(url: str):
@@ -247,17 +247,12 @@ def should_keep_league_tab_open(
     circa_min_games: int = 6,
 ) -> bool:
     """
-    Keeps Soccer and Tennis league tabs open when they have strictly > 5 games
-    scheduled today (default threshold = 6). All other leagues (and Soccer/Tennis
-    leagues with <= 5 games today) are closed after seeding dk_id / circa_id so
-    update_dk_circa_browser.py polls their individual games directly via
-    splits_history.php line-history pages (~1h before start).
+    Keeps ANY league/sport view tab open when it has strictly > 5 games
+    scheduled today (default threshold = 6). Any view with <= 5 games active
+    today is closed after seeding dk_id / circa_id so update_dk_circa_browser.py
+    updates its individual games by dk_id / circa_id right before game time via
+    splits_history.php.
     """
-    sp = (sport or "").strip().upper()
-    sec = (section or "").strip().lower()
-    is_soc_or_ten = sp in SOCCER_TENNIS_SPORTS or sec in ("soccer", "tennis")
-    if not is_soc_or_ten:
-        return False
     threshold = int(dk_min_games if (source or "").upper() == "DK" else circa_min_games)
     return int(today_games) >= threshold
 
@@ -684,24 +679,23 @@ def bootstrap_tabs(
                     and os.path.isfile(league_gz_path)
                     and os.path.getsize(league_gz_path) > 100
                 ):
-                    # Check cached snapshot to see if this is a >5 Soccer/Tennis tab that needs re-opening
+                    # Check cached snapshot to see if this is a >5 games today view that needs its tab open
                     reopen_needed = False
-                    if sport_code.upper() in SOCCER_TENNIS_SPORTS or section_name.lower() in ("soccer", "tennis"):
-                        try:
-                            cached_html = gzip.open(league_gz_path, "rt", encoding="utf-8", errors="ignore").read()
-                            c_stats = parse_tab_splits(BeautifulSoup(cached_html, "html.parser"), source, cur, dry_run=True, quiet=True)
-                            c_today = c_stats.get("games_by_date", {}).get(today_str, 0)
-                            if should_keep_league_tab_open(
-                                source=source,
-                                today_games=c_today,
-                                sport=sport_code,
-                                section=section_name,
-                                dk_min_games=dk_min_games,
-                                circa_min_games=circa_min_games,
-                            ):
-                                reopen_needed = True
-                        except Exception:
-                            pass
+                    try:
+                        cached_html = gzip.open(league_gz_path, "rt", encoding="utf-8", errors="ignore").read()
+                        c_stats = parse_tab_splits(BeautifulSoup(cached_html, "html.parser"), source, cur, dry_run=True, quiet=True)
+                        c_today = c_stats.get("games_by_date", {}).get(today_str, 0)
+                        if should_keep_league_tab_open(
+                            source=source,
+                            today_games=c_today,
+                            sport=sport_code,
+                            section=section_name,
+                            dk_min_games=dk_min_games,
+                            circa_min_games=circa_min_games,
+                        ):
+                            reopen_needed = True
+                    except Exception:
+                        pass
                     if not reopen_needed:
                         print(
                             f"\n  ⏭️ [{idx}/{len(leagues)}] Skipping {source} [{section_name}] {sport_code} "

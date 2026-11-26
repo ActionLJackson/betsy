@@ -137,6 +137,8 @@ _VALID_VSIN_CONTENT_MARKERS = (
     "sp-table",
     "sp-hist-table",
     "sp-league-picker",
+    "sp-book-picker",
+    "sp-filter",
     "vsinexpertid=",
     "td-main-content-wrap",
 )

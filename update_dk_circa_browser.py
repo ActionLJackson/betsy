@@ -693,14 +693,13 @@ def fetch_splits_history_via_chrome(driver, gamecode: str, source: str) -> str:
     return ""
 
 
-def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.datetime, dry_run: bool = False, quiet: bool = False, max_grabs_per_game: int = 2, covered_codes: set | None = None):
+def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.datetime, dry_run: bool = False, quiet: bool = False, max_grabs_per_game: int = 1, covered_codes: set | None = None):
     """
-    Polls single-game line history (splits_history.php) for "Other" games (and any game with
-    dk_id / circa_id not on the main overview tabs) at most ONCE or TWICE prior to kickoff:
-      - Grab #1: First time the game enters the [-60m, -15m] pre-kickoff window.
-      - Grab #2 (Final): Once the game enters the final 15 minutes before kickoff ([-15m, +20m]),
-        or on Grab #2, immediately saves selenium/dk-{dk_id}.html.gz (and/or selenium/circa-{circa_id}.html.gz)
-        so each "other" game is fetched at most 1-2 times total prior to kickoff.
+    Polls single-game line history (splits_history.php) by dk_id / circa_id right before
+    game time ([-15m, +25m] pre-kickoff window) for any game whose view tab had <= 5 games
+    today (and is therefore not already covered by an open browser tab).
+    Saves selenium/dk-{dk_id}.html.gz (and/or selenium/circa-{circa_id}.html.gz) immediately
+    so each game is updated once right before kickoff instead of being monitored every few hours.
     """
     if cur is None:
         return {"dk_updated": 0, "circa_updated": 0, "files_saved": 0}
@@ -710,8 +709,8 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
 
     now_naive = now_ny.replace(tzinfo=None)
     today_str = now_ny.strftime("%Y-%m-%d")
-    window_start = now_naive - dt.timedelta(minutes=25)
-    window_end = now_naive + dt.timedelta(minutes=60)
+    window_start = now_naive - dt.timedelta(minutes=15)
+    window_end = now_naive + dt.timedelta(minutes=25)
 
     state_file = os.path.join(output_dir, ".other_games_poll_state.json")
     poll_state = {}
@@ -740,26 +739,20 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
               (dk_id IS NOT NULL AND dk_id != '' AND dk_id != 'n/a')
               OR (circa_id IS NOT NULL AND circa_id != '' AND circa_id != 'n/a')
           )
-          AND UPPER(COALESCE(sport, '')) NOT IN ('BOX', 'BOXING', 'CBASE')
+          AND UPPER(COALESCE(sport, '')) NOT IN ('BOX', 'BOXING', 'CBASE', 'NAS', 'NASCAR', 'F1', 'GOLF')
         ORDER BY date ASC, id ASC
         """,
         (window_start, window_end),
     )
     rows = cur.fetchall()
 
-    # Filter to "other" section games (or any game whose dk_id does not start with a 202x main rotation prefix)
-    candidates = []
-    for row in rows:
-        gid, sport, g_date, dk_id, circa_id, away_team, home_team, is_final, status, h_score, a_score = row
-        sport_up = (sport or "").upper().strip()
-        is_other_sport = sport_up not in MAIN_OVERVIEW_SPORTS or (dk_id and not str(dk_id).startswith("202"))
-        if is_other_sport:
-            candidates.append(row)
+    # Any game in the right-before-gametime window [-15m, +25m] that is not covered by an open tab is a candidate
+    candidates = list(rows)
 
     if not candidates:
         return {"dk_updated": 0, "circa_updated": 0, "files_saved": 0}
 
-    print(f"\n🎯 [line-history] Checking {len(candidates)} 'Other' game(s) in [-25m, +60m] window (max {max_grabs_per_game} grabs/game, 15s wait)...")
+    print(f"\n🎯 [line-history] Checking {len(candidates)} starting-soon game(s) in [-15m, +25m] pre-game window by dk_id/circa_id (max {max_grabs_per_game} grab/game, 15s wait)...")
     dk_updated = 0
     circa_updated = 0
     files_saved = 0
@@ -1454,8 +1447,8 @@ def poll_browser_splits(host="127.0.0.1", port=8932, mcp_url=None, output_dir="s
                 covered_by_open_tabs.add((source, gcode))
         else:
             today_tab_games = stats.get("games_by_date", {}).get(today_str, 0)
-            keep_soc_ten_tab = raw_sport in ("SOC", "SOCCER", "EPL", "UCL", "MLS", "TEN", "TENNIS") and today_tab_games > 5
-            if keep_soc_ten_tab:
+            keep_extra_tab = today_tab_games > 5
+            if keep_extra_tab:
                 for gcode in stats.get("gameids", set()):
                     covered_by_open_tabs.add((source, gcode))
                 print(f"   📌 Keeping {source} {sport_tag.upper()} tab open ({today_tab_games} games today > 5): {url}")
