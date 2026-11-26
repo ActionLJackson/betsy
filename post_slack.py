@@ -82,15 +82,9 @@ CHANNEL_ID_MAP = {
     "betsy-knn": "C02L4QT5GGZ",
     "besty-knn": "C02L4QT5GGZ",
     "betsy": "CJ6HJ8GAD",
-    **(
-        {
-            "betsy-watchfrog": os.getenv("BETSY_WATCHFROG_CHANNEL_ID"),
-            "betsy_watchfrog": os.getenv("BETSY_WATCHFROG_CHANNEL_ID"),
-            "watchfrog": os.getenv("BETSY_WATCHFROG_CHANNEL_ID"),
-        }
-        if os.getenv("BETSY_WATCHFROG_CHANNEL_ID")
-        else {}
-    ),
+    "betsy-watchfrog": os.getenv("BETSY_WATCHFROG_CHANNEL_ID", "C0CKXSZFC4A"),
+    "betsy_watchfrog": os.getenv("BETSY_WATCHFROG_CHANNEL_ID", "C0CKXSZFC4A"),
+    "watchfrog": os.getenv("BETSY_WATCHFROG_CHANNEL_ID", "C0CKXSZFC4A"),
     "betsy-live": os.getenv("BETSY_LIVE_CHANNEL_ID", "C0C2JCDNTLK"),
     "goldmine-props": os.getenv("GOLDMINE_PROPS_CHANNEL_ID", "C0CHGFTG9AN"),
     "goldmine_props": os.getenv("GOLDMINE_PROPS_CHANNEL_ID", "C0CHGFTG9AN"),
@@ -2033,6 +2027,17 @@ def upload_text_snippet(channel, text, thread_ts=None, title=None, fallback_bloc
                             break
                     except Exception:
                         break
+            if not ts and file_id and not thread_ts:
+                try:
+                    hist = client.conversations_history(channel=channel, limit=5)
+                    for msg in (hist.get("messages") or []):
+                        m_files = msg.get("files") or []
+                        if any((mf or {}).get("id") == file_id for mf in m_files):
+                            ts = msg.get("ts")
+                            if ts:
+                                break
+                except Exception:
+                    pass
             return {"ok": True, "ts": ts or str(thread_ts or ""), "channel": channel, "snippet": True}
         except SlackApiError as e:
             last_err = e

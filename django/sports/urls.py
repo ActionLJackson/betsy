@@ -54,6 +54,11 @@ urlpatterns = [
         name='market_pattern_compare',
     ),
     path(
+        'games/<int:sports_data_id>/analysis/<str:market>/<str:pick>/',
+        RedirectView.as_view(pattern_name='game_analysis_detail', query_string=True, permanent=False),
+        name='game_analysis_detail_legacy_redirect',
+    ),
+    path(
         'games/<int:sports_data_id>/<str:market>/<str:pick>/',
         views.game_analysis_detail,
         name='game_analysis_detail',

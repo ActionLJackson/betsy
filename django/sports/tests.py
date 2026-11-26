@@ -5892,7 +5892,7 @@ class BoardLayoutAndFilterTests(SimpleTestCase):
         )
         self.assertEqual(
             _derive_fade_action_label("Money Line - Idaho (-118) vs CSU-Bakersfield", "CSU-Bakersfield", "Idaho"),
-            "CSU-Bakersfield Moneyline",
+            "CSU-Bakersfield ML",
         )
 
     def test_stars_aligned_sort_ranks_by_single_composite_then_side_ml_then_side_total(self):
@@ -7000,17 +7000,42 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         from .models import UserProfile
         from .views import (
             _extract_bet_type_and_exact_spread,
+            _extract_specialist_stake_info,
             _evaluate_row_derivative_pivot,
             _net_units_for_outcome,
             _parse_american_odds,
+            _should_show_today_yesterday_option,
         )
 
-        # 1. American odds, exact spread, bet type & unit math
+        # 0. Verify "Today + Yesterday" time-gating rule (after 5pm Sat/Sun, after 9pm weekdays)
+        from datetime import datetime as _dt
+        self.assertFalse(_should_show_today_yesterday_option(_dt(2026, 11, 25, 20, 30)))  # Wed 8:30 PM -> hidden
+        self.assertTrue(_should_show_today_yesterday_option(_dt(2026, 11, 25, 21, 0)))    # Wed 9:00 PM -> shown
+        self.assertFalse(_should_show_today_yesterday_option(_dt(2026, 11, 28, 16, 59)))  # Sat 4:59 PM -> hidden
+        self.assertTrue(_should_show_today_yesterday_option(_dt(2026, 11, 28, 17, 0)))    # Sat 5:00 PM -> shown
+        self.assertTrue(_should_show_today_yesterday_option(_dt(2026, 11, 29, 18, 15)))   # Sun 6:15 PM -> shown
+
+        # 1. American odds, exact spread, bet type & stake-weighted unit math (Chao 1*-3* & JD 1u-4u+)
         self.assertEqual(_parse_american_odds("Minnesota Vikings +3 -118 [2 Stars]"), -118)
         self.assertEqual(_parse_american_odds("Money Line - Wizards (+217) at Raptors"), 217)
+        self.assertEqual(_parse_american_odds("Ryan Leonard 2+ shots on goal/Over 6 (+145) [4u SOG Parlay]"), 145)
         self.assertAlmostEqual(_net_units_for_outcome(True, -110), 0.91, places=2)
         self.assertAlmostEqual(_net_units_for_outcome(True, 217), 2.17, places=2)
         self.assertAlmostEqual(_net_units_for_outcome(False, -118), -1.00, places=2)
+        self.assertAlmostEqual(_net_units_for_outcome(True, -110, stake_units=3.0), 2.73, places=2)
+        self.assertAlmostEqual(_net_units_for_outcome(False, -110, stake_units=2.0), -2.00, places=2)
+        self.assertAlmostEqual(_net_units_for_outcome(True, -130, stake_units=2.0), 1.54, places=2)
+        self.assertAlmostEqual(_net_units_for_outcome(True, -125, stake_units=3.0), 2.40, places=2)
+        self.assertAlmostEqual(_net_units_for_outcome(True, 145, stake_units=4.0), 5.80, places=2)
+
+        self.assertEqual(_extract_specialist_stake_info("Princeton +3.5 -110 [1 Star]", "DrChao")["units"], 1.0)
+        self.assertEqual(_extract_specialist_stake_info("Cincinnati Bengals -4.5 -110 [2 Stars]", "DrChao")["units"], 2.0)
+        self.assertEqual(_extract_specialist_stake_info("Tulane +2 -110 [3 Stars]", "DrChao")["units"], 3.0)
+        self.assertEqual(_extract_specialist_stake_info("Chiefs -3 -110 3*", "DrChao")["units"], 3.0)
+        self.assertEqual(_extract_specialist_stake_info("Brock Boeser 1+ assist (+150) [1u]", "Jonathan Davis")["units"], 1.0)
+        self.assertEqual(_extract_specialist_stake_info("Caps/Flyers Over 6 (-130) [2u Play]", "Jonathan Davis")["units"], 2.0)
+        self.assertEqual(_extract_specialist_stake_info("Horvat and Leonard (Wash) 2+ shots on goal each (-125) [3u Play]", "Jonathan Davis")["units"], 3.0)
+        self.assertEqual(_extract_specialist_stake_info("Ryan Leonard 2+ shots on goal/Over 6 (+145) [4u SOG Parlay]", "Jonathan Davis")["units"], 4.0)
 
         bt_sp, sp_line, _ = _extract_bet_type_and_exact_spread(
             "Oregon -17.5 -113 [1 Star]", False, False, "Oregon Ducks", "Michigan ST Spartans"
@@ -7178,8 +7203,25 @@ class DjangoSixFeatureUpgradeTests(TestCase):
                 VALUES
                     (990002, 'NFL', 'Commanders', 'Bengals', NOW() - INTERVAL '1 day', 17, 27, 17, 27, 'finished', true, false),
                     (990003, 'NFL', 'Browns', 'Saints', NOW() - INTERVAL '1 day', 22, 23, 16, 16, 'finished', true, true),
-                    (990004, 'NBA', 'Wizards', 'Raptors', NOW() - INTERVAL '1 day', 108, 120, 108, 120, 'finished', true, false)
+                    (990004, 'NBA', 'Wizards', 'Raptors', NOW() - INTERVAL '1 day', 108, 120, 108, 120, 'finished', true, false),
+                    (990005, 'NBA', 'Heat', '76ers', NOW() - INTERVAL '1 day', 104, 111, 104, 111, 'finished', true, false),
+                    (990006, 'NHL', 'Philadelphia', 'Washington', NOW() - INTERVAL '2 hours', 3, 7, 3, 7, 'finished', true, false)
                 ON CONFLICT (id) DO NOTHING;
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sports.pikkit_prop_markets (
+                    id serial PRIMARY KEY,
+                    linked_mid bigint,
+                    sports_data_id integer,
+                    player_name text,
+                    stat_type text,
+                    line_value double precision,
+                    actual_stat double precision
+                );
+                INSERT INTO sports.pikkit_prop_markets (linked_mid, sports_data_id, player_name, stat_type, line_value, actual_stat)
+                VALUES (880007, 990005, 'Bam Adebayo', 'points', 18.5, 14.0);
                 """
             )
             cur.execute(
@@ -7223,6 +7265,26 @@ class DjangoSixFeatureUpgradeTests(TestCase):
                 (
                     880006, 990004, 'NBA', 'Dustin Swedelson', 'Raptors -8.5 (-110) vs Wizards', false, true,
                     6.80, 6.8, 6.8, '', '', NOW()
+                ),
+                (
+                    880007, 990005, 'NBA', 'DrChao', 'Bam Adebayo (Miami Heat) O18.5 Points -120 [1 Star]', true, false,
+                    3.20, 3.2, 3.2, '', '', NOW()
+                ),
+                (
+                    880008, 990005, 'NBA', 'Zachary Cohen', 'Heat at 76ers - UNDER (228.5) (-110)', false, true,
+                    3.10, 3.1, 3.1, '', '', NOW()
+                ),
+                (
+                    880009, 990006, 'JD', 'Jonathan Davis', 'Caps/Flyers Over 6 (-130) [2u Play]', false, true,
+                    7.00, 5.0, 7.6, '', '', NOW()
+                ),
+                (
+                    880010, 990006, 'JD', 'Jonathan Davis', 'Horvat and Leonard (Wash) 2+ shots on goal each (-125) [3u Play]', true, true,
+                    5.40, 4.0, 6.8, '', '', NOW()
+                ),
+                (
+                    880011, 990006, 'JD', 'Jonathan Davis', 'Ryan Leonard 2+ shots on goal/Over 6 (+145) [4u SOG Parlay]', true, true,
+                    6.40, 6.0, 6.8, '', '', NOW()
                 )
                 ON CONFLICT (mid) DO NOTHING;
                 """
@@ -7264,8 +7326,42 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         self.assertNotIn("Dustin Swedelson", html_vip)
         self.assertIn("Pistons Team Total UNDER 106", html_vip)
         self.assertIn("ROI", html_vip)
-        self.assertNotIn("<span>P &amp; A</span>", html_vip)
-        self.assertNotIn("⚡ VSiN Picks", html_vip)
+        self.assertIn("Final Score &amp; Closeness", html_vip)
+        self.assertIn("AI Score &amp; Flip Verdict", html_vip)
+        self.assertIn("AI FLIPPED LOSER → WINNER!", html_vip)
+        self.assertIn("AI FLIPPED WINNER → LOSER", html_vip)
+        self.assertIn("Bam Adebayo: 14 PTS (Line 18.5)", html_vip)
+        self.assertIn("Covered by +4.5 PTS", html_vip)
+        self.assertIn("Missed by -13.5 pts", html_vip)
+        self.assertIn("betsygpt_robot_dance.gif", html_vip)
+        self.assertIn("betsygpt_robot_torch.gif", html_vip)
+        self.assertIn("gpf-closeness-bar-shell is-flip-featured", html_vip)
+        self.assertIn("Last 3 Days", html_vip)
+        self.assertIn(">Today<", html_vip)
+        self.assertIn("🎯 Composite [B] ↓", html_vip)
+        self.assertIn("🤖 AI / Fade Edge ↓", html_vip)
+        # Verify Chao 2-Star (+1.82u) and JD 2u (+1.54u), 3u (+2.40u), 4u (+5.80u) stake-weighted units & badges
+        self.assertIn("+1.82u", html_vip)
+        self.assertIn("⭐⭐ 2★ (2x)", html_vip)
+        self.assertIn("+1.54u", html_vip)
+        self.assertIn("+2.40u", html_vip)
+        self.assertIn("+5.80u", html_vip)
+        self.assertIn("🔥 4u (4x)", html_vip)
+        self.assertIn("🔥 3u (3x)", html_vip)
+        self.assertIn("🔥 2u (2x)", html_vip)
+        jd_card = next(c for c in resp_gpf_vip.context["cohort_cards"] if c["name"] == "Jonathan Davis (JD)")
+        self.assertEqual(jd_card["record"], "3-0")
+        self.assertEqual(jd_card["units"], "+9.74u")
+        self.assertEqual(jd_card["risk_units"], "9u")
+        self.assertEqual(jd_card["roi"], "+108.2%")
+
+        # Verify ?days=3, ?days=today, ?sort=composite_desc, and ?sort=ai_desc render cleanly
+        for qs_check in ("?days=3", "?days=today", "?days=7&sort=composite_desc", "?days=7&sort=ai_desc"):
+            r_sub = self.client.get(reverse("gpt_plays_fades") + qs_check)
+            self.assertEqual(r_sub.status_code, 200)
+
+        self.assertNotIn("P &amp; A (Props &amp; Alts)", html_vip)
+        self.assertNotIn("⚡ VSiN Raw Picks", html_vip)
 
         # Verify Dr. Chao special button filter (`?cohort=Dr.+Chao`) excludes non-Chao rows
         resp_chao_only = self.client.get(reverse("gpt_plays_fades") + "?cohort=Dr.+Chao")
@@ -7283,8 +7379,8 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         resp_gpf_admin = self.client.get(reverse("gpt_plays_fades"))
         self.assertEqual(resp_gpf_admin.status_code, 200)
         html_admin = resp_gpf_admin.content.decode("utf-8")
-        self.assertIn("<span>P &amp; A</span>", html_admin)
-        self.assertIn("⚡ VSiN Picks", html_admin)
+        self.assertIn("P &amp; A (Props &amp; Alts)", html_admin)
+        self.assertIn("⚡ VSiN Raw Picks", html_admin)
 
         resp_vsin_preview_vip = self.client.get(reverse("vsin_picks") + "?preview=vip")
         self.assertEqual(resp_vsin_preview_vip.status_code, 302)

@@ -1209,6 +1209,7 @@ def _fetch_nhl_player_stats_for_date(date_obj: dt.date) -> dict[str, dict]:
     d_str = date_obj.strftime("%Y%m%d")
     events = _get_espn_scoreboard("NHL", d_str)
     for ev in events:
+        ev_done = bool(ev.get("status", {}).get("type", {}).get("completed", False))
         summ = _get_espn_summary("NHL", ev.get("id"))
         for t_grp in summ.get("boxscore", {}).get("players", []):
             for st_blk in t_grp.get("statistics", []):
@@ -1230,7 +1231,7 @@ def _fetch_nhl_player_stats_for_date(date_obj: dt.date) -> dict[str, dict]:
                     a_val = _to_f("A")
                     pts_val = float(smap.get("PTS")) if "PTS" in smap else (g_val + a_val)
                     sog_val = _to_f("S") if "S" in smap else _to_f("SOG")
-                    rec = {"G": g_val, "A": a_val, "PTS": pts_val, "S": sog_val, "display": disp}
+                    rec = {"G": g_val, "A": a_val, "PTS": pts_val, "S": sog_val, "display": disp, "completed": ev_done}
                     full_norm = _norm_player_name(disp)
                     stats_by_player[full_norm] = rec
                     last_tok = _norm_player_name(disp.split()[-1])
@@ -1320,7 +1321,57 @@ def grade_single_jd_pick(
     def _strip_team_parens(name_str: str) -> str:
         return re.sub(r"\s*\([^)]*\)\s*", " ", name_str or "").strip()
 
-    # 1. Multi-leg SOG / player prop parlay (e.g. "Reinhart 2+ shots/Bedard 2+ shots", "Quinn Hughes 1+ assist/Leonard (Washington) 2+ SOG")
+    def _lookup_player_stat(p_stats: dict, raw_player: str, stat_k: str):
+        p_name = _norm_player_name(_strip_team_parens(raw_player))
+        if not p_name:
+            return None, "empty player"
+        rec = p_stats.get(p_name) or next((v for k, v in p_stats.items() if p_name in k or k in p_name), None)
+        if not rec:
+            return None, f"{raw_player.strip()} not found"
+        actual = (
+            rec["S"]
+            if ("shot" in stat_k or "sog" in stat_k)
+            else (rec["PTS"] if "point" in stat_k else (rec["A"] if "assist" in stat_k else rec["G"]))
+        )
+        return actual, rec.get("completed", True)
+
+    # 0. Shared-stat multi-player combo: "Horvat and Leonard (Wash) 2+ shots on goal each",
+    #    "Point/Jarvis 2+ shots each", "Kaprizov and Celebrini each 2+ points", "Kempe/Panarin point parlay"
+    m_each = re.match(
+        r"^(.+?)\s+(?:each\s+)?(?:(\d+)\+\s*)?(shots?(?:\s+on\s+goal)?|sog|points?|assists?|goals?)(?:\s+on\s+goal)?(?:\s+(?:each|parlay))*\s*$",
+        clean,
+        re.IGNORECASE,
+    )
+    if m_each and ("/" in m_each.group(1) or re.search(r"\band\b", m_each.group(1), re.IGNORECASE)):
+        raw_players = [
+            p.strip()
+            for p in re.split(r"\s*(?:/|\band\b)\s*", m_each.group(1), flags=re.IGNORECASE)
+            if p.strip()
+        ]
+        if len(raw_players) >= 2 and all(not re.search(r"\d+\+", rp) for rp in raw_players):
+            p_stats = _fetch_nhl_player_stats_for_date(base_date)
+            if not p_stats:
+                return "PENDING", None, "Boxscore pending"
+            req_val = int(m_each.group(2)) if m_each.group(2) else 1
+            stat_k = m_each.group(3).lower()
+            details = []
+            any_pending = False
+            for rp in raw_players:
+                actual, ev_done = _lookup_player_stat(p_stats, rp, stat_k)
+                if actual is None:
+                    return "PENDING", None, str(ev_done)
+                if actual < req_val:
+                    if not ev_done:
+                        any_pending = True
+                    else:
+                        details.append(f"{_strip_team_parens(rp)} {actual:.0f}/{req_val}+")
+                        return "LOSS", False, ", ".join(details)
+                details.append(f"{_strip_team_parens(rp)} {actual:.0f}/{req_val}+")
+            if any_pending:
+                return "PENDING", None, "In progress"
+            return "WIN", True, ", ".join(details)
+
+    # 1. Multi-leg SOG / player prop / game-total parlay (e.g. "Ryan Leonard 2+ shots on goal/Over 6", "Reinhart 2+ shots/Bedard 2+ shots")
     if "/" in clean and re.search(r"\d+\+\s*(?:shots?(?:\s+on\s+goal)?|sog|points?|assists?|goals?)", clean, re.IGNORECASE):
         legs = [lg.strip() for lg in clean.split("/") if lg.strip()]
         p_stats = _fetch_nhl_player_stats_for_date(base_date)
@@ -1328,36 +1379,48 @@ def grade_single_jd_pick(
             return "PENDING", None, "Boxscore pending"
         leg_details = []
         all_won = True
-        all_player_legs = True
+        all_parsed = True
+        any_pending = False
         for leg in legs:
-            leg_clean = _strip_team_parens(leg)
+            leg_clean = re.sub(r"\s+parlay\s*$", "", _strip_team_parens(leg), flags=re.IGNORECASE).strip()
+            m_tot_leg = re.match(r"^(?:Over|Under|O|U)\s*(\d+(?:\.\d+)?)(?:\s*goals?)?$", leg_clean, re.IGNORECASE)
+            if m_tot_leg and "period" not in leg_clean.lower():
+                ou_c = leg_clean[0].upper()
+                t_line = float(m_tot_leg.group(1))
+                tot_g = a_sc + h_sc
+                if tot_g == t_line:
+                    leg_details.append(f"Total Push {tot_g:.0f}")
+                    continue
+                t_ok = (tot_g > t_line) if ou_c == "O" else (tot_g < t_line)
+                if not t_ok:
+                    all_won = False
+                leg_details.append(f"Tot {tot_g:.0f} vs {ou_c}{t_line:g}")
+                continue
             m_leg = re.match(
                 r"^([A-Za-z.\s'\-]+?)\s+(?:(\d+)\+\s*)?(shots?(?:\s+on\s+goal)?|sog|points?|assists?|goals?)\b",
                 leg_clean,
                 re.IGNORECASE,
             )
             if not m_leg or " and " in m_leg.group(1).lower():
-                all_player_legs = False
+                all_parsed = False
                 break
-            p_name = _norm_player_name(m_leg.group(1))
             req_val = int(m_leg.group(2)) if m_leg.group(2) else 1
             stat_k = m_leg.group(3).lower()
-            rec = p_stats.get(p_name)
-            if not rec:
-                rec = next((v for k, v in p_stats.items() if p_name in k or k in p_name), None)
-            if not rec:
+            actual, ev_done = _lookup_player_stat(p_stats, m_leg.group(1), stat_k)
+            if actual is None:
                 return "PENDING", None, f"{m_leg.group(1)} not found"
-            actual = (
-                rec["S"]
-                if ("shot" in stat_k or "sog" in stat_k)
-                else (rec["PTS"] if "point" in stat_k else (rec["A"] if "assist" in stat_k else rec["G"]))
-            )
-            leg_ok = actual >= req_val
-            if not leg_ok:
-                all_won = False
+            if actual < req_val:
+                if not ev_done:
+                    any_pending = True
+                else:
+                    all_won = False
             leg_details.append(f"{m_leg.group(1).strip()} {actual:.0f}/{req_val}+")
-        if all_player_legs and leg_details:
-            return ("WIN" if all_won else "LOSS"), all_won, ", ".join(leg_details)
+        if all_parsed and leg_details:
+            if not all_won:
+                return "LOSS", False, ", ".join(leg_details)
+            if any_pending:
+                return "PENDING", None, "In progress"
+            return "WIN", True, ", ".join(leg_details)
 
     # 2. Combo Team Total + 1st 10 min goal parlay (e.g. "Sabres TT Over 3.5/Kraken game Goal 1st 10 mins")
     if "/" in clean and ("tt" in clean.lower() or "team total" in clean.lower()):
@@ -2718,8 +2781,9 @@ def run_jd_monitor(
     if not isinstance(article_entry, dict):
         article_entry = {}
     article_ts = article_entry.get("article_ts")
+    article_already_posted = bool(article_ts or article_entry.get("posted_at"))
 
-    if force_post or not article_ts:
+    if force_post or not article_already_posted:
         article_title = f"🏒 JD NHL Picks & Commentary ({target_date}).md"
         print(f"\n📄 [monitor_jd] Uploading original JD picks markdown as a file to #{channel} ({article_title})...")
         ok_art, posted_art_ts = post_jd_slack_snippet(
@@ -2730,19 +2794,19 @@ def run_jd_monitor(
             slack_provider="gemini",
             dry_run=dry_run,
         )
-        if ok_art and posted_art_ts and not dry_run:
-            article_ts = posted_art_ts
+        if ok_art and not dry_run:
+            article_ts = posted_art_ts or "posted"
             article_entry["article_ts"] = article_ts
             article_entry["posted_at"] = dt.datetime.now(ZoneInfo("America/New_York")).isoformat()
             state["article_threads"][target_date] = article_entry
             save_state(state)
 
-    slack_ts_float = None
-    if article_ts:
-        try:
-            slack_ts_float = float(article_ts)
-        except Exception:
-            slack_ts_float = None
+    valid_thread_ts = (
+        str(article_ts)
+        if (article_ts and re.match(r"^\d+\.\d+$", str(article_ts).strip()))
+        else None
+    )
+    slack_ts_float = float(valid_thread_ts) if valid_thread_ts else None
 
     print(
         f"[monitor_jd] Extracted {len(parsed_picks)} qualifying ≥1u JD pick(s) "
@@ -2778,15 +2842,25 @@ def run_jd_monitor(
         conn.close()
         return 0
 
-    # Assess JD's picks with Gemini + OpenAI
+    # Assess JD's picks with Gemini + OpenAI (and OpenAI + Claude 50/50 composite for props)
     reanalyzed_any = False
     for p in picks:
-        need_analysis = (
-            force_reanalyze
-            or p.get("score_gemini") is None
-            or p.get("score_openai") is None
-            or not is_pick_analysis_valid(p)
-        )
+        if p.get("prop"):
+            # Props are graded 50/50 OpenAI + Claude; do not infinitely re-run if Gemini timed out
+            has_valid_prop_scores = (
+                p.get("score_openai") is not None
+                and p.get("score_claude") is not None
+                and p.get("average_score") is not None
+                and bool((p.get("ai_summary") or "").strip())
+            )
+            need_analysis = force_reanalyze or (not has_valid_prop_scores)
+        else:
+            need_analysis = (
+                force_reanalyze
+                or p.get("score_gemini") is None
+                or p.get("score_openai") is None
+                or not is_pick_analysis_valid(p)
+            )
         if need_analysis:
             run_pipeline_for_jd_pick(
                 p,
@@ -2818,17 +2892,17 @@ def run_jd_monitor(
             sub_1u_favorites=sub_1u_favorites,
         )
         openai_title = f"🤖 OpenAI Review — JD 1+ Unit NHL Picks ({target_date}).md"
-        print(f"\n📎 [monitor_jd] Uploading consolidated OpenAI review file in thread {article_ts} of #{channel}...")
+        print(f"\n📎 [monitor_jd] Uploading consolidated OpenAI review file in thread {valid_thread_ts} of #{channel}...")
         ok_oai, oai_ts = post_jd_slack_snippet(
             content=openai_md,
             channel=channel,
             title=openai_title,
-            reply_to=article_ts,
+            reply_to=valid_thread_ts,
             slack_provider="openai",
             dry_run=dry_run,
         )
         if ok_oai and not dry_run:
-            article_entry["openai_file_ts"] = oai_ts or article_ts or "posted"
+            article_entry["openai_file_ts"] = oai_ts or valid_thread_ts or "posted"
             state["article_threads"][target_date] = article_entry
             save_state(state)
 
@@ -2841,17 +2915,17 @@ def run_jd_monitor(
             sub_1u_favorites=sub_1u_favorites,
         )
         gemini_title = f"♊ Gemini 4 Carbon Review — JD 1+ Unit NHL Picks ({target_date}).md"
-        print(f"\n📎 [monitor_jd] Uploading consolidated Gemini 4 Carbon review file in thread {article_ts} of #{channel}...")
+        print(f"\n📎 [monitor_jd] Uploading consolidated Gemini 4 Carbon review file in thread {valid_thread_ts} of #{channel}...")
         ok_gem, gem_ts = post_jd_slack_snippet(
             content=gemini_md,
             channel=channel,
             title=gemini_title,
-            reply_to=article_ts,
+            reply_to=valid_thread_ts,
             slack_provider="gemini",
             dry_run=dry_run,
         )
         if ok_gem and not dry_run:
-            article_entry["gemini_file_ts"] = gem_ts or article_ts or "posted"
+            article_entry["gemini_file_ts"] = gem_ts or valid_thread_ts or "posted"
             state["article_threads"][target_date] = article_entry
             save_state(state)
 
@@ -2958,6 +3032,22 @@ def main():
         refresh_jd_live_grading_summary(target_date=args.date, channel=args.channel, dry_run=args.dry_run)
         return
 
+    # Single-instance process lock so overlapping cron / watchdog triggers can never stack or double-post
+    jd_lock_fd = None
+    if not args.dry_run:
+        try:
+            import fcntl
+            jd_lock_fd = open("/tmp/betsy_monitor_jd.lock", "w", encoding="utf-8")
+            os.set_inheritable(jd_lock_fd.fileno(), False)
+            fcntl.flock(jd_lock_fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            jd_lock_fd.write(f"{os.getpid()}:{datetime.now(ZoneInfo('America/New_York')).isoformat()}\n")
+            jd_lock_fd.flush()
+        except BlockingIOError:
+            print("⚡ [monitor_jd] Another monitor_jd.py instance is already active (/tmp/betsy_monitor_jd.lock held); skipping duplicate run.")
+            return
+        except Exception as lock_exc:
+            print(f"[monitor_jd] Warning acquiring /tmp/betsy_monitor_jd.lock: {lock_exc}")
+
     # If --md-file is passed (or --force with existing todays_splits/jd_picks.md when Chrome is not needed)
     if args.md_file:
         run_jd_monitor(
@@ -3048,16 +3138,36 @@ def main():
             from test5 import connect_selenium_chrome
             driver = connect_selenium_chrome("9222")
         except Exception as e2:
-            print(f"⚠️ [monitor-jd] Chrome 9222 fallback also unavailable ({e2}); processing existing todays_splits/jd_picks.md...")
-            run_jd_monitor(
-                md_path=REPO_DIR / "todays_splits" / "jd_picks.md",
-                target_date=args.date,
-                channel=args.channel,
-                providers=args.providers,
-                force_reanalyze=args.force_reanalyze,
-                force_post=args.force_post,
-                dry_run=args.dry_run,
+            fallback_md = REPO_DIR / "todays_splits" / "jd_picks.md"
+            fallback_hash = (
+                hashlib.md5(fallback_md.read_bytes()).hexdigest()
+                if fallback_md.is_file()
+                else ""
             )
+            if fallback_hash and (fallback_hash != prev_hash or args.force):
+                print(f"⚠️ [monitor-jd] Chrome 9222 fallback also unavailable ({e2}); processing updated todays_splits/jd_picks.md...")
+                processed_cnt = run_jd_monitor(
+                    md_path=fallback_md,
+                    target_date=args.date,
+                    channel=args.channel,
+                    providers=args.providers,
+                    force_reanalyze=args.force_reanalyze,
+                    force_post=args.force_post,
+                    dry_run=args.dry_run,
+                )
+                if not args.dry_run:
+                    st_now = load_state()
+                    st_now["last_article_meta"] = {
+                        "url": last_url or "",
+                        "modified_time": "",
+                        "content_hash": fallback_hash,
+                        "pick_count": processed_cnt,
+                        "checked_at": datetime.now(ZoneInfo("America/New_York")).isoformat(),
+                    }
+                    save_state(st_now)
+            else:
+                print(f"⚠️ [monitor-jd] Chrome 9222 fallback unavailable ({e2}) and todays_splits/jd_picks.md unchanged; running live grading refresh only.")
+                refresh_jd_live_grading_summary(target_date=args.date, channel=args.channel, dry_run=args.dry_run)
             return
 
     jd_handle = None

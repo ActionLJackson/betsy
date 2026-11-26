@@ -227,13 +227,38 @@ def _is_web_replica_browser_disabled() -> bool:
     return False
 
 
+def _is_lightsail_morning_bootstrap_active() -> bool:
+    """Returns True while Lightsail's delegated 6:55 AM morning bootstrap temporarily uses Playwright."""
+    try:
+        res = subprocess.run(
+            ["pgrep", "-f", "lightsail_delegated_worker.py.*morning-bootstrap"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
 def check_and_restore_chrome(port=8932, auto_restore=False, dry_run=False):
     """
     Checks whether the Playwright MCP browser server is reachable on port 8932, 8931, or 8933.
     On web-only replica nodes (DISABLE_VSIN_BACKGROUND_CRON=1), skips local browser restoration
-    and ensures no stray local Playwright/Firefox/Chrome processes consume RAM.
+    and ensures no stray local Playwright/Firefox/Chrome processes consume RAM (unless Lightsail's
+    delegated morning bootstrap with julian.kertsman@gmail.com is actively running).
     """
     if sys.platform != "darwin" and _is_web_replica_browser_disabled():
+        if _is_lightsail_morning_bootstrap_active():
+            return {
+                "running": True,
+                "intentionally_paused": True,
+                "port": 8933,
+                "browser": "Temporary Lightsail Morning Bootstrap Browser (julian, port 8933)",
+                "local_8933_running": True,
+                "restored": False,
+                "error": None,
+            }
         if not dry_run:
             for pat in ("playwright-mcp", "mcp-config-linux", "/ms-playwright/firefox", "/tmp/firefox-profile", "/tmp/chrome-profile"):
                 subprocess.run(["pkill", "-f", pat], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=False)
@@ -244,7 +269,7 @@ def check_and_restore_chrome(port=8932, auto_restore=False, dry_run=False):
             "browser": None,
             "local_8933_running": False,
             "restored": False,
-            "error": "Disabled on web replica — Mac Studio runs Playwright",
+            "error": "Disabled on web replica — Mac Studio runs daytime Playwright (Lightsail uses temporary 6:55 AM bootstrap browser)",
         }
 
     if sys.platform == "darwin":
@@ -423,18 +448,25 @@ def get_postgres_metrics():
 
         try:
             cur.execute("""
-                SELECT s.subname, st.pid, st.received_lsn::text AS received_lsn, st.latest_end_lsn::text AS latest_end_lsn
+                SELECT s.subname, s.subenabled, st.pid,
+                       st.received_lsn::text AS received_lsn,
+                       st.latest_end_lsn::text AS latest_end_lsn,
+                       COALESCE(ss.apply_error_count, 0) AS apply_error_count,
+                       COALESCE(ss.confl_insert_exists, 0) AS confl_insert_exists
                 FROM pg_subscription s
-                LEFT JOIN pg_stat_subscription st ON st.subid = s.oid
-                WHERE s.subenabled = TRUE;
+                LEFT JOIN pg_stat_subscription st ON st.subid = s.oid AND st.relid IS NULL
+                LEFT JOIN pg_stat_subscription_stats ss ON ss.subid = s.oid;
             """)
             subs = cur.fetchall()
             data["logical_subscriptions"] = []
             for srow in subs:
                 sub_pid = srow["pid"]
+                sub_enabled = bool(srow["subenabled"])
+                received_lsn = srow["received_lsn"]
+                apply_errs = int(srow["apply_error_count"] or 0)
                 healed = 0
                 healed_tennis = 0
-                if sub_pid is None:
+                if sub_enabled and (sub_pid is None or received_lsn is None):
                     # 1. Auto-heal subscriber-local rows (id >= 50000000) across published serial-PK tables
                     for pub_tbl in (
                         "sports.team_translations",
@@ -472,9 +504,12 @@ def get_postgres_metrics():
                         )
                 data["logical_subscriptions"].append({
                     "subname": srow["subname"],
+                    "subenabled": sub_enabled,
                     "pid": sub_pid,
-                    "received_lsn": srow["received_lsn"],
+                    "received_lsn": received_lsn,
                     "latest_end_lsn": srow["latest_end_lsn"],
+                    "apply_error_count": apply_errs,
+                    "confl_insert_exists": int(srow["confl_insert_exists"] or 0),
                     "auto_healed_translations": healed,
                     "auto_healed_tennis": healed_tennis,
                 })
@@ -851,7 +886,132 @@ def get_endpoint_metrics():
     return results
 
 
-def evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=None):
+def get_process_and_cluster_health(pg):
+    """
+    Attentive cluster & process loop detector:
+    1. Detects duplicate or orphaned (`PPID=1`) monitor processes (`monitor_jd.py`,
+       `monitor_vsin_blogs.py`, `monitor_chao.py`, `run_all.py`).
+    2. Detects sparse `\x00` corruption in `monitor_jd.log` (concurrent writer sign).
+    3. On Lightsail: detects split-brain (`DISABLE_VSIN_BACKGROUND_CRON=1` set while
+       `run_all.py` is running, or `.failover_started_at` present while `:15432` is up).
+    4. Checks delegated Lightsail heartbeats (`lightsail_live_scores`, `morning_bootstrap_lightsail`,
+       `lightsail_overnight_backfill`) in `sports.source_feed_status`.
+    """
+    info = {
+        "host_role": "mac_studio_primary" if sys.platform == "darwin" else "lightsail_web_replica",
+        "duplicate_processes": {},
+        "orphaned_monitors": [],
+        "split_brain_detected": False,
+        "unfinished_failback": False,
+        "tunnel_15432_reachable": None,
+        "delegated_heartbeats": {},
+        "anomalies": [],
+    }
+
+    watched_scripts = ("monitor_jd.py", "monitor_vsin_blogs.py", "monitor_chao.py", "run_all.py")
+    try:
+        ps_out = subprocess.check_output(["ps", "-eo", "pid,ppid,command"], text=True, timeout=5)
+        counts = {s: [] for s in watched_scripts}
+        for ln in ps_out.splitlines()[1:]:
+            parts = ln.strip().split(None, 2)
+            if len(parts) < 3:
+                continue
+            try:
+                pid, ppid = int(parts[0]), int(parts[1])
+            except ValueError:
+                continue
+            cmdline = parts[2]
+            if pid == os.getpid() or "betsy_watchdog" in cmdline:
+                continue
+            argv_head = cmdline.split()[:5]
+            exe0 = os.path.basename(argv_head[0]).lower() if argv_head else ""
+            if not exe0.startswith("python"):
+                continue
+            head_joined = " ".join(argv_head)
+            for s in watched_scripts:
+                if s in head_joined:
+                    counts[s].append({"pid": pid, "ppid": ppid})
+        for s, plist in counts.items():
+            if len(plist) > 1:
+                info["duplicate_processes"][s] = plist
+                info["anomalies"].append(f"duplicate:{s}:{len(plist)}")
+            if s in ("monitor_jd.py", "monitor_vsin_blogs.py", "monitor_chao.py"):
+                for p in plist:
+                    if p["ppid"] == 1:
+                        info["orphaned_monitors"].append({"script": s, "pid": p["pid"]})
+        if len(info["orphaned_monitors"]) >= 1 and any(o["script"] == "monitor_jd.py" for o in info["orphaned_monitors"]):
+            # Note: monitor_jd started directly with start_new_session has ppid=1 only when orphaned from monitor_vsin_blogs
+            if len(counts.get("monitor_jd.py", [])) > 1:
+                info["anomalies"].append("orphaned_monitor_jd_loop")
+
+        # Lightsail split-brain check: DISABLE_VSIN_BACKGROUND_CRON=1 set while run_all.py is running
+        if sys.platform != "darwin" and _is_web_replica_browser_disabled():
+            if counts.get("run_all.py"):
+                info["split_brain_detected"] = True
+                info["anomalies"].append("lightsail_split_brain_run_all_active")
+    except Exception:
+        pass
+
+    # Check monitor_jd.log for sparse null-byte corruption (concurrent writers)
+    jd_log_path = os.path.join(REPO_DIR, "monitor_jd.log")
+    if os.path.isfile(jd_log_path):
+        try:
+            age_min = (time.time() - os.path.getmtime(jd_log_path)) / 60.0
+            if age_min <= 45.0:
+                with open(jd_log_path, "rb") as fb:
+                    sample = fb.read(65536)
+                if b"\x00\x00\x00\x00" in sample:
+                    info["anomalies"].append("monitor_jd_log_sparse_corruption")
+        except Exception:
+            pass
+
+    # On Lightsail: check reverse tunnel :15432 and unfinished failback (.failover_started_at)
+    if sys.platform != "darwin":
+        import socket
+        tunnel_ok = False
+        try:
+            with socket.create_connection(("127.0.0.1", 15432), timeout=2.0):
+                tunnel_ok = True
+        except Exception:
+            tunnel_ok = False
+        info["tunnel_15432_reachable"] = tunnel_ok
+        failover_file = os.path.join(REPO_DIR, ".failover_started_at")
+        if os.path.isfile(failover_file) and tunnel_ok:
+            info["unfinished_failback"] = True
+            info["anomalies"].append("unfinished_failback_to_mac_studio")
+
+    # Query delegated heartbeats from sports.source_feed_status
+    if pg.get("status") == "ok":
+        try:
+            import psycopg2
+            conn = psycopg2.connect(
+                dbname=os.getenv("POSTGRES_DB", "sports"),
+                user=os.getenv("POSTGRES_USER", "postgres"),
+                host=os.getenv("POSTGRES_HOST", "localhost"),
+                port=int(os.getenv("POSTGRES_PORT", 5432)),
+                connect_timeout=4,
+            )
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT source_key, last_updated_at, ROUND(EXTRACT(EPOCH FROM (NOW() - last_updated_at))::numeric / 60.0, 1)
+                    FROM sports.source_feed_status
+                    WHERE source_key IN ('lightsail_live_scores', 'morning_bootstrap_lightsail', 'lightsail_overnight_backfill')
+                    """
+                )
+                for sk, ts, age_m in cur.fetchall():
+                    info["delegated_heartbeats"][sk] = {
+                        "last_updated_at": ts.isoformat() if ts else None,
+                        "age_minutes": float(age_m) if age_m is not None else None,
+                    }
+            conn.close()
+        except Exception:
+            pass
+
+    return info
+
+
+def evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=None, cluster_health=None):
     """Evaluates all metrics and identifies actionable warnings."""
     warnings = []
 
@@ -904,16 +1064,17 @@ def evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=None):
                     "message": f"⚠️ UNCOMMITTED TRANSACTION OPEN {lq['duration_sec']}s (PID {lq['pid']}). Last statement: `{lq['query']}`",
                 })
 
-    # 3. Late alert warnings (Models finishing after game start)
-    for la in pg.get("late_alerts_24h", []):
+    # 3. Late alert warnings (Grouped to prevent Slack spam: only alert when >=3 alerts >10m late in last 24h)
+    severe_late = [la for la in pg.get("late_alerts_24h", []) if float(la.get("minutes_late") or 0) >= 10.0]
+    if len(severe_late) >= 3:
+        sample = severe_late[0]
         warnings.append({
-            "key": f"pipeline:late_alert:{la['game_id']}:{la['provider']}",
+            "key": f"pipeline:late_alerts_burst:{datetime.now(timezone.utc).strftime('%Y-%m-%d')}",
             "level": "warning",
             "category": "pipeline",
             "message": (
-                f"🚨 LATE ALERT: {la['provider'].upper()} analysis for {la['sport']} "
-                f"({la['home_team']} vs {la['away_team']}) completed {la['minutes_late']}m AFTER kickoff "
-                f"(inference took {la['duration_sec']}s)."
+                f"🚨 LATE ALERTS BURST: {len(severe_late)} AI evaluations finished >=10m after kickoff in past 24h "
+                f"(latest: {sample['provider'].upper()} {sample['sport']} {sample['away_team']} @ {sample['home_team']}, {sample['minutes_late']}m late)."
             ),
         })
 
@@ -969,16 +1130,47 @@ def evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=None):
                 "message": f"⚠️ RECOVERED: Chrome remote debugging session on port {chrome_status.get('port', 9222)} crashed or shut down; automatically restored via 'source open_chrome_linux.sh'.",
             })
 
-    # 8. Logical replication health + Unconfirmed 00:00:00 placeholder start times
+    # 8. Logical replication health + Cluster split-brain/duplicate checks + Unconfirmed 00:00:00 placeholder start times
     logical_subs = pg.get("logical_subscriptions") or []
     is_logical_subscriber = len(logical_subs) > 0
     for lsub in logical_subs:
-        if lsub.get("pid") is None:
+        if not lsub.get("subenabled"):
+            warnings.append({
+                "key": f"pg:logical_sub_disabled:{lsub.get('subname')}",
+                "level": "critical",
+                "category": "database",
+                "message": f"CRITICAL: PostgreSQL logical replication subscription '{lsub.get('subname')}' is DISABLED (possible unfinished failback or split-brain).",
+            })
+        elif lsub.get("pid") is None or lsub.get("received_lsn") is None:
+            errs = lsub.get("apply_error_count") or 0
             warnings.append({
                 "key": f"pg:logical_sub_down:{lsub.get('subname')}",
                 "level": "critical",
                 "category": "database",
-                "message": f"CRITICAL: PostgreSQL logical replication subscription '{lsub.get('subname')}' apply worker is DOWN (conflict or tunnel disconnect).",
+                "message": f"CRITICAL: PostgreSQL logical replication subscription '{lsub.get('subname')}' apply worker is stalled/flapping (pid={lsub.get('pid')}, received_lsn={lsub.get('received_lsn')}, apply_errors={errs}).",
+            })
+
+    if cluster_health:
+        for script_name, plist in (cluster_health.get("duplicate_processes") or {}).items():
+            warnings.append({
+                "key": f"proc:duplicate:{script_name}",
+                "level": "critical" if script_name in ("monitor_jd.py", "run_all.py") else "warning",
+                "category": "cron",
+                "message": f"🚨 DUPLICATE PROCESS LOOP: {len(plist)} concurrent `{script_name}` instances running ({[p['pid'] for p in plist]}).",
+            })
+        if cluster_health.get("split_brain_detected"):
+            warnings.append({
+                "key": "cluster:lightsail_split_brain",
+                "level": "critical",
+                "category": "services",
+                "message": "🚨 SPLIT-BRAIN: Lightsail has DISABLE_VSIN_BACKGROUND_CRON=1 set, yet `run_all.py` is still running (betsy-web needs restart).",
+            })
+        if cluster_health.get("unfinished_failback"):
+            warnings.append({
+                "key": "cluster:unfinished_failback",
+                "level": "critical",
+                "category": "database",
+                "message": "🚨 UNFINISHED FAILBACK: `.failover_started_at` exists on Lightsail while Mac Studio Primary PG (:15432) is reachable. Run `failback_to_mac_studio.sh` on Mac Studio.",
             })
 
     placeholder_games = pg.get("placeholder_start_times", [])
@@ -1334,7 +1526,7 @@ def format_layman_warning(w: dict) -> str:
     if key == "chrome:restored":
         return "VSiN data feed had a brief hiccup and has already reconnected automatically."
 
-    if key.startswith("pipeline:late_alert:"):
+    if key.startswith("pipeline:late_alert:") or key.startswith("pipeline:late_alerts_burst:"):
         m_match = re.search(r"for\s+([A-Z]+)\s+\(([^)]+)\)\s+completed\s+([0-9.]+)m", raw_msg)
         if m_match:
             sport_lbl, matchup_lbl, mins_lbl = m_match.group(1), m_match.group(2), m_match.group(3)
@@ -1342,7 +1534,16 @@ def format_layman_warning(w: dict) -> str:
                 f"Heads up: One of our AI write-ups for *{matchup_lbl}* ({sport_lbl}) "
                 f"finished ~{mins_lbl} min after game start due to heavy pre-game traffic."
             )
-        return "Heads up: One of our pre-game AI write-ups finished shortly after game start due to heavy traffic."
+        return "Heads up: A few pre-game AI write-ups finished after game start due to heavy slate traffic — monitoring automatically."
+
+    if key.startswith("proc:duplicate:"):
+        return "One of Betsy's background pick monitors spawned a duplicate run — cleaning up automatically so updates post cleanly."
+
+    if key in ("cluster:lightsail_split_brain", "cluster:unfinished_failback") or key.startswith("pg:logical_sub_disabled:"):
+        return (
+            "Betsy's backup server drifted out of sync with the primary server — reconciling automatically. "
+            "If you're making a big bet right now, double-check the numbers manually."
+        )
 
     if key.startswith("pipeline:slow_model:"):
         return (
@@ -1508,6 +1709,7 @@ def run_watchdog(cron_mode=True, dry_run=False):
     pg = get_postgres_metrics()
     cron_logs = get_cron_and_log_metrics()
     endpoints = get_endpoint_metrics()
+    cluster_health = get_process_and_cluster_health(pg)
 
     # Tennis placeholders that no start-time source can resolve -> archive_unlinked_tennis.py
     tennis_archived = 0
@@ -1517,7 +1719,7 @@ def run_watchdog(cron_mode=True, dry_run=False):
     warnings = (
         []
         if upgrade_in_progress
-        else evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=chrome_status)
+        else evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=chrome_status, cluster_health=cluster_health)
     )
 
     if not upgrade_in_progress:
@@ -1525,8 +1727,32 @@ def run_watchdog(cron_mode=True, dry_run=False):
         if jd_heal_warn:
             warnings.append(jd_heal_warn)
 
+    # Invoke Playbook-Driven AI Watchdog Subagent (gemini-4-hydrogen-high) when warnings/anomalies exist.
+    # In cron mode, asks Joe how to resolve in #betsy-watchfrog (only accepts answers from Joe users).
+    ai_triage = None
+    if not upgrade_in_progress and (warnings or cluster_health.get("anomalies")):
+        try:
+            import watchdog_ai_agent
+            ai_triage = watchdog_ai_agent.run_ai_watchdog_triage(
+                warnings=warnings,
+                system=system,
+                pg=pg,
+                cron_logs=cron_logs,
+                cluster_health=cluster_health,
+                dry_run=dry_run,
+                ask_joe_in_slack=cron_mode,
+            )
+            if ai_triage and ai_triage.get("ok"):
+                print(
+                    f"[watchdog-ai] ({ai_triage.get('model')}) Rule={ai_triage.get('playbook_rule')} | "
+                    f"{ai_triage.get('summary')} | AskedJoe={ai_triage.get('asked_in_slack')} (ts={ai_triage.get('thread_ts')})",
+                    file=sys.stderr,
+                )
+        except Exception as ai_exc:
+            print(f"[watchdog] Warning invoking watchdog_ai_agent: {ai_exc}", file=sys.stderr)
+
     dispatched = []
-    if cron_mode and not upgrade_in_progress:
+    if cron_mode and not upgrade_in_progress and not (ai_triage and ai_triage.get("asked_in_slack")):
         dispatched = post_to_slack_if_new(warnings, dry_run=dry_run)
 
     summary = {
@@ -1537,6 +1763,8 @@ def run_watchdog(cron_mode=True, dry_run=False):
         "cron_and_logs": cron_logs,
         "endpoints": endpoints,
         "chrome_status": chrome_status,
+        "cluster_health": cluster_health,
+        "ai_triage": ai_triage,
         "active_warnings": warnings,
         "dispatched_alerts": [w["key"] for w in dispatched],
         "tennis_placeholders_archived": tennis_archived,
@@ -1662,11 +1890,38 @@ def format_executive_summary(summary):
             lines.append(f"  • {err}")
     lines.append("")
 
-    # 4. Web Endpoint Performance
-    lines.append("#### 4. Web Endpoint Health")
+    # 4. Web Endpoint Performance & Cluster Delegation
+    lines.append("#### 4. Web Endpoint Health & Cluster Delegation")
     for name, ep in eps.items():
         status_sym = "✅" if ep.get("ok") else "❌"
         lines.append(f"- **{name}:** {status_sym} Status {ep.get('status_code', 'N/A')} ({ep.get('latency_ms', 0)}ms)")
+
+    ch = summary.get("cluster_health") or {}
+    if ch:
+        lines.append(f"- **Host Role:** `{ch.get('host_role', 'unknown')}`")
+        hb = ch.get("delegated_heartbeats") or {}
+        if hb:
+            hb_parts = [f"`{k}` ({v.get('age_minutes')}m ago)" for k, v in sorted(hb.items())]
+            lines.append(f"- **Lightsail Delegated Heartbeats:** {', '.join(hb_parts)}")
+        if ch.get("duplicate_processes"):
+            lines.append(f"- 🚨 **Duplicate Processes:** {ch['duplicate_processes']}")
+        if ch.get("split_brain_detected"):
+            lines.append("- 🚨 **Split-Brain:** Lightsail `run_all.py` active while `DISABLE_VSIN_BACKGROUND_CRON=1`")
+        if ch.get("unfinished_failback"):
+            lines.append("- 🚨 **Unfinished Failback:** `.failover_started_at` present while `:15432` reachable")
+
+    ai_t = summary.get("ai_triage") or {}
+    if ai_t and ai_t.get("ok"):
+        lines.append("")
+        lines.append(f"#### 🧠 AI Watchdog Triage (`{ai_t.get('model')}` | Rule `{ai_t.get('playbook_rule')}`)")
+        lines.append(f"- **Diagnosis:** {ai_t.get('summary')}")
+        if ai_t.get("question_for_joe"):
+            lines.append(f"- **Question for Joe (`#betsy-watchfrog`):** {ai_t.get('question_for_joe')}")
+        if ai_t.get("proposed_actions"):
+            opts = "; ".join(f"{i}. `{a.get('action')}`" for i, a in enumerate(ai_t["proposed_actions"][:4], 1))
+            lines.append(f"- **Proposed Options:** {opts}")
+        if ai_t.get("memory_lesson"):
+            lines.append(f"- **Lesson Saved:** {ai_t.get('memory_lesson')}")
 
     # 5. Active Action Items / Warnings
     if warnings:
@@ -1688,8 +1943,24 @@ def main():
     parser.add_argument("--clear-late-alerts", action="store_true", default=False, help="Clear recorded late alert warnings from state")
     parser.add_argument("--clean-chrome", action="store_true", default=False, help="Clean up leftover orphaned Chrome processes")
     parser.add_argument("--check-chrome", action="store_true", default=False, help="Check Chrome debugger on port 9222 and restore if down")
+    parser.add_argument("--ai-triage", action="store_true", default=False, help="Force run gemini-4-hydrogen-high AI triage subagent now")
 
     args = parser.parse_args()
+
+    if args.ai_triage:
+        summary = run_watchdog(cron_mode=False, dry_run=args.dry_run)
+        import watchdog_ai_agent
+        triage = watchdog_ai_agent.run_ai_watchdog_triage(
+            warnings=summary.get("active_warnings") or [],
+            system=summary.get("system") or {},
+            pg=summary.get("postgres") or {},
+            cron_logs=summary.get("cron_and_logs") or {},
+            cluster_health=summary.get("cluster_health") or {},
+            dry_run=args.dry_run,
+            force=True,
+        )
+        print(json.dumps(triage, indent=2))
+        return
 
     if args.check_chrome:
         status = check_and_restore_chrome(port=9222, auto_restore=True, dry_run=args.dry_run)

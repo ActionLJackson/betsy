@@ -1075,7 +1075,11 @@ def start_background_vsin_scheduler():
             vsin_picks_run_lock.release()
 
     def _live_scores_worker():
-        """Dedicated fast live-scores loop (every 3 min) decoupled from VSiN picks & AI scoring."""
+        """
+        Dedicated fast live-scores loop (every 3 min) decoupled from VSiN picks & AI scoring.
+        Yields to Lightsail's delegated live-scores helper (`source_key='lightsail_live_scores'`)
+        when its heartbeat is fresh (<= 6 min), and automatically takes over if Lightsail stops.
+        """
         import time
         import subprocess
         repo_dir = Path(settings.BASE_DIR).resolve().parent
@@ -1083,16 +1087,36 @@ def start_background_vsin_scheduler():
         if str(repo_dir) not in sys.path:
             sys.path.insert(0, str(repo_dir))
         print("[live-scores-cron] Dedicated 3-minute live score poller started.", flush=True)
+
+        def _lightsail_live_scores_fresh(max_age_sec: int = 360) -> bool:
+            if sys.platform != "darwin":
+                return False
+            try:
+                import psycopg2
+                dsn = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
+                with psycopg2.connect(dsn, connect_timeout=3) as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT EXTRACT(EPOCH FROM (NOW() - last_updated_at)) FROM sports.source_feed_status WHERE source_key = 'lightsail_live_scores'"
+                        )
+                        row = cur.fetchone()
+                        return bool(row and row[0] is not None and float(row[0]) <= float(max_age_sec))
+            except Exception:
+                return False
+
         while True:
             try:
-                import update_live_scores as uls
-                if uls_script.exists() and uls.has_active_started_games():
-                    subprocess.run(
-                        [sys.executable, str(uls_script), "--only-started", "--no-agy"],
-                        cwd=str(repo_dir),
-                        timeout=180,
-                        check=False,
-                    )
+                if _lightsail_live_scores_fresh():
+                    pass
+                else:
+                    import update_live_scores as uls
+                    if uls_script.exists() and uls.has_active_started_games():
+                        subprocess.run(
+                            [sys.executable, str(uls_script), "--only-started", "--no-agy"],
+                            cwd=str(repo_dir),
+                            timeout=180,
+                            check=False,
+                        )
             except Exception as exc:
                 print(f"[live-scores-cron] Live score poll error: {exc}", flush=True)
             time.sleep(180)

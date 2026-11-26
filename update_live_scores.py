@@ -1144,6 +1144,10 @@ def grade_specialist_and_vsin_picks_live(conn=None, target_dates=None) -> int:
     updated_total = 0
     try:
         from monitor_chao import grade_single_chao_pick, DISTINCT_FROM_BOOL
+        try:
+            from monitor_jd import grade_single_jd_pick
+        except Exception:
+            grade_single_jd_pick = None
         with conn.cursor() as cur:
             # 1. Grade all pending picks in temp.picks whose linked sports.data game is final
             cur.execute(
@@ -1168,27 +1172,41 @@ def grade_specialist_and_vsin_picks_live(conn=None, target_dates=None) -> int:
             for mid, expert_name, sport, pick_text, is_prop, curr_res, g_date, aw, hm, a_sc, h_sc, is_done in rows:
                 if not is_done:
                     continue
-                outcome, db_bool, _ = grade_single_chao_pick(
-                    (sport or "NHL").upper(),
-                    pick_text or "",
-                    bool(is_prop),
-                    g_date,
-                    aw or "",
-                    hm or "",
-                    a_sc,
-                    h_sc,
-                    bool(is_done),
-                )
+                exp_norm = (expert_name or "").strip().lower()
+                is_jd_row = ("jonathan davis" in exp_norm or exp_norm == "jd" or (sport or "").strip().upper() == "JD")
+                if is_jd_row and grade_single_jd_pick is not None:
+                    outcome, db_bool, _ = grade_single_jd_pick(
+                        cur,
+                        pick_text or "",
+                        bool(is_prop),
+                        g_date,
+                        aw or "",
+                        hm or "",
+                        a_sc,
+                        h_sc,
+                        bool(is_done),
+                    )
+                else:
+                    outcome, db_bool, _ = grade_single_chao_pick(
+                        (sport or "NHL").upper(),
+                        pick_text or "",
+                        bool(is_prop),
+                        g_date,
+                        aw or "",
+                        hm or "",
+                        a_sc,
+                        h_sc,
+                        bool(is_done),
+                    )
                 if db_bool is not None and DISTINCT_FROM_BOOL(curr_res, db_bool):
                     cur.execute(
                         "UPDATE temp.picks SET result = %s, modified_at = NOW() WHERE mid = %s",
                         (db_bool, mid),
                     )
                     updated_total += 1
-                    exp_norm = (expert_name or "").strip().lower()
                     if "chao" in exp_norm and g_date:
                         chao_updated_dates.add(str(g_date))
-                    elif ("jonathan davis" in exp_norm or exp_norm == "jd") and g_date:
+                    elif is_jd_row and g_date:
                         jd_updated_dates.add(str(g_date))
             if not conn.autocommit:
                 conn.commit()

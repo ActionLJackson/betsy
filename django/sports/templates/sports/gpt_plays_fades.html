@@ -1,11 +1,12 @@
 {% extends "sports/base.html" %}
+{% load static %}
 
 {% block title %}Betsy GPT Plays &amp; Fades{% endblock %}
 
 {% block extra_head %}
 <style>
     .gpf-wrap {
-        max-width: 1280px;
+        max-width: 1420px;
         margin: 0 auto;
         padding: 0.75rem 1rem 3.5rem;
     }
@@ -171,13 +172,109 @@
         border-bottom: none;
     }
     .gpf-table tr.row-magic-save {
-        background: linear-gradient(90deg, rgba(168, 85, 247, 0.12), rgba(16, 185, 129, 0.09));
+        background: linear-gradient(90deg, rgba(168, 85, 247, 0.13), rgba(16, 185, 129, 0.11));
     }
-    .gpf-table tr.row-facepalm-pivot {
-        background: linear-gradient(90deg, rgba(245, 158, 11, 0.14), rgba(239, 68, 68, 0.12));
+    .gpf-table tr.row-flip-win {
+        background: linear-gradient(90deg, rgba(16, 185, 129, 0.13), rgba(56, 189, 248, 0.08));
+    }
+    .gpf-table tr.row-facepalm-pivot,
+    .gpf-table tr.row-flip-loss {
+        background: linear-gradient(90deg, rgba(245, 158, 11, 0.13), rgba(239, 68, 68, 0.11));
     }
     .gpf-table tr.row-pivot {
         background: rgba(250, 204, 21, 0.04);
+    }
+    .gpf-flip-box {
+        margin-top: 6px;
+        padding: 6px 9px;
+        border-radius: 7px;
+        font-size: 0.75rem;
+        line-height: 1.38;
+    }
+    .gpf-flip-box.flip-win {
+        background: linear-gradient(135deg, rgba(16, 185, 129, 0.20), rgba(59, 130, 246, 0.15));
+        border: 1px solid rgba(52, 211, 153, 0.60);
+        color: #ecfdf5;
+    }
+    .gpf-flip-box.flip-loss {
+        background: linear-gradient(135deg, rgba(245, 158, 11, 0.20), rgba(239, 68, 68, 0.18));
+        border: 1px solid rgba(251, 146, 60, 0.68);
+        color: #fff7ed;
+    }
+    .gpf-closeness-wrap {
+        min-width: 195px;
+        max-width: 245px;
+    }
+    .gpf-closeness-bar-shell {
+        position: relative;
+        height: 11px;
+        border-radius: 999px;
+        background: rgba(2, 6, 23, 0.78);
+        border: 1px solid rgba(148, 163, 184, 0.28);
+        overflow: hidden;
+        margin: 5px 0 4px;
+    }
+    .gpf-closeness-bar-shell.is-flip-featured {
+        height: 13px;
+        border-color: rgba(148, 163, 184, 0.50);
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.65), 0 0 10px rgba(16, 185, 129, 0.18);
+    }
+    .gpf-closeness-bar-shell.is-flip-loss-featured {
+        height: 13px;
+        border-color: rgba(251, 146, 60, 0.52);
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.65), 0 0 10px rgba(249, 115, 22, 0.18);
+    }
+    .gpf-closeness-center-tick {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 50%;
+        width: 2px;
+        transform: translateX(-50%);
+        background: rgba(248, 250, 252, 0.72);
+        z-index: 2;
+    }
+    .gpf-closeness-fill {
+        position: absolute;
+        top: 1px;
+        bottom: 1px;
+        border-radius: 999px;
+        z-index: 1;
+    }
+    .gpf-closeness-fill.fill-win {
+        background: linear-gradient(90deg, #10b981, #34d399, #38bdf8);
+        box-shadow: 0 0 8px rgba(52, 211, 153, 0.55);
+    }
+    .gpf-closeness-fill.fill-win-sweat {
+        background: linear-gradient(90deg, #facc15, #34d399);
+        box-shadow: 0 0 8px rgba(250, 204, 21, 0.55);
+    }
+    .gpf-closeness-fill.fill-loss {
+        background: linear-gradient(90deg, #ef4444, #fb923c);
+        box-shadow: 0 0 8px rgba(239, 68, 68, 0.48);
+    }
+    .gpf-closeness-scale-row {
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.63rem;
+        font-weight: 800;
+        letter-spacing: 0.03em;
+        color: #64748b;
+        line-height: 1;
+    }
+    .gpf-robot-gif-wrap {
+        margin-top: 6px;
+        display: inline-flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 3px;
+    }
+    .gpf-robot-gif {
+        width: 118px;
+        height: 38px;
+        border-radius: 8px;
+        display: block;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.42);
     }
     .gpf-badge {
         display: inline-flex;
@@ -337,7 +434,7 @@
                 🚀 Betsy GPT Plays &amp; Fades — {{ window_summary.comb_record }} ({{ window_summary.comb_pct }}) &bull; {{ window_summary.comb_units }} ({{ window_summary.comb_roi }} ROI)
             </div>
             <div style="font-size: 0.84rem; color: #e2e8f0; margin-top: 4px; line-height: 1.45;">
-                Last {{ selected_days }} days across selective specialists (Dr. Chao, JD &amp; curated VSiN cappers) — tailing <strong>AI ≥ 6.0 Plays</strong>, betting opposite on <strong>Sub-4.0 AI Fades</strong> (<em>never reversing 10+ SIC Grade Diff team plays; props exempt</em>), grading <strong>OT Regulation Unders as Wins</strong>, and gating <strong>🪄 Derivative Pivots</strong> via <code>gemini-4-neon-xhigh</code>.
+                {{ window_prose }} across selective specialists (Dr. Chao, JD &amp; curated VSiN cappers) — unit-weighted by <strong>Dr. Chao Stars (1★–3★ = 1x–3x)</strong> &amp; <strong>JD Unit Sizes (1u–4u+ = 1x–4x+)</strong> across <strong>AI ≥ 6.0 Plays</strong>, <strong>Sub-4.0 AI Fades</strong> (<em>never reversing 10+ SIC Grade Diff team plays or JD 2u+ plays</em>), <strong>OT Regulation Unders</strong>, and <strong>🪄 Derivative Pivots</strong>.
             </div>
         </div>
         <div class="gpf-pill-row">
@@ -348,11 +445,11 @@
             </a>
             <span class="gpf-badge gpf-badge-rec" style="font-size: 0.78rem; padding: 4px 10px;">PLAYS (≥6.0): {{ window_summary.rec_record }} ({{ window_summary.rec_units }})</span>
             <span class="gpf-badge gpf-badge-fade" style="font-size: 0.78rem; padding: 4px 10px;">FADES (&lt;4.0): {{ window_summary.fade_record }} ({{ window_summary.fade_units }})</span>
-            {% if window_summary.magic_saves %}
-                <span class="gpf-badge gpf-badge-magic" style="font-size: 0.78rem; padding: 4px 10px;">🪄 {{ window_summary.magic_saves }} Loss→Win Pivot{% if window_summary.magic_saves != 1 %}s{% endif %}</span>
+            {% if window_summary.flip_wins %}
+                <span class="gpf-badge gpf-badge-magic" style="font-size: 0.78rem; padding: 4px 10px;">🤖 {{ window_summary.flip_wins }} Loss→Win AI Flip{% if window_summary.flip_wins != 1 %}s{% endif %}</span>
             {% endif %}
-            {% if window_summary.facepalm_pivots %}
-                <span class="gpf-badge gpf-badge-facepalm" style="font-size: 0.78rem; padding: 4px 10px;">🤦 {{ window_summary.facepalm_pivots }} Win→Loss Pivot{% if window_summary.facepalm_pivots != 1 %}s{% endif %}</span>
+            {% if window_summary.flip_losses %}
+                <span class="gpf-badge gpf-badge-facepalm" style="font-size: 0.78rem; padding: 4px 10px;">🔥 {{ window_summary.flip_losses }} Win→Loss AI Flip{% if window_summary.flip_losses != 1 %}s{% endif %}</span>
             {% endif %}
         </div>
     </div>
@@ -366,7 +463,7 @@
         <a href="?days={{ selected_days }}&type=all&sort={{ selected_sort }}&sport={{ selected_sport }}&cohort={{ selected_cohort|urlencode }}"
            class="gpf-kpi-card {% if selected_type == 'all' and selected_cohort != 'Dr. Chao' %}is-active{% endif %}"
            style="border-color: rgba(96, 165, 250, 0.45);">
-            <div style="font-size: 0.73rem; font-weight: 800; color: #93c5fd; text-transform: uppercase;">🏆 Combined Action ({{ selected_days }}d)</div>
+            <div style="font-size: 0.73rem; font-weight: 800; color: #93c5fd; text-transform: uppercase;">🏆 Combined Action ({{ window_short }})</div>
             <div style="font-size: 1.55rem; font-weight: 900; color: #ffffff; margin: 4px 0 2px;">
                 {{ window_summary.comb_record }} <span style="font-size: 0.98rem; color: #93c5fd;">({{ window_summary.comb_pct }})</span>
             </div>
@@ -427,7 +524,7 @@
         {% endif %}
 
         <div class="gpf-kpi-card" style="cursor: default;">
-            <div style="font-size: 0.73rem; font-weight: 800; color: #cbd5e1; text-transform: uppercase; margin-bottom: 6px;">🎙️ Selective Sources ({{ selected_days }}d)</div>
+            <div style="font-size: 0.73rem; font-weight: 800; color: #cbd5e1; text-transform: uppercase; margin-bottom: 6px;">🎙️ Selective Sources ({{ window_short }})</div>
             <div style="display: flex; flex-direction: column; gap: 5px; font-size: 0.78rem;">
                 {% for c in cohort_cards %}
                     <a href="?days={{ selected_days }}&type={{ selected_type }}&sort={{ selected_sort }}&sport={{ selected_sport }}&cohort={% if c.is_active %}ALL{% else %}{{ c.name|urlencode }}{% endif %}"
@@ -485,6 +582,14 @@
                         <div class="gpf-pill-row">
                             <span class="pill pill-green">{{ item.sport }}</span>
                             <span class="pill">{{ item.bet_type }}</span>
+                            <span class="gpf-badge {% if item.stake_is_multi %}gpf-badge-pivot{% else %}gpf-mini-model{% endif %}" title="Specialist unit stake multiplier ({{ item.stake_risk_display }} risked)">
+                                {{ item.stake_pill }}
+                            </span>
+                            {% if item.dir_comp %}
+                                <span class="gpf-badge {% if item.dir_comp.is_strong %}gpf-badge-rec{% else %}gpf-mini-model{% endif %}" title="{{ item.dir_comp.tooltip }}">
+                                    🎯 {{ item.dir_comp.pill_label }}
+                                </span>
+                            {% endif %}
                             {% if item.is_live %}
                                 <span class="pill pill-live">🔴 LIVE{% if item.live_clock %} · {{ item.live_clock }}{% endif %}</span>
                             {% elif item.time_display %}
@@ -554,12 +659,12 @@
         </div>
     {% endif %}
 
-    <!-- SECTION 2: Graded 7-Day Ledger (Strict Date Order: Game, Bet Type, Exact Spread, Units Won/Lost, AI Score -> Analysis) -->
+    <!-- SECTION 2: Graded Ledger -->
     <div class="gpf-section-hdr">
         <div>
-            <h2 class="gpf-section-title">📜 {{ selected_days }}-Day Graded Plays &amp; Fades Ledger ({{ graded_rows|length }})</h2>
+            <h2 class="gpf-section-title">📜 {{ ledger_heading }} ({{ graded_rows|length }})</h2>
             <p style="margin: 3px 0 0; font-size: 0.82rem; color: #94a3b8;">
-                Ordered by date with exact spread/line, flat-1u units won/lost ({{ window_summary.comb_units }}, {{ window_summary.comb_roi }} ROI), shared <strong>🪄 Derivative Pivots</strong>, and clickable AI analysis scores.
+                Exact spread/line, stake-weighted units won/lost (Chao 1★–3★ = 1x–3x, JD 1u–4u+ = 1x–4x+; <strong>{{ window_summary.comb_units }}</strong> on <strong>{{ window_summary.comb_risk_units }}</strong> risked, <strong>{{ window_summary.comb_roi }} ROI</strong>), directional <strong>🎯 Composite [B]</strong>, and <strong>&lt;4.0 Fade Edge</strong>.
             </p>
         </div>
         <div class="gpf-pill-row">
@@ -567,6 +672,12 @@
                class="gpf-filter-pill {% if selected_sort == 'date_desc' %}is-active{% endif %}">Newest First ↓</a>
             <a href="?days={{ selected_days }}&type={{ selected_type }}&sort=date_asc&sport={{ selected_sport }}&cohort={{ selected_cohort|urlencode }}"
                class="gpf-filter-pill {% if selected_sort == 'date_asc' %}is-active{% endif %}">Date Order ↑</a>
+            <a href="?days={{ selected_days }}&type={{ selected_type }}&sort=composite_desc&sport={{ selected_sport }}&cohort={{ selected_cohort|urlencode }}"
+               class="gpf-filter-pill {% if selected_sort == 'composite_desc' %}is-active{% endif %}"
+               title="Sort by Directional Composite Score [B] — Backtest since Oct 7 inception: Prop Game-Flow [B ≥ 30] = 67.5% (+30.4% ROI); Team [B ≥ 50] = 60.0% (+14.8% ROI)">🎯 Composite [B] ↓</a>
+            <a href="?days={{ selected_days }}&type={{ selected_type }}&sort=ai_desc&sport={{ selected_sport }}&cohort={{ selected_cohort|urlencode }}"
+               class="gpf-filter-pill {% if selected_sort == 'ai_desc' %}is-active{% endif %}"
+               title="Sort by Calibrated AI &amp; Fade Conviction — Deeper Sub-4.0 Fades monotonically climb: 3.5–3.99 (58.5%) → 3.0–3.49 (66.7%) → &lt;3.0 (69.2%)">🤖 AI / Fade Edge ↓</a>
             <span style="color: #475569;">|</span>
             {% for d_val, d_lbl in days_choices %}
                 <a href="?days={{ d_val }}&type={{ selected_type }}&sort={{ selected_sort }}&sport={{ selected_sport }}&cohort={{ selected_cohort|urlencode }}"
@@ -605,15 +716,16 @@
                 <tr>
                     <th>Date &amp; Game</th>
                     <th>Bet Type</th>
-                    <th>Exact Spread / Line</th>
+                    <th>Exact Spread / AI Flip</th>
                     <th>Units Won / Lost</th>
-                    <th>AI Score (Analysis)</th>
+                    <th>Final Score &amp; Closeness</th>
+                    <th>AI Score &amp; Flip Verdict</th>
                 </tr>
             </thead>
             <tbody>
                 {% for row in graded_rows %}
-                    <tr class="{% if row.magic_turnaround %}row-magic-save{% elif row.facepalm_turnaround %}row-facepalm-pivot{% elif row.has_derivative %}row-pivot{% endif %}">
-                        <!-- 1. Date & Game (+ Derivative Score / Final Score) -->
+                    <tr class="{% if row.magic_turnaround %}row-magic-save{% elif row.betsygpt_flip_win %}row-flip-win{% elif row.facepalm_turnaround %}row-facepalm-pivot{% elif row.betsygpt_flip_loss %}row-flip-loss{% elif row.has_derivative %}row-pivot{% endif %}">
+                        <!-- 1. Date & Game -->
                         <td>
                             <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 3px;">
                                 <span class="pill pill-green">{{ row.sport }}</span>
@@ -633,18 +745,6 @@
                                     </span>
                                 </div>
                             {% endif %}
-                            {% if row.show_both_scores %}
-                                <div style="font-size: 0.77rem; color: #fde047; font-weight: 800; margin-top: 2px;">
-                                    🪄 Derivative Score: {{ row.primary_score_display }}
-                                </div>
-                                <div style="font-size: 0.72rem; color: #64748b; margin-top: 1px;">
-                                    Orig Game Final: {{ row.orig_score_display }}
-                                </div>
-                            {% elif row.primary_score_display %}
-                                <div style="font-size: 0.76rem; color: #93c5fd; margin-top: 2px;">
-                                    Final: {{ row.primary_score_display }}
-                                </div>
-                            {% endif %}
                             {% if row.reg_under_won %}
                                 <div style="margin-top: 3px;">
                                     <span class="gpf-badge gpf-badge-reg-under">{{ row.reg_under_note }}</span>
@@ -652,21 +752,26 @@
                             {% endif %}
                         </td>
 
-                        <!-- 2. Bet Type -->
+                        <!-- 2. Bet Type (+ Directional Composite [B]) -->
                         <td style="white-space: nowrap;">
-                            <div>
+                            <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
                                 <span class="gpf-badge {% if row.has_derivative %}gpf-badge-pivot{% elif row.no_reverse_10plus %}gpf-badge-chao-lock{% elif row.play_type == 'rec' %}gpf-badge-rec{% else %}gpf-badge-fade{% endif %}">
                                     {{ row.bet_type }}
                                 </span>
+                                {% if row.dir_comp %}
+                                    <span class="gpf-badge {% if row.dir_comp.is_strong %}gpf-badge-rec{% else %}gpf-mini-model{% endif %}" title="{{ row.dir_comp.tooltip }}">
+                                        🎯 {{ row.dir_comp.pill_label }}
+                                    </span>
+                                {% endif %}
                             </div>
                             <div style="font-size: 0.71rem; color: #94a3b8; margin-top: 4px;">
                                 {{ row.type_label }}{% if row.has_derivative %} &bull; Orig: {{ row.orig_bet_type }}{% endif %}
                             </div>
                         </td>
 
-                        <!-- 3. Exact Spread / Line (+ Shared Pivot Models & Loss->Win / Win->Loss Callout) -->
+                        <!-- 3. Exact Spread / Line (+ Explicit Before -> After AI Flip Callout) -->
                         <td>
-                            <div style="font-weight: 850; font-size: 0.88rem; color: {% if row.has_derivative %}#fef08a{% elif row.play_type == 'rec' %}#a7f3d0{% else %}#fecdd3{% endif %};">
+                            <div style="font-weight: 850; font-size: 0.88rem; color: {% if row.has_derivative %}#fef08a{% elif row.action_won %}#6ee7b7{% else %}#fca5a5{% endif %};">
                                 👉 {{ row.exact_spread }}
                             </div>
 
@@ -681,6 +786,26 @@
                                     <span class="gpf-badge gpf-badge-facepalm" title="Original full-game bet ({{ row.base_exact_spread }}) WON, while the Derivative Pivot LOST!">
                                         🤦 Win Turned Into a Loss! (Orig {{ row.base_exact_spread }} WON → Pivot LOST)
                                     </span>
+                                </div>
+                            {% elif row.betsygpt_flip_win %}
+                                <div class="gpf-flip-box flip-win" title="BetsyGPT scored {{ row.expert }}'s pick {{ row.orig_ai_score }} (&lt;4.0), flipped to the opposite side, and turned a Losing Pick into a Winner!">
+                                    <div style="font-weight: 900; color: #6ee7b7; font-size: 0.73rem; letter-spacing: 0.02em;">
+                                        ⚡ AI FLIPPED LOSER → WINNER! (Loss Turned Into a Win!)
+                                    </div>
+                                    <div style="margin-top: 2px; color: #cbd5e1; font-size: 0.72rem;">
+                                        {{ row.expert }}: <span style="text-decoration: line-through; color: #fca5a5;">{{ row.orig_pick }}</span> <strong style="color: #f87171;">❌ LOST</strong>
+                                        &rarr; <strong style="color: #34d399;">✅ FLIP WON</strong>
+                                    </div>
+                                </div>
+                            {% elif row.betsygpt_flip_loss %}
+                                <div class="gpf-flip-box flip-loss" title="BetsyGPT scored {{ row.expert }}'s pick {{ row.orig_ai_score }} (&lt;4.0) and flipped to the opposite side, turning a Winning Pick into a Loss.">
+                                    <div style="font-weight: 900; color: #fdba74; font-size: 0.73rem; letter-spacing: 0.02em;">
+                                        🔥 AI FLIPPED WINNER → LOSER (🤦 Win Turned Into a Loss!)
+                                    </div>
+                                    <div style="margin-top: 2px; color: #fed7aa; font-size: 0.72rem;">
+                                        {{ row.expert }}: <span style="text-decoration: line-through; color: #86efac;">{{ row.orig_pick }}</span> <strong style="color: #4ade80;">✅ WON</strong>
+                                        &rarr; <strong style="color: #f87171;">❌ FLIP LOST</strong>
+                                    </div>
                                 </div>
                             {% endif %}
 
@@ -699,11 +824,7 @@
                                         Base Wager: <span style="text-decoration: line-through;">{{ row.base_exact_spread }}</span> ({{ row.expert }})
                                     </div>
                                 {% endif %}
-                            {% elif row.play_type == 'fade' %}
-                                <div style="font-size: 0.73rem; color: #94a3b8; margin-top: 3px;">
-                                    Faded {{ row.expert }}: <span style="text-decoration: line-through;">{{ row.orig_pick }}</span>
-                                </div>
-                            {% else %}
+                            {% elif not row.is_betsygpt_flip %}
                                 <div style="font-size: 0.73rem; color: #94a3b8; margin-top: 3px;">
                                     Specialist: {{ row.expert }} ({{ row.cohort }}){% if row.no_reverse_10plus %} &bull; <span style="color: #67e8f9;">🔒 10+ SIC Grade Lock (Not Reversed)</span>{% endif %}
                                 </div>
@@ -715,23 +836,66 @@
                             <div style="font-size: 0.96rem; font-weight: 900; color: {% if row.action_won %}#34d399{% else %}#f87171{% endif %};">
                                 {{ row.units_display }}
                             </div>
-                            <div style="margin-top: 3px;">
+                            <div style="margin-top: 3px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
                                 <span class="gpf-badge {% if row.action_won %}gpf-badge-win{% else %}gpf-badge-loss{% endif %}">
                                     {% if row.action_won %}✅ {{ row.action_result_label }}{% else %}❌ {{ row.action_result_label }}{% endif %}
                                 </span>
+                                <span class="gpf-badge {% if row.stake_is_multi %}gpf-badge-pivot{% else %}gpf-mini-model{% endif %}" title="Risked {{ row.stake_risk_display }}">
+                                    {{ row.stake_pill }}
+                                </span>
                             </div>
-                            {% if row.magic_turnaround %}
-                                <div style="font-size: 0.70rem; color: #e9d5ff; margin-top: 3px; font-weight: 700;">
-                                    🪄 Saved {{ row.base_units_display }}
+                            {% if row.magic_turnaround or row.betsygpt_flip_win %}
+                                <div style="font-size: 0.70rem; color: #a7f3d0; margin-top: 3px; font-weight: 750;">
+                                    ⚡ Flip Saved -{{ row.stake_risk_display }}
                                 </div>
-                            {% elif row.facepalm_turnaround %}
-                                <div style="font-size: 0.70rem; color: #fde68a; margin-top: 3px; font-weight: 700;">
-                                    🤦 Orig WON ({{ row.base_units_display }})
+                            {% elif row.facepalm_turnaround or row.betsygpt_flip_loss %}
+                                <div style="font-size: 0.70rem; color: #fde68a; margin-top: 3px; font-weight: 750;">
+                                    🔥 Orig Pick Won
                                 </div>
                             {% endif %}
                         </td>
 
-                        <!-- 5. AI Score (Links Directly to the Analysis) -->
+                        <!-- 5. Right-Hand Col #2: Final Score & Closeness Bar Graph -->
+                        <td>
+                            <div class="gpf-closeness-wrap">
+                                {% if row.final_score_main %}
+                                    <div style="font-size: 0.80rem; font-weight: 850; color: {% if row.show_both_scores %}#fde047{% else %}#f1f5f9{% endif %}; line-height: 1.3;">
+                                        {% if row.show_both_scores %}🪄 {% endif %}{{ row.final_score_main }}
+                                    </div>
+                                {% else %}
+                                    <div style="font-size: 0.76rem; color: #64748b;">Final Graded</div>
+                                {% endif %}
+                                {% if row.final_score_sub %}
+                                    <div style="font-size: 0.70rem; color: #94a3b8; margin-top: 1px;">
+                                        {{ row.final_score_sub }}
+                                    </div>
+                                {% endif %}
+
+                                {% if row.has_margin_bar %}
+                                    <div class="gpf-closeness-bar-shell {% if row.flip_caused_win %}is-flip-featured{% elif row.flip_caused_loss %}is-flip-loss-featured{% endif %}"
+                                         title="{{ row.closeness_text }}{% if row.flip_swing_note %} ({{ row.flip_swing_note }}){% endif %}">
+                                        <div class="gpf-closeness-center-tick"></div>
+                                        <div class="gpf-closeness-fill {% if row.action_won %}{% if row.is_nailbiter %}fill-win-sweat{% else %}fill-win{% endif %}{% else %}fill-loss{% endif %}"
+                                             style="left: {{ row.bar_left_pct }}%; width: {{ row.bar_width_pct }}%;"></div>
+                                    </div>
+                                    <div class="gpf-closeness-scale-row">
+                                        <span style="color: {% if not row.action_won %}#fca5a5{% else %}#64748b{% endif %};">&larr; MISS</span>
+                                        <span style="color: #94a3b8;">LINE</span>
+                                        <span style="color: {% if row.action_won %}#6ee7b7{% else %}#64748b{% endif %};">WIN &rarr;</span>
+                                    </div>
+                                    <div style="font-size: 0.73rem; font-weight: 800; margin-top: 3px; color: {% if row.action_won %}{% if row.is_nailbiter %}#fde047{% else %}#6ee7b7{% endif %}{% else %}{% if row.is_nailbiter %}#fdba74{% else %}#fca5a5{% endif %}{% endif %};">
+                                        {{ row.closeness_text }}
+                                    </div>
+                                    {% if row.flip_swing_note %}
+                                        <div style="font-size: 0.67rem; color: #94a3b8; margin-top: 1px;">
+                                            {{ row.flip_swing_note }}
+                                        </div>
+                                    {% endif %}
+                                {% endif %}
+                            </div>
+                        </td>
+
+                        <!-- 6. Right-Hand Col #1 (Far Right): AI Score (-> Analysis) & BetsyGPT Robot Flip GIF -->
                         <td style="white-space: nowrap;">
                             {% if row.detail_url %}
                                 <a href="{{ row.detail_url }}"
@@ -742,7 +906,29 @@
                             {% else %}
                                 <span class="gpf-badge">{% if row.has_derivative %}🪄 {{ row.ai_score }}{% else %}AI {{ row.ai_score }}{% endif %}</span>
                             {% endif %}
-                            {% if row.has_derivative %}
+
+                            {% if row.betsygpt_flip_win %}
+                                <div class="gpf-robot-gif-wrap" title="BetsyGPT &lt;4.0 / ≥6.0 Flip turned a Losing Pick into a Winner!">
+                                    <img src="{% static 'sports/betsygpt_robot_dance.gif' %}"
+                                         alt="BetsyGPT Robot Dancing — Flip Caused Win"
+                                         class="gpf-robot-gif">
+                                    <span style="font-size: 0.67rem; font-weight: 850; color: #6ee7b7;">🤖 &lt;4.0 Flip → WIN!</span>
+                                </div>
+                            {% elif row.flip_caused_loss %}
+                                <div class="gpf-robot-gif-wrap" title="AI Flip turned a Winning Pick into a Loss!">
+                                    <img src="{% static 'sports/betsygpt_robot_torch.gif' %}"
+                                         alt="Robot Torching BetsyGPT Logo — Flip Caused Loss"
+                                         class="gpf-robot-gif">
+                                    <span style="font-size: 0.67rem; font-weight: 850; color: #fdba74;">🔥 Flip → LOSS</span>
+                                </div>
+                            {% elif row.magic_turnaround %}
+                                <div class="gpf-robot-gif-wrap" title="Consensus Derivative Pivot turned a Losing Pick into a Winner!">
+                                    <img src="{% static 'sports/betsygpt_robot_dance.gif' %}"
+                                         alt="BetsyGPT Robot Dancing — Derivative Flip Win"
+                                         class="gpf-robot-gif">
+                                    <span style="font-size: 0.67rem; font-weight: 850; color: #e9d5ff;">🪄 Pivot Flip → WIN!</span>
+                                </div>
+                            {% elif row.has_derivative %}
                                 <div style="font-size: 0.72rem; color: #94a3b8; margin-top: 4px;">
                                     Orig Game AI: <strong>{{ row.orig_ai_score }}</strong>
                                 </div>
@@ -757,7 +943,7 @@
                     </tr>
                 {% empty %}
                     <tr>
-                        <td colspan="5" style="text-align: center; padding: 2rem; color: #94a3b8;">
+                        <td colspan="6" style="text-align: center; padding: 2rem; color: #94a3b8;">
                             No graded plays match the selected filter.
                         </td>
                     </tr>
@@ -809,6 +995,9 @@
                             </td>
                             <td style="white-space: nowrap;">
                                 <span class="gpf-badge {% if q.has_derivative %}gpf-badge-pivot{% else %}gpf-badge-rec{% endif %}">{{ q.bet_type }}</span>
+                                {% if q.stake_is_multi %}
+                                    <span class="gpf-badge gpf-badge-pivot" style="margin-left: 4px;">{{ q.stake_pill }}</span>
+                                {% endif %}
                             </td>
                             <td style="font-weight: 750; color: {% if q.has_derivative %}#fef08a{% else %}#e2e8f0{% endif %};">{{ q.orig_pick }}</td>
                             <td style="color: {% if q.no_reverse_10plus %}#67e8f9{% else %}#fda4af{% endif %}; font-size: 0.8rem; font-weight: {% if q.no_reverse_10plus %}800{% else %}500{% endif %};">{{ q.potential_fade }}</td>

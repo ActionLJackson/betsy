@@ -1196,9 +1196,15 @@ def _run_agy_chat_prompt(prompt: str, model: str, effort: str, machine: str) -> 
                 "--dangerously-skip-permissions",
             ]
             res = subprocess.run(cmd, cwd=REPO_DIR, capture_output=True, text=True, timeout=255)
-            if res.returncode == 0 and (res.stdout or "").strip():
-                return res.stdout.strip(), "Lightsail"
-            print(f"[gemini-chat] Lightsail agy exited rc={res.returncode}: {(res.stderr or res.stdout or '')[:300]}")
+            out_txt = (res.stdout or "").strip()
+            if res.returncode == 0 and out_txt:
+                return out_txt, "Lightsail"
+            if res.returncode == 3 and out_txt:
+                cleaned_partial = re.sub(r"\n*AGY_ERROR:.*$", "", out_txt, flags=re.DOTALL).strip()
+                if len(cleaned_partial) >= 120:
+                    print(f"[gemini-chat] Lightsail agy hit print-timeout rc=3 with {len(cleaned_partial)} chars partial output; using partial.")
+                    return cleaned_partial, "Lightsail"
+            print(f"[gemini-chat] Lightsail agy exited rc={res.returncode}: {(res.stderr or out_txt)[:300]}")
             return "", ""
         else:
             remote_py = (
@@ -1274,11 +1280,15 @@ def _run_agy_chat_prompt(prompt: str, model: str, effort: str, machine: str) -> 
         try:
             from google import genai
             client = genai.Client(api_key=api_key)
-            resp = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
-            if resp and getattr(resp, "text", None):
-                return resp.text.strip(), "Lightsail (Direct API)"
+            for fb_model in (os.getenv("GEMINI_FALLBACK_MODEL") or "gemini-3.8-flash", "gemini-2.5-pro"):
+                try:
+                    resp = client.models.generate_content(model=fb_model, contents=prompt)
+                    if resp and getattr(resp, "text", None):
+                        return resp.text.strip(), f"Lightsail (Direct API {fb_model})"
+                except Exception as inner_e:
+                    print(f"[gemini-chat] Direct Gemini API ({fb_model}) fallback error: {inner_e}")
         except Exception as e:
-            print(f"[gemini-chat] Direct Gemini API fallback error: {e}")
+            print(f"[gemini-chat] Direct Gemini API client error: {e}")
     return "", ""
 
 
@@ -1516,8 +1526,12 @@ def handle_gemini_chat_request(channel: str, reply_thread_ts: str, user_msg_ts: 
         pick_ctx = _lookup_thread_pick_context(channel, reply_thread_ts)
         prompt_parts = [
             "You are Gemini, Betsy's sharp sports handicapping & quantitative assistant in a multi-turn Slack conversation with the user.",
-            "Respond directly, conversationally, and concisely in Slack-friendly Markdown (`*bold*`, bullet points). Do NOT run shell commands unless needed to check live DB/splits data.",
+            "Respond directly, conversationally, and concisely in Slack-friendly Markdown (`*bold*`, bullet points). Do NOT run shell commands unless needed to check live DB/splits data; if querying PostgreSQL (`dbname=sports user=postgres host=localhost port=5432`), run a single concise Python query via `/home/ubuntu/git/betsy/.venv/bin/python` so you finish well under timeout.",
         ]
+        if channel == os.getenv("REF_AI_TOTALS_CHANNEL_ID", "C0CHEL60KBQ"):
+            prompt_parts.append(
+                "Channel Context: `#ref-ai-totals` — powered by `check_ref_ai_totals.py` (NBA & NFL Referee Crew Over% bias from `sports.game_referees` joined to `sports.data` totals/splits/scores, with live sent alerts logged in `sports.ref_ai_totals_alerts`)."
+            )
         if pick_ctx:
             prompt_parts.append(f"Linked Betsy Pick / Game Context for this thread:\n{pick_ctx}")
         if thread_history_lines:
@@ -1555,7 +1569,7 @@ def handle_openai_chat_request(channel: str, reply_thread_ts: str, user_msg_ts: 
     try:
         cleaned = re.sub(rf"<@{re.escape(OPENAI_BOT_USER_ID)}>", "", raw_text or "", flags=re.IGNORECASE).strip()
         cleaned = re.sub(rf"<@{re.escape(READ_BOT_USER_ID)}>", "", cleaned, flags=re.IGNORECASE).strip()
-        cleaned = re.sub(r"^@?(?:betsy[23]?|open[_-]?ai|chatgpt|codex)\b[:,\s-]*", "", cleaned, flags=re.IGNORECASE).strip()
+        cleaned = re.sub(r"^@?(?:be(?:ts|st)y[23]?|open[_-]?ai|chatgpt|codex)\b[:,\s-]*", "", cleaned, flags=re.IGNORECASE).strip()
 
         cfg = load_gemini_chat_config()
         cmd_lower = cleaned.lower()
@@ -1733,6 +1747,45 @@ def _infer_active_chat_provider_from_thread(channel: str, thread_ts: str | None)
     return None
 
 
+def _resolve_watchfrog_channel_id() -> str | None:
+    env_cid = (os.getenv("BETSY_WATCHFROG_CHANNEL_ID") or "").strip()
+    if env_cid:
+        return env_cid
+    cache_path = os.path.join(REPO_DIR, ".slack_channel_cache.json")
+    if os.path.isfile(cache_path):
+        try:
+            data = json.loads(open(cache_path, "r", encoding="utf-8").read())
+            for k in ("betsy-watchfrog", "betsy_watchfrog", "watchfrog"):
+                if data.get(k):
+                    return str(data[k]).strip()
+        except Exception:
+            pass
+    return "C0CKXSZFC4A"
+
+
+def _handle_watchfrog_joe_reply_async(channel: str, thread_ts: str, user_msg_ts: str, sender_user: str, text: str, incident: dict) -> None:
+    try:
+        add_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand", preferred_client=gemini_web_client)
+        import watchdog_ai_agent
+        result = watchdog_ai_agent.handle_joe_watchfrog_reply(
+            channel_id=channel,
+            thread_ts=thread_ts,
+            sender_user_id=sender_user,
+            reply_text=text,
+            incident=incident,
+            dry_run=False,
+        )
+        reply_txt = (result.get("reply") or "").strip()
+        if reply_txt:
+            post_bot_chat_reply(gemini_web_client, GEMINI_BOT_USER_ID, "Gemini", channel, thread_ts, reply_txt)
+        add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=gemini_web_client)
+    except Exception as exc:
+        print(f"[watchfrog] Error handling Joe reply in {channel}:{thread_ts}: {exc}")
+        add_slack_reaction(channel, user_msg_ts, "warning", preferred_client=gemini_web_client)
+    finally:
+        remove_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand", preferred_client=gemini_web_client)
+
+
 def dispatch_incoming_message_event(event: dict, source: str = "socket") -> None:
     if not isinstance(event, dict):
         return
@@ -1752,6 +1805,33 @@ def dispatch_incoming_message_event(event: dict, source: str = "socket") -> None
     if not channel or not user_msg_ts:
         return
 
+    # Watchfrog Human-in-the-Loop Incident Resolution: ONLY accept answers from Joe admin (UJ6HJ7L2D)
+    if thread_ts:
+        try:
+            import watchdog_ai_agent
+            wf_incident = watchdog_ai_agent.get_pending_incident_by_thread(thread_ts)
+            if wf_incident:
+                if not watchdog_ai_agent.is_authorized_joe_user(sender_user):
+                    print(
+                        f"🔒 [watchfrog] Ignored reply in incident thread {thread_ts} ({channel}) "
+                        f"from non-Joe user {sender_user}."
+                    )
+                    return
+                dedup_key = f"watchfrog:{channel}:{user_msg_ts}"
+                with _CHAT_EVENT_LOCK:
+                    if dedup_key in _PROCESSED_CHAT_EVENTS:
+                        return
+                    _PROCESSED_CHAT_EVENTS.add(dedup_key)
+                print(f"🐸 [watchfrog] ({source}) Processing Joe ({sender_user}) resolution reply in {channel} (thread={thread_ts})")
+                Thread(
+                    target=_handle_watchfrog_joe_reply_async,
+                    args=(channel, thread_ts, user_msg_ts, sender_user, text, wf_incident),
+                    daemon=True,
+                ).start()
+                return
+        except Exception as wf_exc:
+            print(f"[watchfrog] Incident thread lookup warning: {wf_exc}")
+
     text_lower = text.lower().strip()
     is_gemini_tag = bool(
         f"<@{GEMINI_BOT_USER_ID.lower()}>" in text_lower
@@ -1761,8 +1841,8 @@ def dispatch_incoming_message_event(event: dict, source: str = "socket") -> None
     is_openai_tag = bool(
         f"<@{OPENAI_BOT_USER_ID.lower()}>" in text_lower
         or f"<@{READ_BOT_USER_ID.lower()}>" in text_lower
-        or re.search(r"(?:^|[\s(\[])@(?:open[_-]?ai|chatgpt|betsy[23]?|codex)\b", text_lower)
-        or text_lower.startswith(("openai ", "openai:", "openai,", "chatgpt ", "chatgpt:", "betsy2 ", "betsy2:"))
+        or re.search(r"(?:^|[\s(\[])@(?:open[_-]?ai|chatgpt|be(?:ts|st)y[23]?|codex)\b", text_lower)
+        or text_lower.startswith(("openai ", "openai:", "openai,", "chatgpt ", "chatgpt:", "betsy2 ", "betsy2:", "besty2 ", "besty2:"))
     )
 
     # In a 1:1 DM with Gemini (unless explicitly tagging @openAI), route to Gemini
@@ -1840,9 +1920,16 @@ def poll_slack_channels_loop() -> None:
     hot_channels = [
         "CJ6HJ8GAD",    # #betsy
         "C0CHGFTG9AN",  # #goldmine-props
+        os.getenv("REF_AI_TOTALS_CHANNEL_ID", "C0CHEL60KBQ"),  # #ref-ai-totals
         "C0AKB9QPHJ8",  # #ai-service-plays
         "C02L4QT5GGZ",  # #betsy-knn
     ]
+    _propawinna_cid = (os.getenv("PROPAWINNABAEGO_CHANNEL_ID") or "").strip()
+    if _propawinna_cid and _propawinna_cid not in hot_channels:
+        hot_channels.append(_propawinna_cid)
+    _wf_cid = _resolve_watchfrog_channel_id()
+    if _wf_cid and _wf_cid not in hot_channels:
+        hot_channels.insert(0, _wf_cid)
     warm_channels = [
         "CJCTM9SBA",    # #general
         "C0BSJDBTV1D",  # #cbb
@@ -1850,15 +1937,21 @@ def poll_slack_channels_loop() -> None:
         "C0BSZNJKPR8",  # #nfl
         "C0BTU2YQQ3A",  # #hockey
         "C0C2JCDNTLK",  # #betsy-live
-        "C0C5KRJ2SGK",  # #player-props
+        "C0C5KRJ2SGK",  # #player-props / #vsin-nhl-ai-sorted
         "C0BTU54LMME",  # #sicsports
         "C04CE1FSSHE",  # #worldcup
+        "C0CBNUS854N",  # #euro
+        "C0BT0SXTM5X",  # #cfb
+        "C0BSVKPPHA9",  # #mlb
+        "C04C2V39H4Z",  # #ufc
+        "C0BTU2155C0",  # #wnba
+        "C0790JSAEA2",  # #tennis
     ]
 
     boot_watermark = time.time() - 90.0
     last_top_ts: dict[str, float] = {}
     last_reply_ts: dict[str, float] = {}
-    unavailable_channels: set[str] = set()
+    unavailable_until: dict[str, float] = {}
     cached_gemini_ims: list[str] = []
     last_im_refresh = 0.0
     history_cooldown_until = 0.0
@@ -1902,11 +1995,11 @@ def poll_slack_channels_loop() -> None:
             ]
             eff_hot = []
             for cid in very_recent_cids + hot_channels:
-                if cid and cid not in eff_hot and cid not in unavailable_channels:
+                if cid and cid not in eff_hot and now >= unavailable_until.get(cid, 0.0):
                     eff_hot.append(cid)
             eff_warm = [
                 cid for cid in warm_channels
-                if cid not in unavailable_channels and cid not in eff_hot
+                if now >= unavailable_until.get(cid, 0.0) and cid not in eff_hot
             ]
 
             # Build tiny 1-2 channel batch per 8s tick (~11 calls/min < 15/min Slack limit)
@@ -1938,7 +2031,8 @@ def poll_slack_channels_loop() -> None:
                         print(f"[slack-poller] Rate-limited on conversations.history ({cid}); backing off {wait_s:.0f}s.")
                         break
                     if err_code in ("channel_not_found", "not_in_channel", "is_archived"):
-                        unavailable_channels.add(cid)
+                        ttl = 3600.0 if err_code == "is_archived" else 900.0
+                        unavailable_until[cid] = time.time() + ttl
                     continue
 
                 for m in reversed(hist):
@@ -2014,7 +2108,7 @@ def poll_slack_channels_loop() -> None:
             # Poll @Gemini 1:1 DMs every other tick (16s) via gemini2's independent token
             if tick_num % 2 == 0:
                 for im_id in cached_gemini_ims:
-                    if im_id in unavailable_channels:
+                    if now < unavailable_until.get(im_id, 0.0):
                         continue
                     im_wm = last_top_ts.get(im_id, boot_watermark)
                     new_im_wm = im_wm
@@ -2025,7 +2119,7 @@ def poll_slack_channels_loop() -> None:
                         if err_code == "ratelimited":
                             break
                         if err_code in ("channel_not_found", "not_in_channel"):
-                            unavailable_channels.add(im_id)
+                            unavailable_until[im_id] = time.time() + 900.0
                         continue
                     for m in reversed(im_hist):
                         try:

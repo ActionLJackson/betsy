@@ -1232,10 +1232,16 @@ def format_nhl_live_alert_message(
 
     betsy_id = a.get("sports_data_id")
     if betsy_id:
-        mkt = "total" if "TOTAL" in a.get("market", "") else "ml"
+        raw_mkt = (a.get("market") or "").upper()
+        if "TOTAL" in raw_mkt:
+            mkt = "total"
+        elif "PUCKLINE" in raw_mkt or "SPREAD" in raw_mkt:
+            mkt = "spread"
+        else:
+            mkt = "ml"
         side = a.get("pick_side", "home")
-        orig_url = f"{base_url}/betsy/games/{betsy_id}/analysis/{mkt}/{side}/#handicap-conversation-section"
-        live_url = f"{base_url}/betsy/games/{betsy_id}/analysis/{mkt}/{side}/?autorun=live#live-in-play-section"
+        orig_url = f"{base_url}/betsy/games/{betsy_id}/{mkt}/{side}/#handicap-conversation-section"
+        live_url = f"{base_url}/betsy/games/{betsy_id}/{mkt}/{side}/?autorun=live#live-in-play-section"
         parts.append(f"url: {live_url}")
         parts.append(f"original_url: {orig_url}")
 

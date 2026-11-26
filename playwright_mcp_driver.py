@@ -1144,6 +1144,36 @@ VSIN_BLOATED_COOKIE_NAMES = {
 }
 
 
+def get_assigned_vsin_account() -> str:
+    """
+    Returns this host's pinned VSiN account ('pickalerts' on Mac Studio, 'julian' on Lightsail)
+    so the two hosts never collide on the same VSiN login simultaneously.
+    """
+    env_val = str(os.environ.get("VSIN_ASSIGNED_ACCOUNT", "")).strip().lower()
+    if env_val in ("pickalerts", "julian"):
+        return env_val
+    for env_name in (".env.local", ".env"):
+        ep = REPO_DIR / env_name
+        if ep.is_file():
+            try:
+                for raw_ln in ep.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    ln = raw_ln.strip()
+                    if ln.startswith("VSIN_ASSIGNED_ACCOUNT="):
+                        val = ln.split("=", 1)[1].strip().strip('"').strip("'").lower()
+                        if val in ("pickalerts", "julian"):
+                            return val
+            except Exception:
+                pass
+    return "pickalerts" if sys.platform == "darwin" else "julian"
+
+
+def _assigned_vsin_fallback_files() -> tuple[str, ...]:
+    acct = get_assigned_vsin_account()
+    if acct == "julian":
+        return ("julian_cookies.json", "jdawg.json")
+    return ("pickalerts_cookies.json",)
+
+
 def sanitize_vsin_cookies(cookies: list[dict[str, Any]], max_header_bytes: int = 3800) -> list[dict[str, Any]]:
     """
     Filters and deduplicates cookies so only essential VSiN, Piano ID, and Cloudflare
@@ -1186,7 +1216,7 @@ def sanitize_vsin_cookies(cookies: list[dict[str, Any]], max_header_bytes: int =
     has_utp = any(k[0] == "__utp" for k in by_key)
     has_ut = any(k[0] == "N1owYIiApu__ut" for k in by_key)
     if not has_utp or not has_ut:
-        for fb_name in ("pickalerts_cookies.json", "jdawg.json", "julian_cookies.json"):
+        for fb_name in _assigned_vsin_fallback_files():
             fb_path = REPO_DIR / fb_name
             if fb_path.is_file():
                 try:
@@ -1358,32 +1388,32 @@ def ensure_local_playwright_8933(restart: bool = False) -> bool:
 
 
 def sync_vsin_cookies_to_driver(driver: PlaywrightMCPDriver) -> int:
-    """Loads cached pickalerts/vsin.com auth cookies from disk into a fresh VSiN browser context if needed."""
+    """Loads this host's assigned VSiN account cookies ('pickalerts' on Mac, 'julian' on Lightsail) into a fresh context."""
     cookies: list[dict[str, Any]] = []
-    if COOKIE_JSON_PATH.is_file():
+    acct = get_assigned_vsin_account()
+    acct_json = REPO_DIR / f"{acct}_cookies.json"
+    acct_pkl = REPO_DIR / f"{acct}_cookies.pkl"
+    # On Lightsail (julian), prefer explicit julian_cookies first; on Mac Studio (pickalerts), vsin_cookies/pickalerts_cookies.
+    candidate_paths = (
+        [acct_json, acct_pkl, COOKIE_JSON_PATH, COOKIE_PKL_PATH]
+        if acct == "julian"
+        else [COOKIE_JSON_PATH, COOKIE_PKL_PATH, acct_json, acct_pkl]
+    )
+    for cand in candidate_paths:
+        if not cand.is_file():
+            continue
         try:
-            loaded = json.loads(COOKIE_JSON_PATH.read_text(encoding="utf-8"))
-            if isinstance(loaded, list):
-                cookies = loaded
+            if cand.suffix == ".json":
+                loaded = json.loads(cand.read_text(encoding="utf-8"))
+            else:
+                with open(cand, "rb") as pf:
+                    loaded = pickle.load(pf)
+            if isinstance(loaded, list) and loaded:
+                cookies = sanitize_vsin_cookies(loaded)
+                if cookies:
+                    break
         except Exception:
-            pass
-    if not cookies and COOKIE_PKL_PATH.is_file():
-        try:
-            with open(COOKIE_PKL_PATH, "rb") as pf:
-                loaded_pkl = pickle.load(pf)
-            if isinstance(loaded_pkl, list):
-                cookies = loaded_pkl
-        except Exception:
-            pass
-    if not cookies:
-        fb_pickalerts = REPO_DIR / "pickalerts_cookies.json"
-        if fb_pickalerts.is_file():
-            try:
-                loaded_pa = json.loads(fb_pickalerts.read_text(encoding="utf-8"))
-                if isinstance(loaded_pa, list):
-                    cookies = loaded_pa
-            except Exception:
-                pass
+            continue
     if not cookies:
         return 0
     # Strip cross-session Cloudflare clearance/bot cookies when seeding a fresh browser context

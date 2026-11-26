@@ -31,6 +31,7 @@ Finally runs check_starting_soon_alerts.py at the end.
 import argparse
 import datetime
 import os
+import signal
 import sys
 import subprocess
 import time
@@ -57,6 +58,33 @@ def is_morning_seeding_window():
     except Exception as e:
         print(f"Warning: Failed to evaluate Eastern time window: {e}")
         return False
+
+
+def was_delegated_feed_updated_recently(source_key: str, max_age_sec: int) -> bool:
+    """
+    Returns True if `source_key` in `sports.source_feed_status` was updated within `max_age_sec`.
+    Used on Mac Studio to avoid duplicating overnight backfills or morning bootstraps already
+    completed by Lightsail (with automatic fallback if Lightsail missed or failed).
+    """
+    try:
+        import psycopg2
+        dsn = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
+        with psycopg2.connect(dsn, connect_timeout=4) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT EXTRACT(EPOCH FROM (NOW() - last_updated_at))
+                    FROM sports.source_feed_status
+                    WHERE source_key = %s
+                    """,
+                    (source_key,),
+                )
+                row = cur.fetchone()
+                if row and row[0] is not None and float(row[0]) <= float(max_age_sec):
+                    return True
+    except Exception:
+        pass
+    return False
 
 
 def check_unlinked_upcoming_games(upcoming_hours: float = 4.0) -> int:
@@ -223,11 +251,19 @@ def start_background_task(task, repo_dir, env, slug=None, max_age_sec=780):
                     print(f" - [Async Background] {task['name']} already running (PID {old_pid}, age {age:.0f}s < {max_age_sec}s). Skipping duplicate spawn.")
                     return None
                 else:
-                    print(f" - [Async Background] Killing stale {task['name']} (PID {old_pid}, age {age:.0f}s >= {max_age_sec}s)...")
+                    print(f" - [Async Background] Killing stale {task['name']} process group (PID/PGID {old_pid}, age {age:.0f}s >= {max_age_sec}s)...")
                     try:
-                        os.kill(old_pid, 9)
+                        os.killpg(old_pid, signal.SIGTERM)
+                        time.sleep(1.5)
                     except Exception:
                         pass
+                    try:
+                        os.killpg(old_pid, signal.SIGKILL)
+                    except Exception:
+                        try:
+                            os.kill(old_pid, signal.SIGKILL)
+                        except Exception:
+                            pass
             except (ValueError, ProcessLookupError, OSError):
                 pass
 
@@ -241,6 +277,7 @@ def start_background_task(task, repo_dir, env, slug=None, max_age_sec=780):
             stderr=subprocess.STDOUT,
             cwd=repo_dir,
             env=env,
+            start_new_session=True,
         )
         if slug:
             try:
@@ -261,58 +298,64 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
     just_bootstrapped_dk_circa = False
 
     if in_morning_window or force_morning:
-        print("\n🌅 Morning Seeding Window Detected (7:00 AM - 7:15 AM EST). Running Covers.com primary game seeding first...")
-        covers_script = os.path.join(repo_dir, "update_covers.py")
-        if os.path.isfile(covers_script):
-            covers_log = os.path.join(repo_dir, "update_covers.log")
-            covers_cmd = [sys.executable, "-u", covers_script, "--days", "6"]
-            if dry_run:
-                covers_cmd.append("--dry-run")
-            try:
-                with open(covers_log, "a", encoding="utf-8") as cf:
-                    subprocess.run(
-                        covers_cmd,
-                        stdout=cf,
-                        stderr=subprocess.STDOUT,
-                        cwd=repo_dir,
-                        env=env,
-                        check=False,
-                        timeout=180,
-                    )
-                print(f"✅ Covers.com 7:00 AM primary seeding & consensus sync finished (logged to {os.path.basename(covers_log)}).")
-            except Exception as cov_exc:
-                print(f"⚠️ Warning running Covers.com 7:00 AM seeding: {cov_exc}")
+        lightsail_bootstrapped = (not force_morning) and was_delegated_feed_updated_recently("morning_bootstrap_lightsail", 7200)
+        lightsail_backfilled = (not force_morning) and was_delegated_feed_updated_recently("lightsail_overnight_backfill", 21600)
 
-        action_script = os.path.join(repo_dir, "update_action_network.py")
-        if os.path.isfile(action_script):
-            action_log = os.path.join(repo_dir, "update_action_network.log")
-            action_cmd = [sys.executable, "-u", action_script, "--days", "4"]
-            if dry_run:
-                action_cmd.append("--dry-run")
-            try:
-                with open(action_log, "a", encoding="utf-8") as af:
-                    subprocess.run(
-                        action_cmd,
-                        stdout=af,
-                        stderr=subprocess.STDOUT,
-                        cwd=repo_dir,
-                        env=env,
-                        check=False,
-                        timeout=180,
-                    )
-                print(f"✅ Action Network 7:00 AM Soccer/Tennis/UFC seeding & T-0 splits sync finished (logged to {os.path.basename(action_log)}).")
-            except Exception as act_exc:
-                print(f"⚠️ Warning running Action Network 7:00 AM seeding: {act_exc}")
+        if lightsail_bootstrapped:
+            print("\n🌅 Morning Seeding Window Detected (7:00 AM - 7:15 AM EST). Lightsail (julian) already completed morning bootstrap; running lightweight daytime handoff...")
+        else:
+            print("\n🌅 Morning Seeding Window Detected (7:00 AM - 7:15 AM EST). Running Covers.com primary game seeding first...")
+            covers_script = os.path.join(repo_dir, "update_covers.py")
+            if os.path.isfile(covers_script):
+                covers_log = os.path.join(repo_dir, "update_covers.log")
+                covers_cmd = [sys.executable, "-u", covers_script, "--days", "6"]
+                if dry_run:
+                    covers_cmd.append("--dry-run")
+                try:
+                    with open(covers_log, "a", encoding="utf-8") as cf:
+                        subprocess.run(
+                            covers_cmd,
+                            stdout=cf,
+                            stderr=subprocess.STDOUT,
+                            cwd=repo_dir,
+                            env=env,
+                            check=False,
+                            timeout=180,
+                        )
+                    print(f"✅ Covers.com 7:00 AM primary seeding & consensus sync finished (logged to {os.path.basename(covers_log)}).")
+                except Exception as cov_exc:
+                    print(f"⚠️ Warning running Covers.com 7:00 AM seeding: {cov_exc}")
+
+            action_script = os.path.join(repo_dir, "update_action_network.py")
+            if os.path.isfile(action_script):
+                action_log = os.path.join(repo_dir, "update_action_network.log")
+                action_cmd = [sys.executable, "-u", action_script, "--days", "4"]
+                if dry_run:
+                    action_cmd.append("--dry-run")
+                try:
+                    with open(action_log, "a", encoding="utf-8") as af:
+                        subprocess.run(
+                            action_cmd,
+                            stdout=af,
+                            stderr=subprocess.STDOUT,
+                            cwd=repo_dir,
+                            env=env,
+                            check=False,
+                            timeout=180,
+                        )
+                    print(f"✅ Action Network 7:00 AM Soccer/Tennis/UFC seeding & T-0 splits sync finished (logged to {os.path.basename(action_log)}).")
+                except Exception as act_exc:
+                    print(f"⚠️ Warning running Action Network 7:00 AM seeding: {act_exc}")
 
         playwright_linux_script = os.path.join(repo_dir, "playwright_linux.sh")
         if sys.platform != "darwin" and os.path.isfile(playwright_linux_script) and not dry_run:
             try:
-                print("🚀 [7:00 AM Startup] Ensuring Betsy local Playwright MCP server is running on port 8933 (with jdawg.json)...")
+                print("🚀 [7:00 AM Startup] Ensuring Betsy local Playwright MCP server is running on port 8933 (with julian)...")
                 subprocess.run(["bash", playwright_linux_script, "--daemon"], cwd=repo_dir, env=env, timeout=30, check=False)
             except Exception as pw_exc:
                 print(f"⚠️ Warning starting playwright_linux.sh on port 8933: {pw_exc}")
         startup_tasks = []
-        if not skip_browser_splits:
+        if not skip_browser_splits and not lightsail_bootstrapped:
             if vsin_paused:
                 print("⏸️ [VSiN Pause / CAPTCHA Guard] DraftKings & Circa Browser Tab Bootstrap & Seeding is PAUSED. Skipping.")
             else:
@@ -332,21 +375,25 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                         "timeout": 1800,
                     })
                     just_bootstrapped_dk_circa = True
-        pk_today_cmd = [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py")]
-        if dk_circa_skipped:
-            pk_today_cmd.append("--refresh-list")
-        startup_tasks.append({
-            "name": "Pikkit Import Today",
-            "cmd": pk_today_cmd,
-            "log": "pikkit_get_today.log",
-            "timeout": 900,
-        })
-        run_tasks_in_parallel(startup_tasks, repo_dir, env)
-        print("✅ Morning startup seeding tasks completed successfully.\n")
+        elif lightsail_bootstrapped:
+            print("✅ [Delegation] Skipping duplicate bootstrap_dk_circa_tabs.py on Mac Studio (already bootstrapped by Lightsail julian).")
+        if not lightsail_bootstrapped:
+            pk_today_cmd = [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py")]
+            if dk_circa_skipped:
+                pk_today_cmd.append("--refresh-list")
+            startup_tasks.append({
+                "name": "Pikkit Import Today",
+                "cmd": pk_today_cmd,
+                "log": "pikkit_get_today.log",
+                "timeout": 900,
+            })
+        if startup_tasks:
+            run_tasks_in_parallel(startup_tasks, repo_dir, env)
+            print("✅ Morning startup seeding tasks completed successfully.\n")
 
         # Pikkit Search Backfill: Fill in missing game associations via Pikkit search
         backfill_script = os.path.join(repo_dir, "pikkit_backfill_search.py")
-        if os.path.isfile(backfill_script):
+        if os.path.isfile(backfill_script) and not (lightsail_bootstrapped or lightsail_backfilled):
             backfill_log = os.path.join(repo_dir, "pikkit_backfill_search.log")
             print("🔍 Running morning Pikkit Backfill Search for missing game associations...")
             backfill_cmd = [sys.executable, "-u", backfill_script]
@@ -367,10 +414,12 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                 print(f"✅ Morning Pikkit Backfill Search finished (logged to {os.path.basename(backfill_log)}).\n")
             except Exception as e:
                 print(f"⚠️ Warning: Morning Pikkit Backfill Search failed to execute: {e}\n")
+        elif lightsail_bootstrapped or lightsail_backfilled:
+            print("✅ [Delegation] Skipping morning Pikkit Backfill Search (already run by Lightsail).\n")
 
         # Archive tennis games lacking pk_id to sports.tennis
         archive_tennis_script = os.path.join(repo_dir, "archive_unlinked_tennis.py")
-        if os.path.isfile(archive_tennis_script):
+        if os.path.isfile(archive_tennis_script) and not lightsail_bootstrapped:
             print("🎾 Archiving tennis games without pk_id to sports.tennis...")
             try:
                 subprocess.run(
@@ -384,7 +433,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
 
         # Archive stale splits from todays_splits and aged Pikkit responses
         archive_splits_script = os.path.join(repo_dir, "archive_splits.py")
-        if os.path.isfile(archive_splits_script):
+        if os.path.isfile(archive_splits_script) and not lightsail_backfilled:
             print("📦 Running morning archival of stale todays_splits and Pikkit responses...")
             try:
                 subprocess.run(
@@ -725,7 +774,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "log": "monitor_jd.log",
             "channel": "vsin-nhl-ai-sorted",
         }
-        start_background_task(jd_task, repo_dir, env, slug="monitor_jd", max_age_sec=900)
+        start_background_task(jd_task, repo_dir, env, slug="monitor_jd", max_age_sec=3600)
 
     chao_script = os.path.join(repo_dir, "monitor_chao.py")
     if os.path.exists(chao_script):
@@ -737,7 +786,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "cmd": chao_cmd,
             "log": "monitor_chao.log",
         }
-        start_background_task(chao_task, repo_dir, env, slug="monitor_chao", max_age_sec=780)
+        start_background_task(chao_task, repo_dir, env, slug="monitor_chao", max_age_sec=2400)
 
     nba_live_scanner_script = os.path.join(repo_dir, "betsy_nba_live_scanner.py")
     if os.path.exists(nba_live_scanner_script):

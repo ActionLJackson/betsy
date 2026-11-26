@@ -639,6 +639,21 @@ def ops_studio_node_api(request):
         trigger_refresh = bool(body.get("trigger_refresh", False))
         return JsonResponse(_apply_local_vsin_control(paused=paused, trigger_refresh=trigger_refresh))
 
+    if mode == "watchdog_action" and request.method == "POST":
+        try:
+            body = json.loads(request.body.decode("utf-8") or "{}")
+        except Exception:
+            return JsonResponse({"ok": False, "error": "Invalid JSON"}, status=400)
+        try:
+            repo = str(_repo_dir())
+            if repo not in sys.path:
+                sys.path.insert(0, repo)
+            import watchdog_ai_agent
+            res = watchdog_ai_agent.execute_safe_action(body, target_host="mac_studio_primary", dry_run=False)
+            return JsonResponse(res)
+        except Exception as exc:
+            return JsonResponse({"action": body.get("action"), "status": "error", "detail": str(exc)}, status=500)
+
     if mode == "log":
         log_key = (request.GET.get("log") or "web_stdout").strip()
         lines = int(request.GET.get("lines") or 250)

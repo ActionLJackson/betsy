@@ -4211,18 +4211,117 @@ def _compute_opposite_fade_odds(orig_odds: int) -> int:
     return max(100, int(round(100.0 * (1.0 - p_opp) / p_opp)))
 
 
-def _net_units_for_outcome(won: bool, american_odds: int = -110) -> float:
+def _extract_specialist_stake_info(pick_text: str, expert_name: str = "") -> dict:
     """
-    Flat 1.00u risk sizing so `% ROI = (net_units / total_bets) * 100`:
-    - Loss: -1.00u
-    - Win at -110: +0.91u (`100 / 110`)
-    - Win at +180: +1.80u (`180 / 100`)
+    Extracts specialist unit/star stake multiplier (`1x`, `2x`, `3x`, `4x`, etc.):
+      - Dr. Chao / star-rated plays: `[1 Star]`/`1*` -> `1.0`, `[2 Stars]`/`2*` -> `2.0`, `[3 Stars]`/`3*` -> `3.0`, etc.
+      - Jonathan Davis (JD) / unit-sized plays: `[1u]` -> `1.0`, `[1.5u Play]` -> `1.5`, `[2u Play]`/`[2u SOG Parlay]` -> `2.0`,
+        `[3u Play]` -> `3.0`, `[4u Play]`/`[4u SOG Parlay]` -> `4.0`, etc.
+      - Default when unannotated: `1.0` unit (`1x`).
     """
+    pt = (pick_text or "").strip()
+    cohort = _classify_specialist_cohort(expert_name or "")
+    stake_u: Optional[float] = None
+    kind = "flat"
+
+    # 1. Explicit bracketed unit tag: `[4u SOG Parlay]`, `[3u Play]`, `[2u Play]`, `[1.5u Play]`, `[1u]`, `[3 Stars; 4u Play]`
+    for m_b in re.finditer(r"\[([^\]]+)\]", pt):
+        b_txt = m_b.group(1)
+        m_u = re.search(r"(?<![A-Za-z0-9.])(\d+(?:\.\d+)?)\s*(?:units?|u)\b", b_txt, re.IGNORECASE)
+        if m_u:
+            try:
+                val = float(m_u.group(1))
+                if 0.1 <= val <= 15.0:
+                    stake_u = val
+                    kind = "units"
+            except ValueError:
+                pass
+        if stake_u is None:
+            m_st = re.search(r"(?<![A-Za-z0-9.])(\d+(?:\.\d+)?)\s*(?:stars?|\*|★|⭐)", b_txt, re.IGNORECASE)
+            if m_st:
+                try:
+                    val = float(m_st.group(1))
+                    if 0.5 <= val <= 10.0:
+                        stake_u = val
+                        kind = "stars"
+                except ValueError:
+                    pass
+
+    # 2. Inline / trailing unit or star markers when no bracketed stake was matched
+    if stake_u is None:
+        m_inline_u = re.search(
+            r"(?:[\(\[–—\-]\s*|\s+)(\d+(?:\.\d+)?)\s*(?:units?|u)\b(?:\s*(?:play|parlay|sog\s+parlay))?\s*\)?\s*$",
+            pt,
+            re.IGNORECASE,
+        )
+        if m_inline_u:
+            try:
+                val = float(m_inline_u.group(1))
+                if 0.1 <= val <= 15.0:
+                    stake_u = val
+                    kind = "units"
+            except ValueError:
+                pass
+
+    if stake_u is None:
+        m_inline_st = re.search(r"(?<![A-Za-z0-9.+/-])(\d+(?:\.\d+)?)\s*(?:stars?\b|\*(?![A-Za-z0-9]))", pt, re.IGNORECASE)
+        if m_inline_st:
+            try:
+                val = float(m_inline_st.group(1))
+                if 1.0 <= val <= 5.0:
+                    stake_u = val
+                    kind = "stars"
+            except ValueError:
+                pass
+        else:
+            m_uni_st = re.search(r"(★{1,5}|⭐{1,5})", pt)
+            if m_uni_st:
+                stake_u = float(len(m_uni_st.group(1)))
+                kind = "stars"
+
+    if stake_u is None:
+        stake_u = 1.0
+        if cohort == "Dr. Chao":
+            kind = "stars"
+        elif cohort == "Jonathan Davis (JD)":
+            kind = "units"
+
+    u_clean_str = f"{stake_u:g}"
+    is_multi = stake_u > 1.001
+
+    if kind == "stars":
+        n_stars = max(1, min(5, int(round(stake_u))))
+        stars_ic = "⭐" * n_stars if is_multi else "★"
+        pill_lbl = f"{stars_ic} {u_clean_str}★ ({u_clean_str}x)" if is_multi else f"1★ (1u)"
+    elif kind == "units":
+        pill_lbl = f"🔥 {u_clean_str}u ({u_clean_str}x)" if is_multi else f"{u_clean_str}u"
+    else:
+        pill_lbl = f"🔥 {u_clean_str}u ({u_clean_str}x)" if is_multi else "1u"
+
+    return {
+        "units": round(float(stake_u), 2),
+        "is_multi_unit": is_multi,
+        "kind": kind,
+        "pill_label": pill_lbl,
+        "short_label": f"{u_clean_str}★" if kind == "stars" else f"{u_clean_str}u",
+        "risk_display": f"{stake_u:.2f}u",
+    }
+
+
+def _net_units_for_outcome(won: bool, american_odds: int = -110, stake_units: float = 1.0) -> float:
+    """
+    Stake-weighted net units won/lost (`1x`, `2x`, `3x`, `4x`, etc.) so
+    `% ROI = (sum_net_units / sum_stake_units_risked) * 100`:
+    - Loss: `-1.00u * stake_units`
+    - Win at -110: `+(100 / 110) * stake_units` (`+0.91u` at 1u, `+1.82u` at 2u, `+2.73u` at 3u)
+    - Win at +145: `+(145 / 100) * stake_units` (`+1.45u` at 1u, `+5.80u` at 4u)
+    """
+    stake = float(stake_units) if (stake_units is not None and stake_units > 0) else 1.0
     if not won:
-        return -1.0
+        return round(-stake, 2)
     if american_odds < 0:
-        return round(100.0 / max(100.0, float(abs(american_odds))), 2)
-    return round(float(american_odds) / 100.0, 2)
+        return round(stake * (100.0 / max(100.0, float(abs(american_odds)))), 2)
+    return round(stake * (float(american_odds) / 100.0), 2)
 
 
 def _format_signed_units(u: float) -> str:
@@ -4298,6 +4397,8 @@ def compute_specialist_confidence_booster() -> dict:
         fade_w = fade_l = 0
         rec_u = 0.0
         fade_u = 0.0
+        rec_risk_u = 0.0
+        fade_risk_u = 0.0
 
         for (
             exp, pt, is_prop, avg_s, gem_s, oai_s, res, g_date,
@@ -4310,6 +4411,10 @@ def compute_specialist_confidence_booster() -> dict:
             eff = float(avg_s) if avg_s is not None else (sum(scores) / len(scores))
             is_tonight = (latest_date is not None and g_date == latest_date)
             orig_odds = _parse_american_odds(pt or "", -110)
+            cohort = _classify_specialist_cohort(exp or "")
+            stake_info = _extract_specialist_stake_info(pt or "", exp or "")
+            stake_u = stake_info["units"]
+            is_jd_multi_lock = bool(cohort == "Jonathan Davis (JD)" and stake_u >= 2.0)
             g_health = health_map.get(int(sd_id)) if sd_id else None
             is_player_prop = _is_player_prop_pick(pt or "", bool(is_prop))
             # 10+ SIC health grade difference never-reverse lock applies ONLY to team plays, never player props
@@ -4317,8 +4422,8 @@ def compute_specialist_confidence_booster() -> dict:
             _, db_m = _resolve_clean_matchup_label(pt or "", away_team, home_team)
             is_fin_b = bool(is_fin) or str(g_status or "").lower() in ("final", "finished", "closed")
 
-            if eff >= 6.0 or (eff < 4.0 and is_10plus_lock):
-                # Never reverse any plays over 10+ SIC health grade difference
+            if eff >= 6.0 or is_jd_multi_lock or (eff < 4.0 and is_10plus_lock):
+                # Never reverse 10+ SIC health grade diff team plays or JD 2u+ multi-unit conviction plays
                 reg_u_win, _ = _check_ot_regulation_under_win(
                     pt or "", bool(is_prop), True, away_team, home_team, db_m,
                     away_sc, home_sc, away_reg_sc, home_reg_sc, is_ot, is_fin_b,
@@ -4326,12 +4431,14 @@ def compute_specialist_confidence_booster() -> dict:
                 won_play = True if reg_u_win else bool(res is True)
                 if won_play:
                     rec_w += 1
-                    rec_u += _net_units_for_outcome(True, orig_odds)
+                    rec_u += _net_units_for_outcome(True, orig_odds, stake_units=stake_u)
+                    rec_risk_u += stake_u
                     if is_tonight:
                         tonight_rec_w += 1
                 elif res is False:
                     rec_l += 1
-                    rec_u += _net_units_for_outcome(False, orig_odds)
+                    rec_u += _net_units_for_outcome(False, orig_odds, stake_units=stake_u)
+                    rec_risk_u += stake_u
                     if is_tonight:
                         tonight_rec_l += 1
             elif eff < 4.0:
@@ -4344,10 +4451,12 @@ def compute_specialist_confidence_booster() -> dict:
                 won_fade = True if reg_u_win_fade else bool(res is False)
                 if won_fade:
                     fade_w += 1
-                    fade_u += _net_units_for_outcome(True, opp_odds)
+                    fade_u += _net_units_for_outcome(True, opp_odds, stake_units=stake_u)
+                    fade_risk_u += stake_u
                 elif res is True:
                     fade_l += 1
-                    fade_u += _net_units_for_outcome(False, opp_odds)
+                    fade_u += _net_units_for_outcome(False, opp_odds, stake_units=stake_u)
+                    fade_risk_u += stake_u
 
         comb_w = rec_w + fade_w
         comb_l = rec_l + fade_l
@@ -4355,14 +4464,15 @@ def compute_specialist_confidence_booster() -> dict:
         fade_tot = fade_w + fade_l
         comb_tot = comb_w + comb_l
         comb_u = rec_u + fade_u
+        comb_risk_u = rec_risk_u + fade_risk_u
 
         rec_pct = (rec_w / rec_tot * 100.0) if rec_tot > 0 else 0.0
         fade_pct = (fade_w / fade_tot * 100.0) if fade_tot > 0 else 0.0
         comb_pct = (comb_w / comb_tot * 100.0) if comb_tot > 0 else 0.0
 
-        rec_roi_val = (rec_u / rec_tot * 100.0) if rec_tot > 0 else 0.0
-        fade_roi_val = (fade_u / fade_tot * 100.0) if fade_tot > 0 else 0.0
-        comb_roi_val = (comb_u / comb_tot * 100.0) if comb_tot > 0 else 0.0
+        rec_roi_val = (rec_u / rec_risk_u * 100.0) if rec_risk_u > 0 else 0.0
+        fade_roi_val = (fade_u / fade_risk_u * 100.0) if fade_risk_u > 0 else 0.0
+        comb_roi_val = (comb_u / comb_risk_u * 100.0) if comb_risk_u > 0 else 0.0
 
         all_rec_won_tonight = (tonight_rec_w >= 1 and tonight_rec_l == 0)
         is_performing_well = (
@@ -4762,7 +4872,12 @@ def _check_ot_regulation_under_win(
 def _clean_pick_display_text(pick_text: str) -> str:
     txt = (pick_text or "").strip()
     txt = re.sub(r"^BOLT\s*[\d.]+%\s*Edge\s*", "", txt, flags=re.IGNORECASE)
-    txt = re.sub(r"\s*\[\d+(?:\.\d+)?\s*(?:Star|Stars|u)\]\s*$", "", txt, flags=re.IGNORECASE)
+    txt = re.sub(
+        r"\s*\[[^\]]*\d+(?:\.\d+)?\s*(?:Stars?|units?|u)\b[^\]]*\]\s*$",
+        "",
+        txt,
+        flags=re.IGNORECASE,
+    )
     return txt.strip()
 
 
@@ -5263,6 +5378,7 @@ def _evaluate_row_derivative_pivot(
 
     # Grade Derivative against `sports.data` (including Regulation-Under = WIN on OT games!)
     deriv_won = None
+    deriv_margin = None
     deriv_score_display = ""
     is_ot_final = _is_genuine_ot_final(is_final, db_matches, away_sc, home_sc, away_reg_sc, home_reg_sc, is_overtime)
     if db_matches and away_sc is not None and home_sc is not None and is_final:
@@ -5275,9 +5391,11 @@ def _evaluate_row_derivative_pivot(
             team_reg_pts = (float(away_reg_sc) if r_side == "away" else float(home_reg_sc)) if is_ot_final else None
             if dkey == "tt_under" and team_reg_pts is not None and team_reg_pts < c_num and team_pts >= c_num:
                 deriv_won = True
+                deriv_margin = round(float(c_num) - team_reg_pts, 2)
                 deriv_score_display = f"{t_lbl}: {int(team_reg_pts)} reg pts (U {num_fmt} ✅ before OT; {pts_i} w/ OT)"
             elif team_pts != c_num:
                 deriv_won = (team_pts < c_num) if dkey == "tt_under" else (team_pts > c_num)
+                deriv_margin = round((float(c_num) - team_pts) if dkey == "tt_under" else (team_pts - float(c_num)), 2)
                 dir_short = "U" if dkey == "tt_under" else "O"
                 deriv_score_display = f"{t_lbl}: {pts_i} pts ({dir_short} {num_fmt})"
         elif dkey == "reg_60" and away_reg_sc is not None and home_reg_sc is not None:
@@ -5288,6 +5406,8 @@ def _evaluate_row_derivative_pivot(
                 ar = float(away_reg_sc)
                 hr = float(home_reg_sc)
                 deriv_won = (ar > hr) if pick_side == "away" else (hr > ar)
+                raw_reg_diff = (ar - hr) if pick_side == "away" else (hr - ar)
+                deriv_margin = round(raw_reg_diff - 0.5, 2)
                 deriv_score_display = f"Reg: {away_team} {int(ar)}, {home_team} {int(hr)}"
 
     tooltip_str = " | ".join(snippets[:3])
@@ -5297,12 +5417,16 @@ def _evaluate_row_derivative_pivot(
     return {
         "label": deriv_exact_line,
         "bet_type": deriv_bet_type,
+        "dkey": dkey,
+        "consensus_num": c_num,
+        "side": r_side,
         "shared_models": shared_models,
         "shared_models_str": " · ".join(shared_models),
         "model_count": len(shared_models),
         "deriv_ai_score": deriv_ai_score,
         "deriv_ai_score_str": f"{deriv_ai_score:.2f}",
         "deriv_won": deriv_won,
+        "deriv_margin": deriv_margin,
         "deriv_score_display": deriv_score_display,
         "neon_verified": neon_verified,
         "neon_rationale": neon_rationale,
@@ -5310,45 +5434,572 @@ def _evaluate_row_derivative_pivot(
     }
 
 
+_PROP_STAT_PARSE_RULES = (
+    (re.compile(r"\b(?:pra|pts\s*\+\s*reb\s*\+\s*ast|points\s*\+\s*rebounds\s*\+\s*assists)\b", re.I), "pts_reb_ast", "PRA"),
+    (re.compile(r"\b(?:p\+r|pr|pts\s*\+\s*reb|points\s*\+\s*rebounds)\b", re.I), "pts_reb", "PR"),
+    (re.compile(r"\b(?:p\+a|pa|pts\s*\+\s*ast|points\s*\+\s*assists)\b", re.I), "pts_ast", "PA"),
+    (re.compile(r"\b(?:r\+a|ra|reb\s*\+\s*ast|rebounds\s*\+\s*assists)\b", re.I), "reb_ast", "RA"),
+    (re.compile(r"\bpassing\s+yards\b|\bpass\s+yds\b", re.I), "passing_yards", "Pass Yds"),
+    (re.compile(r"\brushing\s+yards\b|\brush\s+yds\b", re.I), "rushing_yards", "Rush Yds"),
+    (re.compile(r"\breceiving\s+yards\b|\brec\s+yds\b", re.I), "receiving_yards", "Rec Yds"),
+    (re.compile(r"\breceiving\s+receptions\b|\breceptions\b", re.I), "receptions", "Rec"),
+    (re.compile(r"\b(?:3-?pt|threes|three\s+pointers)\b", re.I), "threes", "3PM"),
+    (re.compile(r"\bshots\s+on\s+goal\b|\bsog\b|\bshots\b", re.I), "shots", "SOG"),
+    (re.compile(r"\bsaves\b", re.I), "saves", "SV"),
+    (re.compile(r"\bstrikeouts\b|\bpitcher\s+ks\b", re.I), "strikeouts", "K"),
+    (re.compile(r"\bassists?\b", re.I), "assists", "AST"),
+    (re.compile(r"\brebounds?\b", re.I), "rebounds", "REB"),
+    (re.compile(r"\bpoints?\b", re.I), "points", "PTS"),
+    (re.compile(r"\bsteals?\b", re.I), "steals", "STL"),
+    (re.compile(r"\bblocks?\b", re.I), "blocks", "BLK"),
+)
+
+
+def _norm_prop_player_key(name: str) -> str:
+    s = re.sub(r"\b(jr|sr|ii|iii|iv|v)\b\.?", "", (name or "").lower())
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def _parse_prop_pick_signature(pick_text: str) -> Tuple[str, str, str, Optional[float], Optional[str]]:
+    """
+    Extracts `(player_display, canonical_stat_key, short_stat_unit, line_val, orig_dir)`
+    from a specialist player prop string such as:
+      - `'Luka Doncic (Los Angeles Lakers) O35.5 Points -110 [1 Star]'`
+      - `'Franz Wagner (Magic) OVER 6.5 [ Assists ] (-119)'`
+    """
+    clean = _clean_pick_display_text(pick_text or "")
+    player_disp = ""
+    m_pl = re.match(r"^([A-Za-z .'-]+?)\s*(?:\([^)]*\)|\b(?:OVER|UNDER|[OU]\d))", clean, re.I)
+    if m_pl:
+        player_disp = m_pl.group(1).strip()
+
+    orig_dir = None
+    line_val = None
+    m_ou = re.search(r"\b(OVER|UNDER)\s*\(?\s*(\d+(?:\.\d+)?)\s*\)?", clean, re.I)
+    if m_ou:
+        orig_dir = m_ou.group(1).upper()
+        line_val = float(m_ou.group(2))
+    else:
+        m_short = re.search(r"(?:^|\s)([OU])(\d+(?:\.\d+)?)\b", clean, re.I)
+        if m_short:
+            orig_dir = "OVER" if m_short.group(1).upper() == "O" else "UNDER"
+            line_val = float(m_short.group(2))
+
+    stat_key = ""
+    stat_short = "stat"
+    for rx, sk, s_lbl in _PROP_STAT_PARSE_RULES:
+        if rx.search(clean):
+            stat_key = sk
+            stat_short = s_lbl
+            break
+    return player_disp, stat_key, stat_short, line_val, orig_dir
+
+
+def _load_prop_actual_stats_lookup(raw_rows: list) -> Tuple[dict, dict]:
+    """
+    Bulk-loads graded `actual_stat` rows from `sports.pikkit_prop_markets` for player props
+    in `raw_rows`. Returns `(by_mid, by_game_player_stat)` cleanly inside an atomic savepoint
+    so minimal unit-test schemas without `pikkit_prop_markets` never error.
+    """
+    prop_mids = [int(r[0]) for r in raw_rows if r[0] is not None and _is_player_prop_pick(r[3] or "", bool(r[4]))]
+    prop_gids = list({int(r[13]) for r in raw_rows if r[13] is not None and int(r[13]) > 0 and _is_player_prop_pick(r[3] or "", bool(r[4]))})
+    if not prop_mids and not prop_gids:
+        return {}, {}
+
+    by_mid = {}
+    by_gps = {}
+    try:
+        with transaction.atomic(), connection.cursor() as cur:
+            cur.execute(
+                """
+                SELECT linked_mid, sports_data_id, player_name, stat_type, line_value, actual_stat
+                FROM sports.pikkit_prop_markets
+                WHERE actual_stat IS NOT NULL
+                  AND (linked_mid = ANY(%s) OR sports_data_id = ANY(%s))
+                """,
+                (prop_mids or [-1], prop_gids or [-1]),
+            )
+            for l_mid, gid, pl_name, st_type, l_val, act_st in cur.fetchall():
+                if act_st is None:
+                    continue
+                rec = {
+                    "actual_stat": float(act_st),
+                    "line_value": float(l_val) if l_val is not None else None,
+                    "player_name": pl_name or "",
+                    "stat_type": (st_type or "").lower().strip(),
+                }
+                if l_mid is not None:
+                    by_mid[int(l_mid)] = rec
+                if gid is not None and pl_name and st_type:
+                    key = (int(gid), _norm_prop_player_key(pl_name), (st_type or "").lower().strip())
+                    by_gps.setdefault(key, []).append(rec)
+    except Exception:
+        return {}, {}
+    return by_mid, by_gps
+
+
+def _format_num_clean(val: float) -> str:
+    return str(int(round(val))) if abs(val - round(val)) < 1e-6 else f"{val:.1f}"
+
+
+def _compute_graded_closeness_info(
+    pick_text: str,
+    is_prop: bool,
+    is_rec: bool,
+    effective_won: bool,
+    has_deriv: bool,
+    deriv_info: Optional[dict],
+    reg_under_won: bool,
+    sport_code: str,
+    away_team: Optional[str],
+    home_team: Optional[str],
+    db_matches: bool,
+    away_sc: Optional[float],
+    home_sc: Optional[float],
+    away_reg_sc: Optional[float],
+    home_reg_sc: Optional[float],
+    is_ot: Optional[bool],
+    is_final_bool: bool,
+    mid: Optional[int],
+    sd_id: Optional[int],
+    prop_by_mid: dict,
+    prop_by_gps: dict,
+    is_ai_flip: bool,
+) -> dict:
+    """
+    Computes the prominent Final Score display, exact signed cover/miss margin (`+` = won by,
+    `-` = missed by), human-readable closeness summary, and diverging bar-graph geometry (`50%` center).
+    """
+    clean = _clean_pick_display_text(pick_text or "")
+    low = clean.lower()
+    is_player_prop = _is_player_prop_pick(clean, bool(is_prop))
+
+    game_score_str = ""
+    tot_pts_val = None
+    if db_matches and away_sc is not None and home_sc is not None:
+        a_f, h_f = float(away_sc), float(home_sc)
+        tot_pts_val = a_f + h_f
+        ot_sfx = " (OT)" if is_ot else ""
+        game_score_str = f"{away_team} {_format_num_clean(a_f)}, {home_team} {_format_num_clean(h_f)}{ot_sfx}"
+
+    final_main = game_score_str
+    final_sub = ""
+    signed_margin: Optional[float] = None
+    unit_lbl = "pts"
+    scale_max = 18.0
+
+    sp_up = (sport_code or "").upper()
+    if sp_up in ("NHL", "SOC", "EPL", "MLS", "UCL"):
+        unit_lbl = "goals"
+        scale_max = 4.0
+    elif sp_up == "MLB":
+        unit_lbl = "runs"
+        scale_max = 4.5
+    elif sp_up in ("NFL", "CFB"):
+        scale_max = 17.0
+
+    # 1. Derivative Pivot with graded margin
+    if has_deriv and deriv_info and deriv_info.get("deriv_score_display"):
+        final_main = deriv_info["deriv_score_display"]
+        final_sub = game_score_str
+        if deriv_info.get("deriv_margin") is not None:
+            signed_margin = float(deriv_info["deriv_margin"])
+            if deriv_info.get("consensus_num"):
+                scale_max = max(6.0, min(22.0, float(deriv_info["consensus_num"]) * 0.16))
+
+    # 2. Player Prop (match exact actual_stat from pikkit_prop_markets when available)
+    elif is_player_prop:
+        pl_disp, st_key, st_short, p_line, p_orig_dir = _parse_prop_pick_signature(clean)
+        unit_lbl = st_short
+        pm_rec = None
+        if mid is not None and int(mid) in prop_by_mid:
+            cand = prop_by_mid[int(mid)]
+            if not st_key or cand["stat_type"] == st_key:
+                pm_rec = cand
+        if pm_rec is None and sd_id and pl_disp and st_key:
+            cands = prop_by_gps.get((int(sd_id), _norm_prop_player_key(pl_disp), st_key)) or []
+            if cands:
+                if p_line is not None:
+                    cands = sorted(cands, key=lambda c: abs((c["line_value"] or p_line) - p_line))
+                pm_rec = cands[0]
+
+        if pm_rec is not None:
+            act_val = pm_rec["actual_stat"]
+            eff_line = p_line if p_line is not None else pm_rec["line_value"]
+            disp_name = pl_disp or pm_rec["player_name"] or "Player"
+            if eff_line is not None:
+                final_main = f"{disp_name}: {_format_num_clean(act_val)} {st_short} (Line {_format_num_clean(eff_line)})"
+                scale_max = max(4.0, round(float(eff_line) * 0.40, 1))
+                if p_orig_dir in ("OVER", "UNDER"):
+                    eff_dir = p_orig_dir if is_rec else ("UNDER" if p_orig_dir == "OVER" else "OVER")
+                    signed_margin = round((eff_line - act_val) if eff_dir == "UNDER" else (act_val - eff_line), 2)
+            else:
+                final_main = f"{disp_name}: {_format_num_clean(act_val)} {st_short}"
+            final_sub = game_score_str
+
+    # 3. Full-Game / Team Markets (Total, Team Total, Spread, Moneyline)
+    elif db_matches and away_sc is not None and home_sc is not None and is_final_bool:
+        a_f, h_f = float(away_sc), float(home_sc)
+        is_period_specific = bool(re.search(r"\b(?:1h|1st\s*half|first\s*half|2h|2nd\s*half|1p|1st\s*period|period|1q|f5|first\s*5)\b", low))
+
+        if not is_period_specific:
+            is_tt = bool(re.search(r"\bteam\s*total\b|\btt\b", low))
+            m_ou = re.search(r"\b(OVER|UNDER)\s*\(?\s*(\d+(?:\.\d+)?)\s*\)?", clean, re.I)
+            if not m_ou:
+                m_ou_s = re.search(r"(?:^|\s)([OU])(\d+(?:\.\d+)?)\b", clean, re.I)
+                orig_dir = ("OVER" if m_ou_s.group(1).upper() == "O" else "UNDER") if m_ou_s else None
+                ou_line = float(m_ou_s.group(2)) if m_ou_s else None
+            else:
+                orig_dir = m_ou.group(1).upper()
+                ou_line = float(m_ou.group(2))
+
+            if orig_dir and ou_line is not None:
+                eff_dir = orig_dir if is_rec else ("UNDER" if orig_dir == "OVER" else "OVER")
+                if is_tt:
+                    side = _match_candidate_team_side(clean, away_team, home_team)
+                    if side in ("away", "home"):
+                        if reg_under_won and away_reg_sc is not None and home_reg_sc is not None:
+                            t_pts = float(away_reg_sc) if side == "away" else float(home_reg_sc)
+                        else:
+                            t_pts = a_f if side == "away" else h_f
+                        signed_margin = round((ou_line - t_pts) if eff_dir == "UNDER" else (t_pts - ou_line), 2)
+                else:
+                    if sp_up in ("NBA", "CBB", "WNBA"):
+                        scale_max = 25.0
+                    elif sp_up in ("NFL", "CFB"):
+                        scale_max = 21.0
+                    if reg_under_won and away_reg_sc is not None and home_reg_sc is not None:
+                        reg_tot = float(away_reg_sc) + float(home_reg_sc)
+                        final_main = f"{away_team} {int(away_reg_sc)}, {home_team} {int(home_reg_sc)} Reg"
+                        final_sub = f"Reg Tot {_format_num_clean(reg_tot)} vs {_format_num_clean(ou_line)} (OT Final {_format_num_clean(tot_pts_val)})"
+                        signed_margin = round(ou_line - reg_tot, 2)
+                    else:
+                        final_main = game_score_str
+                        final_sub = f"Total {_format_num_clean(tot_pts_val)} vs {_format_num_clean(ou_line)}"
+                        signed_margin = round((ou_line - tot_pts_val) if eff_dir == "UNDER" else (tot_pts_val - ou_line), 2)
+            else:
+                # Spread or Moneyline
+                no_odds = re.sub(r"\s+(?:MGM|DK|FD|FanDuel|DraftKings|and\s+HardRock)?\s*\(?[+-]\d{3,4}\)?\s*$", "", clean, flags=re.I).strip()
+                no_odds = re.sub(r"\s*\([+-]\d{3,4}\)", "", no_odds).strip()
+                subj = no_odds
+                m_vs = re.search(r"^(.+?)\s+(?:at|vs\.?)\s+(.+)$", no_odds, re.I)
+                if m_vs:
+                    subj = re.sub(r"^Money\s*Line\s*-\s*", "", m_vs.group(1), flags=re.I).strip()
+
+                orig_side = _match_candidate_team_side(subj, away_team, home_team)
+                if orig_side in ("away", "home"):
+                    eff_side = orig_side if is_rec else ("home" if orig_side == "away" else "away")
+                    is_ml = bool(re.search(r"\bmoney\s*line\b|\bml\b|\bto\s+win\b|\bin\s+regulation\b", low))
+                    m_sp = None if is_ml else re.search(r"\(?([+-]\d+(?:\.\d+)?)\)?", subj)
+                    if m_sp:
+                        orig_sp = float(m_sp.group(1))
+                        if abs(orig_sp) < 65:
+                            eff_sp = orig_sp if is_rec else -orig_sp
+                            t_diff = (a_f - h_f) if eff_side == "away" else (h_f - a_f)
+                            signed_margin = round(t_diff + eff_sp, 2)
+                    elif is_ml:
+                        if "in regulation" in low and away_reg_sc is not None and home_reg_sc is not None:
+                            ar_f, hr_f = float(away_reg_sc), float(home_reg_sc)
+                            raw_d = (ar_f - hr_f) if eff_side == "away" else (hr_f - ar_f)
+                            signed_margin = round(raw_d - 0.5 if raw_d == 0 else raw_d, 2)
+                        else:
+                            t_diff = (a_f - h_f) if eff_side == "away" else (h_f - a_f)
+                            signed_margin = round(t_diff, 2)
+
+    # Guard against sign contradiction on edge-case lines/pushes
+    if signed_margin is not None:
+        if (effective_won and signed_margin < 0) or ((not effective_won) and signed_margin > 0):
+            signed_margin = None
+
+    has_bar = signed_margin is not None
+    bar_left_pct = 50
+    bar_width_pct = 0
+    is_nailbiter = False
+    closeness_text = ""
+    flip_swing_note = ""
+
+    if signed_margin is not None:
+        abs_m = abs(signed_margin)
+        half_w = min(50, max(8, int(round((abs_m / max(1.0, scale_max)) * 50.0))))
+        if signed_margin >= 0:
+            bar_left_pct = 50
+            bar_width_pct = half_w
+        else:
+            bar_left_pct = 50 - half_w
+            bar_width_pct = half_w
+
+        sweat_thresh = 1.0 if (is_player_prop or unit_lbl in ("goals", "runs")) else 2.0
+        is_nailbiter = abs_m <= sweat_thresh
+        m_fmt = f"{signed_margin:+g}" if abs(signed_margin - round(signed_margin, 1)) < 1e-6 else f"{signed_margin:+.1f}"
+
+        if effective_won:
+            if is_nailbiter:
+                closeness_text = f"😅 Sweat Win ({m_fmt} {unit_lbl})"
+            else:
+                closeness_text = f"Covered by {m_fmt} {unit_lbl}"
+        else:
+            if is_nailbiter:
+                closeness_text = f"💔 Hook / Near Miss ({m_fmt} {unit_lbl})"
+            else:
+                closeness_text = f"Missed by {m_fmt} {unit_lbl}"
+
+        if is_ai_flip and not has_deriv:
+            opp_fmt = f"{-signed_margin:+g}" if abs(signed_margin - round(signed_margin, 1)) < 1e-6 else f"{-signed_margin:+.1f}"
+            if effective_won:
+                flip_swing_note = f"Orig missed ({opp_fmt}) → Flip won ({m_fmt} {unit_lbl})"
+            else:
+                flip_swing_note = f"Orig covered ({opp_fmt}) → Flip missed ({m_fmt} {unit_lbl})"
+
+    return {
+        "final_score_main": final_main,
+        "final_score_sub": final_sub,
+        "signed_margin": signed_margin,
+        "has_margin_bar": has_bar,
+        "bar_left_pct": bar_left_pct,
+        "bar_width_pct": bar_width_pct,
+        "is_nailbiter": is_nailbiter,
+        "closeness_text": closeness_text,
+        "flip_swing_note": flip_swing_note,
+    }
+
+
+def _should_show_today_yesterday_option(now_et: datetime) -> bool:
+    """
+    'Today + Yesterday' pill only appears after 5:00 PM ET on Saturday/Sunday
+    (`weekday() in (5, 6)`) and after 9:00 PM ET on weekdays (`Monday..Friday`).
+    """
+    if now_et.weekday() in (5, 6):
+        return now_et.hour >= 17
+    return now_et.hour >= 21
+
+
+def _load_board_composites_for_gids(game_ids: list, health_grade_map: dict) -> dict:
+    """
+    Bulk-loads `sports.data` rows for `game_ids` and computes two-sided directional
+    4-Factor Betsy Composite Scores `[B]` (`compute_market_composite_score`) inside
+    an atomic savepoint so minimal unit-test tables degrade cleanly without error.
+    """
+    clean_ids = [int(g) for g in game_ids if g is not None and int(g) > 0]
+    if not clean_ids:
+        return {}
+    out = {}
+    try:
+        from .board import normalize_board_row, compute_market_composite_score
+        with transaction.atomic(), connection.cursor() as cur:
+            cur.execute("SELECT * FROM sports.data WHERE id = ANY(%s)", (clean_ids,))
+            cols = [d[0] for d in cur.description]
+            raw_dicts = [dict(zip(cols, row)) for row in cur.fetchall()]
+        for dd in raw_dicts:
+            gid = int(dd["id"])
+            nr = normalize_board_row(dd)
+            h_info = health_grade_map.get(gid)
+            if h_info and h_info.get("away_overall") is not None and h_info.get("home_overall") is not None:
+                nr["health_diff"] = h_info["away_overall"] - h_info["home_overall"]
+            for m in nr.get("markets") or []:
+                compute_market_composite_score(nr, m)
+            out[gid] = nr
+    except Exception:
+        return {}
+    return out
+
+
+def _resolve_directional_composite_info(
+    board_row: Optional[dict],
+    pick_text: str,
+    is_prop: bool,
+    is_rec: bool,
+    has_deriv: bool,
+    deriv_info: Optional[dict],
+    away_team: Optional[str],
+    home_team: Optional[str],
+) -> Optional[dict]:
+    """
+    Computes the Directional Composite Score `[B]` oriented to the exact side/direction
+    Betsy places — across Spread, Moneyline, Total, Derivative Pivots, AND Player Props
+    (via game-flow blend `0.65 * Total [B] + 0.35 * Side [B]`).
+    """
+    if not board_row:
+        return None
+    mkts = {m["key"]: m for m in (board_row.get("markets") or [])}
+    clean = _clean_pick_display_text(pick_text or "")
+    low = clean.lower()
+    is_pprop = _is_player_prop_pick(clean, bool(is_prop))
+
+    def _side_score(mkey: str, skey: str) -> Optional[int]:
+        m = mkts.get(mkey)
+        if not m or not m.get("sources"):
+            return None
+        sc = (m.get("side_composites") or {}).get(skey)
+        if not sc or sc.get("score") is None:
+            return None
+        return int(sc["score"])
+
+    b_val: Optional[float] = None
+    mode_lbl = ""
+
+    # 1. Derivative Pivot
+    if has_deriv and deriv_info:
+        dk = deriv_info.get("dkey") or ""
+        if dk in ("tt_under", "tt_over", "1h_under", "1h_over"):
+            sk = "under" if "under" in dk else "over"
+            b_val = _side_score("total", sk)
+            mode_lbl = f"Total {sk.upper()}"
+        elif dk in ("1h_spread", "reg_60", "ml_pivot") and deriv_info.get("side") in ("away", "home"):
+            s_pick = deriv_info["side"]
+            b_val = _side_score("spread", s_pick) or _side_score("moneyline", s_pick)
+            mode_lbl = f"Side {s_pick.upper()}"
+
+    # 2. Player Prop -> Directional Game-Flow Composite [B]
+    elif is_pprop:
+        _, _, _, _, p_orig_dir = _parse_prop_pick_signature(clean)
+        p_orig_dir = p_orig_dir or "OVER"
+        eff_dir = p_orig_dir if is_rec else ("UNDER" if p_orig_dir == "OVER" else "OVER")
+        tot_sk = "over" if eff_dir == "OVER" else "under"
+        t_b = _side_score("total", tot_sk)
+
+        m_tm = re.search(r"\(([^)]+)\)", clean)
+        pside = _match_candidate_team_side(m_tm.group(1), away_team, home_team) if m_tm else None
+        s_b = None
+        if pside in ("away", "home"):
+            eff_pside = pside if eff_dir == "OVER" else ("home" if pside == "away" else "away")
+            s_b = _side_score("spread", eff_pside) or _side_score("moneyline", eff_pside)
+
+        if t_b is not None and s_b is not None:
+            b_val = round(0.65 * t_b + 0.35 * s_b, 1)
+            mode_lbl = f"Prop Game-Flow ({eff_dir})"
+        elif t_b is not None:
+            b_val = float(t_b)
+            mode_lbl = f"Game Total {eff_dir}"
+        elif s_b is not None:
+            b_val = float(s_b)
+            mode_lbl = "Team Side Flow"
+
+    # 3. Full-Game / Team Markets
+    else:
+        m_ou = re.search(r"\b(OVER|UNDER)\s*\(?\s*(\d+(?:\.\d+)?)\s*\)?", clean, re.I)
+        m_ous = None if m_ou else re.search(r"(?:^|\s)([OU])(\d+(?:\.\d+)?)\b", clean, re.I)
+        orig_ou = m_ou.group(1).upper() if m_ou else (("OVER" if m_ous.group(1).upper() == "O" else "UNDER") if m_ous else None)
+        if orig_ou in ("OVER", "UNDER"):
+            eff_ou = orig_ou if is_rec else ("UNDER" if orig_ou == "OVER" else "OVER")
+            sk = "over" if eff_ou == "OVER" else "under"
+            b_val = _side_score("total", sk)
+            mode_lbl = f"Total {eff_ou}"
+        else:
+            no_o = re.sub(r"\s*\([+-]\d{3,4}\)", "", clean)
+            m_v = re.search(r"^(.+?)\s+(?:at|vs\.?)\s+(.+)$", no_o, re.I)
+            subj = re.sub(r"^Money\s*Line\s*-\s*", "", m_v.group(1), flags=re.I).strip() if m_v else no_o
+            oside = _match_candidate_team_side(subj, away_team, home_team)
+            if oside in ("away", "home"):
+                eff_side = oside if is_rec else ("home" if oside == "away" else "away")
+                is_ml = bool(re.search(r"\bmoney\s*line\b|\bml\b|\bin\s+regulation\b", low))
+                pref = ("moneyline", "spread") if is_ml else ("spread", "moneyline")
+                for mk in pref:
+                    cand_b = _side_score(mk, eff_side)
+                    if cand_b is not None:
+                        b_val = float(cand_b)
+                        mode_lbl = f"{mk.title()} ({away_team if eff_side == 'away' else home_team})"
+                        break
+
+    if b_val is None:
+        return None
+
+    b_int = int(round(b_val))
+    # Backtested sweetspots: Props Dir [B] >= 30 (67.5%, +30.4% ROI); Team Dir [B] >= 50 (60.0%, +14.8% ROI)
+    is_strong = (b_val >= 30.0) if is_pprop else (b_val >= 50.0)
+    pill_lbl = f"[B {b_int}] Flow" if is_pprop else f"[B {b_int}]"
+    tip = (
+        f"Directional Composite {pill_lbl} ({mode_lbl}): "
+        + (
+            "Clears Prop Game-Flow [B >= 30] sweetspot (67.5% win, +30.4% ROI since inception)"
+            if (is_pprop and is_strong)
+            else (
+                "Clears Team Market [B >= 50] alignment sweetspot (60.0% win, +14.8% ROI)"
+                if is_strong
+                else "Directional board split/RLM composite oriented to this action"
+            )
+        )
+    )
+    return {
+        "score": round(float(b_val), 1),
+        "score_int": b_int,
+        "is_strong": is_strong,
+        "is_prop_flow": is_pprop,
+        "pill_label": pill_lbl,
+        "tooltip": tip,
+    }
+
+
 @login_required
 def gpt_plays_fades(request):
     """
     Betsy GPT Plays & Fades (/betsy/gpt-plays-fades/):
-    1. ~7-Day Specialist AI Confidence Booster summary with % ROI & Net Units Won.
+    1. Specialist AI Confidence Booster summary across Today, Today+Yesterday (after 5pm Sat/Sun
+       or 9pm weekdays), 3d, 7d, 14d, and 30d with % ROI & Net Units Won.
     2. Active & Next Qualified Plays + T-30m Upcoming Queue ("what are the next ones gonna be").
-    3. Chronological Date-Ordered Ledger listing:
-       Date & Game | Bet Type | Exact Spread / Line | Units Won/Lost | AI Score (-> Analysis),
-       highlighting shared Derivative Pivots, Derivative Scores, and `🪄 Loss Turned Into a Win!` saves.
+    3. Ledger sortable by Date, Directional Composite `[B]`, or AI / Fade Conviction.
     """
     if is_free_user(request.user, request):
         return render(request, "sports/beta_access.html")
     if is_public_paid_request(request):
         return redirect("betsy_picks")
 
-    raw_days = (request.GET.get("days") or "7").strip()
-    days_choices = [("7", "Last 7 Days"), ("14", "Last 14 Days"), ("30", "Last 30 Days")]
-    selected_days = raw_days if raw_days in {"7", "14", "30"} else "7"
-    days_int = int(selected_days)
+    try:
+        from zoneinfo import ZoneInfo
+        ny_tz = ZoneInfo("America/New_York")
+        now_et_naive = datetime.now(ny_tz).replace(tzinfo=None)
+    except Exception:
+        ny_tz = None
+        now_et_naive = datetime.now()
+
+    show_today_yesterday = _should_show_today_yesterday_option(now_et_naive)
+    days_choices = [("today", "Today")]
+    if show_today_yesterday:
+        days_choices.append(("today_yesterday", "Today + Yesterday"))
+    days_choices.extend([
+        ("3", "Last 3 Days"),
+        ("7", "Last 7 Days"),
+        ("14", "Last 14 Days"),
+        ("30", "Last 30 Days"),
+    ])
+
+    raw_days = (request.GET.get("days") or "7").strip().lower()
+    valid_days = {"today", "today_yesterday", "3", "7", "14", "30"}
+    selected_days = raw_days if raw_days in valid_days else "7"
+    if selected_days == "today_yesterday" and not show_today_yesterday and ("today_yesterday", "Today + Yesterday") not in days_choices:
+        # Keep active pill visible if explicitly linked via URL query string
+        days_choices.insert(1, ("today_yesterday", "Today + Yesterday"))
+
+    today_et_date = now_et_naive.date()
+    yesterday_et_date = today_et_date - timedelta(days=1)
+
+    if selected_days == "today":
+        sql_lookback_days = 2
+        window_prose = "Today"
+        window_short = "Today"
+        ledger_heading = "Today's Graded Plays & Fades Ledger"
+    elif selected_days == "today_yesterday":
+        sql_lookback_days = 3
+        window_prose = "Today + Yesterday"
+        window_short = "Today+Yday"
+        ledger_heading = "Today + Yesterday Graded Plays & Fades Ledger"
+    else:
+        sql_lookback_days = int(selected_days)
+        window_prose = f"Last {sql_lookback_days} days"
+        window_short = f"{sql_lookback_days}d"
+        ledger_heading = f"{sql_lookback_days}-Day Graded Plays & Fades Ledger"
 
     selected_type = (request.GET.get("type") or "all").strip().lower()
     if selected_type not in {"all", "rec", "fade", "pivot"}:
         selected_type = "all"
 
     selected_sort = (request.GET.get("sort") or "date_desc").strip().lower()
-    if selected_sort not in {"date_desc", "date_asc"}:
+    if selected_sort not in {"date_desc", "date_asc", "composite_desc", "ai_desc"}:
         selected_sort = "date_desc"
 
     selected_sport = (request.GET.get("sport") or "ALL").strip().upper()
     selected_cohort = (request.GET.get("cohort") or "ALL").strip()
 
     confidence_booster = compute_specialist_confidence_booster()
-
-    try:
-        from zoneinfo import ZoneInfo
-        ny_tz = ZoneInfo("America/New_York")
-        now_et_naive = datetime.now(ny_tz).replace(tzinfo=None)
-    except Exception:
-        now_et_naive = datetime.now()
 
     raw_rows = []
     db_error = ""
@@ -5374,18 +6025,22 @@ def gpt_plays_fades(request):
                 )
                 ORDER BY COALESCE(d.date, p.created_at) DESC, p.mid DESC
                 """,
-                (str(days_int),),
+                (str(sql_lookback_days),),
             )
             raw_rows = cur.fetchall()
     except Exception as exc:
         db_error = f"Unable to load Betsy GPT Plays & Fades: {exc}"
 
     # Restrict strictly to selective specialists (blocks Jensen Lewis, Dustin Swedelson, etc.)
-    raw_rows = [r for r in raw_rows if _is_selective_specialist_capper(r[2])]
+    distinct_exps = {r[2] for r in raw_rows if r[2]}
+    allowed_exps = {e for e in distinct_exps if _is_selective_specialist_capper(e)}
+    raw_rows = [r for r in raw_rows if r[2] in allowed_exps]
 
     all_sd_ids = list({int(r[13]) for r in raw_rows if r[13] is not None and int(r[13]) > 0})
     health_grade_map = _load_game_health_grade_map(all_sd_ids)
+    board_comp_map = _load_board_composites_for_gids(all_sd_ids, health_grade_map)
     chao_10plus_edges = _load_upcoming_chao_10plus_edges()
+    prop_by_mid, prop_by_gps = _load_prop_actual_stats_lookup(raw_rows)
 
     try:
         repo_dir = Path(__file__).resolve().parent.parent.parent
@@ -5403,17 +6058,21 @@ def gpt_plays_fades(request):
     graded_banner_rows = []
     sport_counts = {}
     cohort_stats = {
-        "Dr. Chao": {"w": 0, "l": 0, "u": 0.0, "active": 0},
-        "Jonathan Davis (JD)": {"w": 0, "l": 0, "u": 0.0, "active": 0},
-        "VSiN Specialists": {"w": 0, "l": 0, "u": 0.0, "active": 0},
+        "Dr. Chao": {"w": 0, "l": 0, "u": 0.0, "risk_u": 0.0, "active": 0},
+        "Jonathan Davis (JD)": {"w": 0, "l": 0, "u": 0.0, "risk_u": 0.0, "active": 0},
+        "VSiN Specialists": {"w": 0, "l": 0, "u": 0.0, "risk_u": 0.0, "active": 0},
     }
     window_rec_w = window_rec_l = 0
     window_fade_w = window_fade_l = 0
     window_rec_u = 0.0
     window_fade_u = 0.0
+    window_rec_risk_u = 0.0
+    window_fade_risk_u = 0.0
     window_pivot_total = 0
     window_magic_saves = 0
     window_facepalm_pivots = 0
+    window_flip_wins = 0
+    window_flip_losses = 0
 
     for r in raw_rows:
         (
@@ -5429,6 +6088,9 @@ def gpt_plays_fades(request):
 
         sport_code = _normalize_booster_sport(sp_raw, pick_text or "")
         cohort = _classify_specialist_cohort(expert_name or "")
+        stake_info = _extract_specialist_stake_info(pick_text or "", expert_name or "")
+        stake_u = stake_info["units"]
+        is_jd_multi_lock = bool(cohort == "Jonathan Davis (JD)" and stake_u >= 2.0)
         matchup_label, db_matches = _resolve_clean_matchup_label(pick_text or "", away_team, home_team)
         clean_pick = _clean_pick_display_text(pick_text or "")
 
@@ -5458,9 +6120,9 @@ def gpt_plays_fades(request):
 
         g_dt_naive = None
         if isinstance(game_dt, datetime):
-            g_dt_naive = game_dt.replace(tzinfo=None) if game_dt.tzinfo else game_dt
+            g_dt_naive = game_dt.astimezone(ny_tz).replace(tzinfo=None) if (game_dt.tzinfo and ny_tz) else game_dt.replace(tzinfo=None)
         elif isinstance(created_at, datetime):
-            g_dt_naive = created_at.replace(tzinfo=None) if created_at.tzinfo else created_at
+            g_dt_naive = created_at.astimezone(ny_tz).replace(tzinfo=None) if (created_at.tzinfo and ny_tz) else created_at.replace(tzinfo=None)
 
         time_display = ""
         date_short = ""
@@ -5502,15 +6164,17 @@ def gpt_plays_fades(request):
             if not is_upcoming_or_live:
                 continue
 
-            cohort_stats.setdefault(cohort, {"w": 0, "l": 0, "u": 0.0, "active": 0})
+            cohort_stats.setdefault(cohort, {"w": 0, "l": 0, "u": 0.0, "risk_u": 0.0, "active": 0})
             cohort_stats[cohort]["active"] += 1
 
-            # Qualifies if AI >= 6.0, AI < 4.0, OR Dr. Chao on a 10+ SIC grade-diff game!
+            # Qualifies if AI >= 6.0, AI < 4.0, JD 2u+ Multi-Unit Play, OR Dr. Chao on a 10+ SIC grade-diff game!
             chao_10plus_featured = (cohort == "Dr. Chao" and is_10plus_grade_diff and eff_score is not None)
-            if eff_score is not None and (eff_score >= 6.0 or eff_score < 4.0 or chao_10plus_featured):
-                # NEVER reverse any plays over 10+ SIC grade difference!
+            jd_multi_featured = (is_jd_multi_lock and eff_score is not None)
+            if eff_score is not None and (eff_score >= 6.0 or eff_score < 4.0 or chao_10plus_featured or jd_multi_featured):
+                # NEVER reverse any plays over 10+ SIC grade difference or JD 2u+ multi-unit conviction!
                 no_reverse_10plus = bool(is_10plus_grade_diff and eff_score < 6.0)
-                is_rec = True if is_10plus_grade_diff else (eff_score >= 6.0)
+                no_reverse_jd_multi = bool(is_jd_multi_lock and eff_score < 6.0)
+                is_rec = True if (is_10plus_grade_diff or is_jd_multi_lock) else (eff_score >= 6.0)
                 bet_type, exact_spread, _ = _extract_bet_type_and_exact_spread(
                     pick_text or "", bool(is_prop), is_rec, away_team, home_team
                 )
@@ -5522,8 +6186,15 @@ def gpt_plays_fades(request):
                     is_overtime=bool(is_ot),
                 )
                 primary_ai_str = deriv_info["deriv_ai_score_str"] if deriv_info else f"{eff_score:.2f}"
+                act_comp = _resolve_directional_composite_info(
+                    board_comp_map.get(int(sd_id)) if (sd_id and int(sd_id) > 0) else None,
+                    pick_text or "", bool(is_prop), is_rec, bool(deriv_info), deriv_info, away_team, home_team,
+                )
+                act_ai_conv = float(deriv_info["deriv_ai_score"]) if deriv_info else (float(eff_score) if is_rec else (10.0 - float(eff_score)))
                 if no_reverse_10plus:
                     play_badge = f"🩺🔒 10+ GRADE LOCK (Δ {grade_diff_val:.1f} — NEVER REVERSED)"
+                elif no_reverse_jd_multi:
+                    play_badge = f"🏒🔥 JD {stake_u:g}u CONVICTION PLAY (NEVER REVERSED)"
                 elif is_rec:
                     play_badge = "🟢 GPT PLAY (AI ≥ 6.0)"
                 else:
@@ -5533,6 +6204,10 @@ def gpt_plays_fades(request):
                     "sport": sport_code,
                     "expert": expert_name or "Specialist",
                     "cohort": cohort,
+                    "stake_units": stake_u,
+                    "stake_is_multi": stake_info["is_multi_unit"],
+                    "stake_pill": stake_info["pill_label"],
+                    "stake_risk_display": stake_info["risk_display"],
                     "is_prop": bool(is_prop),
                     "matchup": matchup_label,
                     "time_display": time_display,
@@ -5542,8 +6217,13 @@ def gpt_plays_fades(request):
                     "play_type": "rec" if is_rec else "fade",
                     "play_badge": play_badge,
                     "no_reverse_10plus": no_reverse_10plus,
+                    "is_jd_multi_lock": is_jd_multi_lock,
                     "is_10plus_grade_diff": is_10plus_grade_diff,
                     "health_pill": health_pill,
+                    "dir_comp": act_comp,
+                    "comp_sort_val": act_comp["score"] if act_comp else -1.0,
+                    "comp_strong_flag": 1 if (act_comp and act_comp["is_strong"]) else 0,
+                    "ai_conv_val": act_ai_conv,
                     "bet_type": deriv_info["bet_type"] if deriv_info else bet_type,
                     "action_text": deriv_info["label"] if deriv_info else exact_spread,
                     "base_exact_spread": exact_spread,
@@ -5566,6 +6246,8 @@ def gpt_plays_fades(request):
                 )
                 if is_10plus_grade_diff:
                     fade_spread = f"🔒 Never Reverse (Δ {grade_diff_val:.1f} ≥ 10 Grade Diff)"
+                elif is_jd_multi_lock:
+                    fade_spread = f"🔒 Never Reverse (JD {stake_u:g}u Conviction Play)"
                 deriv_q = _evaluate_row_derivative_pivot(
                     pick_text or "", bool(is_prop), providers, eff_score, True,
                     away_team, home_team, db_matches, away_sc, home_sc, away_reg_sc, home_reg_sc, False,
@@ -5587,12 +6269,15 @@ def gpt_plays_fades(request):
                     "sport": sport_code,
                     "expert": expert_name or "Specialist",
                     "cohort": cohort,
+                    "stake_units": stake_u,
+                    "stake_is_multi": stake_info["is_multi_unit"],
+                    "stake_pill": stake_info["pill_label"],
                     "bet_type": deriv_q["bet_type"] if deriv_q else bet_type_q,
                     "matchup": matchup_label,
                     "time_display": time_display,
                     "orig_pick": deriv_q["label"] if deriv_q else rec_spread,
                     "potential_fade": fade_spread,
-                    "no_reverse_10plus": is_10plus_grade_diff,
+                    "no_reverse_10plus": is_10plus_grade_diff or is_jd_multi_lock,
                     "health_pill": health_pill,
                     "status_tag": status_tag,
                     "is_scored_neutral": is_scored_neutral,
@@ -5603,13 +6288,22 @@ def gpt_plays_fades(request):
                 })
             continue
 
-        # 2. Graded -> Counted in Banner (`eff_score >= 6.0` Play or `eff_score < 4.0` Fade;
-        #    NEVER reverse any play with 10+ SIC Health Grade difference!)
-        if eff_score is None or (4.0 <= eff_score < 6.0):
+        # 2. Graded -> Counted in Banner (`eff_score >= 6.0` Play, `eff_score < 4.0` Fade, or `JD >= 2u` Multi-Unit Play;
+        #    NEVER reverse any play with 10+ SIC Health Grade difference or JD >= 2u!)
+        if eff_score is None or ((4.0 <= eff_score < 6.0) and not is_jd_multi_lock):
             continue
 
+        # Enforce exact Eastern calendar date bounds when `Today` or `Today + Yesterday` is selected
+        if selected_days == "today":
+            if g_dt_naive is None or g_dt_naive.date() != today_et_date:
+                continue
+        elif selected_days == "today_yesterday":
+            if g_dt_naive is None or not (yesterday_et_date <= g_dt_naive.date() <= today_et_date):
+                continue
+
         no_reverse_10plus = bool(is_10plus_grade_diff and eff_score < 4.0)
-        is_rec = True if no_reverse_10plus else (eff_score >= 6.0)
+        no_reverse_jd_multi = bool(is_jd_multi_lock and eff_score < 6.0)
+        is_rec = True if (no_reverse_10plus or is_jd_multi_lock) else (eff_score >= 6.0)
 
         reg_under_won, reg_under_note = _check_ot_regulation_under_win(
             pick_text or "", bool(is_prop), is_rec, away_team, home_team, db_matches,
@@ -5623,7 +6317,7 @@ def gpt_plays_fades(request):
         base_bet_type, base_exact_spread, base_eff_odds = _extract_bet_type_and_exact_spread(
             pick_text or "", bool(is_prop), is_rec, away_team, home_team
         )
-        base_units = _net_units_for_outcome(base_action_won, base_eff_odds)
+        base_units = _net_units_for_outcome(base_action_won, base_eff_odds, stake_units=stake_u)
 
         deriv_info = _evaluate_row_derivative_pivot(
             pick_text or "", bool(is_prop), providers, eff_score, is_rec,
@@ -5642,7 +6336,7 @@ def gpt_plays_fades(request):
         # If a Derivative Pivot was graded against the box score, use the Derivative outcome & score!
         if has_deriv and deriv_info["deriv_won"] is not None:
             effective_won = bool(deriv_info["deriv_won"])
-            effective_units = _net_units_for_outcome(effective_won, -110)
+            effective_units = _net_units_for_outcome(effective_won, -110, stake_units=stake_u)
             if (not base_action_won) and effective_won:
                 magic_turnaround = True
                 window_magic_saves += 1
@@ -5659,21 +6353,39 @@ def gpt_plays_fades(request):
             else:
                 window_rec_l += 1
             window_rec_u += effective_units
+            window_rec_risk_u += stake_u
             play_type_key = "rec"
-            type_label = f"🩺🔒 10+ LOCK (Δ{grade_diff_val:.1f})" if no_reverse_10plus else "🟢 PLAY (≥6.0)"
+            if no_reverse_10plus:
+                type_label = f"🩺🔒 10+ LOCK (Δ{grade_diff_val:.1f})"
+            elif no_reverse_jd_multi:
+                type_label = f"🏒🔥 JD {stake_u:g}u PLAY"
+            else:
+                type_label = "🟢 PLAY (≥6.0)"
         else:
             if effective_won:
                 window_fade_w += 1
             else:
                 window_fade_l += 1
             window_fade_u += effective_units
+            window_fade_risk_u += stake_u
             play_type_key = "fade"
             type_label = "🔴 FADE (<4.0)"
 
-        cohort_stats.setdefault(cohort, {"w": 0, "l": 0, "u": 0.0, "active": 0})
+        cohort_stats.setdefault(cohort, {"w": 0, "l": 0, "u": 0.0, "risk_u": 0.0, "active": 0})
         cohort_stats[cohort]["w" if effective_won else "l"] += 1
         cohort_stats[cohort]["u"] += effective_units
+        cohort_stats[cohort]["risk_u"] += stake_u
         sport_counts[sport_code] = sport_counts.get(sport_code, 0) + 1
+
+        is_betsygpt_flip = bool(play_type_key == "fade" and not has_deriv)
+        betsygpt_flip_win = bool(is_betsygpt_flip and effective_won)
+        betsygpt_flip_loss = bool(is_betsygpt_flip and (not effective_won))
+        flip_caused_win = bool(betsygpt_flip_win or magic_turnaround)
+        flip_caused_loss = bool(betsygpt_flip_loss or facepalm_turnaround)
+        if flip_caused_win:
+            window_flip_wins += 1
+        elif flip_caused_loss:
+            window_flip_losses += 1
 
         if selected_type == "rec" and play_type_key != "rec":
             continue
@@ -5695,11 +6407,52 @@ def gpt_plays_fades(request):
             else orig_score_display
         )
 
+        closeness_info = _compute_graded_closeness_info(
+            pick_text=pick_text or "",
+            is_prop=bool(is_prop),
+            is_rec=is_rec,
+            effective_won=effective_won,
+            has_deriv=has_deriv,
+            deriv_info=deriv_info,
+            reg_under_won=reg_under_won,
+            sport_code=sport_code,
+            away_team=away_team,
+            home_team=home_team,
+            db_matches=db_matches,
+            away_sc=away_sc,
+            home_sc=home_sc,
+            away_reg_sc=away_reg_sc,
+            home_reg_sc=home_reg_sc,
+            is_ot=is_ot,
+            is_final_bool=is_final_bool,
+            mid=mid,
+            sd_id=sd_id,
+            prop_by_mid=prop_by_mid,
+            prop_by_gps=prop_by_gps,
+            is_ai_flip=(is_betsygpt_flip or has_deriv),
+        )
+
+        dir_comp_info = _resolve_directional_composite_info(
+            board_comp_map.get(int(sd_id)) if (sd_id and int(sd_id) > 0) else None,
+            pick_text or "", bool(is_prop), is_rec, has_deriv, deriv_info, away_team, home_team,
+        )
+        # Calibrated AI conviction: `< 4.0` Fades monotonically climb as AI drops (58.5% -> 66.7% -> 69.2%),
+        # so `10 - eff_score` ranks deep fades (`< 3.0` -> `7.0+`) at the top alongside high-conviction plays!
+        ai_conv_val = float(deriv_info["deriv_ai_score"]) if has_deriv else (
+            float(eff_score) if is_rec else (10.0 - float(eff_score))
+        )
+
         graded_banner_rows.append({
             "mid": mid,
             "sport": sport_code,
             "expert": expert_name or "Specialist",
             "cohort": cohort,
+            "stake_units": stake_u,
+            "stake_is_multi": stake_info["is_multi_unit"],
+            "stake_pill": stake_info["pill_label"],
+            "stake_risk_display": stake_info["risk_display"],
+            "is_jd_multi_lock": is_jd_multi_lock,
+            "no_reverse_jd_multi": no_reverse_jd_multi,
             "is_prop": bool(is_prop),
             "matchup": matchup_label,
             "date_short": date_short,
@@ -5707,6 +6460,19 @@ def gpt_plays_fades(request):
             "primary_score_display": primary_score_display,
             "orig_score_display": orig_score_display,
             "show_both_scores": bool(has_deriv and deriv_info["deriv_score_display"] and orig_score_display),
+            "final_score_main": closeness_info["final_score_main"] or primary_score_display,
+            "final_score_sub": closeness_info["final_score_sub"],
+            "signed_margin": closeness_info["signed_margin"],
+            "has_margin_bar": closeness_info["has_margin_bar"],
+            "bar_left_pct": closeness_info["bar_left_pct"],
+            "bar_width_pct": closeness_info["bar_width_pct"],
+            "is_nailbiter": closeness_info["is_nailbiter"],
+            "closeness_text": closeness_info["closeness_text"],
+            "flip_swing_note": closeness_info["flip_swing_note"],
+            "dir_comp": dir_comp_info,
+            "comp_sort_val": dir_comp_info["score"] if dir_comp_info else -1.0,
+            "comp_strong_flag": 1 if (dir_comp_info and dir_comp_info["is_strong"]) else 0,
+            "ai_conv_val": ai_conv_val,
             "reg_under_won": bool(reg_under_won and not (has_deriv and deriv_info["deriv_won"] is not None)),
             "reg_under_note": reg_under_note,
             "no_reverse_10plus": no_reverse_10plus,
@@ -5731,6 +6497,11 @@ def gpt_plays_fades(request):
             "derivative": deriv_info,
             "magic_turnaround": magic_turnaround,
             "facepalm_turnaround": facepalm_turnaround,
+            "is_betsygpt_flip": is_betsygpt_flip,
+            "betsygpt_flip_win": betsygpt_flip_win,
+            "betsygpt_flip_loss": betsygpt_flip_loss,
+            "flip_caused_win": flip_caused_win,
+            "flip_caused_loss": flip_caused_loss,
             "model_pills": model_pills,
             "detail_url": detail_url,
             "game_url": game_url,
@@ -5740,20 +6511,35 @@ def gpt_plays_fades(request):
     if enqueue_pending_candidates and pending_neon_candidates:
         enqueue_pending_candidates(pending_neon_candidates)
 
-    # Strict Date Order on Graded Ledger (`date_desc` newest -> oldest or `date_asc` oldest -> newest)
-    graded_banner_rows.sort(
-        key=lambda r: (r["sort_dt"], r["mid"] or 0),
-        reverse=(selected_sort == "date_desc"),
-    )
-
-    # Sort upcoming chronologically (live & soonest kickoff first)
-    active_qualified.sort(
-        key=lambda x: (
-            0 if x["is_live"] else 1,
-            x["sort_dt"],
-            -float(x["ai_score"]) if x["play_type"] == "rec" else float(x["ai_score"]),
+    # Sort Graded Ledger & Active Plays (`date_desc`, `date_asc`, `composite_desc`, `ai_desc`)
+    if selected_sort == "composite_desc":
+        graded_banner_rows.sort(
+            key=lambda r: (r["comp_strong_flag"], r["comp_sort_val"], r["ai_conv_val"], r["sort_dt"]),
+            reverse=True,
         )
-    )
+        active_qualified.sort(
+            key=lambda x: (-int(x["comp_strong_flag"]), -float(x["comp_sort_val"]), -float(x["ai_conv_val"]), x["sort_dt"]),
+        )
+    elif selected_sort == "ai_desc":
+        graded_banner_rows.sort(
+            key=lambda r: (1 if r["play_type"] == "fade" else 0, r["ai_conv_val"], r["comp_sort_val"], r["sort_dt"]),
+            reverse=True,
+        )
+        active_qualified.sort(
+            key=lambda x: (0 if x["play_type"] == "fade" else 1, -float(x["ai_conv_val"]), -float(x["comp_sort_val"]), x["sort_dt"]),
+        )
+    else:
+        graded_banner_rows.sort(
+            key=lambda r: (r["sort_dt"], r["mid"] or 0),
+            reverse=(selected_sort == "date_desc"),
+        )
+        active_qualified.sort(
+            key=lambda x: (
+                0 if x["is_live"] else 1,
+                x["sort_dt"],
+                -float(x["ai_conv_val"]),
+            )
+        )
     upcoming_queue.sort(key=lambda x: (0 if x["has_derivative"] else (2 if x["is_scored_neutral"] else 1), x["sort_dt"]))
 
     if selected_sport != "ALL":
@@ -5771,33 +6557,39 @@ def gpt_plays_fades(request):
     win_rec_tot = window_rec_w + window_rec_l
     win_fade_tot = window_fade_w + window_fade_l
     win_comb_u = window_rec_u + window_fade_u
+    win_comb_risk_u = window_rec_risk_u + window_fade_risk_u
 
-    comb_roi = (win_comb_u / win_comb_tot * 100.0) if win_comb_tot else 0.0
-    rec_roi = (window_rec_u / win_rec_tot * 100.0) if win_rec_tot else 0.0
-    fade_roi = (window_fade_u / win_fade_tot * 100.0) if win_fade_tot else 0.0
+    comb_roi = (win_comb_u / win_comb_risk_u * 100.0) if win_comb_risk_u > 0 else 0.0
+    rec_roi = (window_rec_u / window_rec_risk_u * 100.0) if window_rec_risk_u > 0 else 0.0
+    fade_roi = (window_fade_u / window_fade_risk_u * 100.0) if window_fade_risk_u > 0 else 0.0
 
     window_summary = {
         "comb_record": f"{win_comb_w}-{win_comb_l}",
         "comb_pct": f"{(win_comb_w / win_comb_tot * 100.0):.1f}%" if win_comb_tot else "0.0%",
         "comb_total": win_comb_tot,
         "comb_units": _format_signed_units(win_comb_u),
+        "comb_risk_units": f"{win_comb_risk_u:.1f}u" if win_comb_risk_u % 1 else f"{int(win_comb_risk_u)}u",
         "comb_units_pos": win_comb_u >= 0,
         "comb_roi": f"{comb_roi:+.1f}%",
         "rec_record": f"{window_rec_w}-{window_rec_l}",
         "rec_pct": f"{(window_rec_w / win_rec_tot * 100.0):.1f}%" if win_rec_tot else "0.0%",
         "rec_total": win_rec_tot,
         "rec_units": _format_signed_units(window_rec_u),
+        "rec_risk_units": f"{window_rec_risk_u:.1f}u" if window_rec_risk_u % 1 else f"{int(window_rec_risk_u)}u",
         "rec_units_pos": window_rec_u >= 0,
         "rec_roi": f"{rec_roi:+.1f}%",
         "fade_record": f"{window_fade_w}-{window_fade_l}",
         "fade_pct": f"{(window_fade_w / win_fade_tot * 100.0):.1f}%" if win_fade_tot else "0.0%",
         "fade_total": win_fade_tot,
         "fade_units": _format_signed_units(window_fade_u),
+        "fade_risk_units": f"{window_fade_risk_u:.1f}u" if window_fade_risk_u % 1 else f"{int(window_fade_risk_u)}u",
         "fade_units_pos": window_fade_u >= 0,
         "fade_roi": f"{fade_roi:+.1f}%",
         "pivot_total": window_pivot_total,
         "magic_saves": window_magic_saves,
         "facepalm_pivots": window_facepalm_pivots,
+        "flip_wins": window_flip_wins,
+        "flip_losses": window_flip_losses,
     }
 
     cohort_cards = []
@@ -5806,14 +6598,16 @@ def gpt_plays_fades(request):
         cw = cohort_stats[c_name]["w"]
         cl = cohort_stats[c_name]["l"]
         cu = cohort_stats[c_name]["u"]
+        crisk = cohort_stats[c_name]["risk_u"]
         c_act = cohort_stats[c_name].get("active", 0)
         ct = cw + cl
-        croi = (cu / ct * 100.0) if ct else 0.0
+        croi = (cu / crisk * 100.0) if crisk > 0 else 0.0
         card_obj = {
             "name": c_name,
             "record": f"{cw}-{cl}",
             "pct": f"{(cw / ct * 100.0):.1f}%" if ct else "—",
             "units": _format_signed_units(cu) if ct else "0.00u",
+            "risk_units": (f"{crisk:.1f}u" if crisk % 1 else f"{int(crisk)}u") if ct else "0u",
             "roi": f"{croi:+.1f}%" if ct else "—",
             "units_pos": cu >= 0,
             "total": ct,
@@ -5841,6 +6635,9 @@ def gpt_plays_fades(request):
         "sport_pills": sport_pills,
         "days_choices": days_choices,
         "selected_days": selected_days,
+        "window_prose": window_prose,
+        "window_short": window_short,
+        "ledger_heading": ledger_heading,
         "selected_type": selected_type,
         "selected_sort": selected_sort,
         "selected_sport": selected_sport,
@@ -10696,491 +11493,4 @@ def find_similar_historical_games_api(request, sports_data_id):
                 if hvec["has_lm"]:
                     t_lm_log = math.copysign(math.log1p(abs(target_vec["lm_pct"])), target_vec["lm_pct"])
                     h_lm_log = math.copysign(math.log1p(abs(hvec["lm_pct"])), hvec["lm_pct"])
-                    lm_diff = min(2.2, abs(t_lm_log - h_lm_log) / 3.0) + (
-                        0.0 if target_vec["is_rlm"] == hvec["is_rlm"] else 0.30
-                    )
-                else:
-                    lm_diff = 1.15
-                dist_terms.append((0.14, lm_diff))
-
-            w_sum = sum(w for w, _ in dist_terms)
-            pre_dist = math.sqrt(sum((w / w_sum) * (val ** 2) for w, val in dist_terms))
-
-            h_kw = set(base_h_kw)
-            if not is_multi_year and hvec["is_rlm"]:
-                h_kw.update({"rlm", "reverse line", "public", "sharp"})
-            if abs(hvec["circa_gap"] or 0) >= 18:
-                h_kw.update({"circa", "divergence", "sharp"})
-            if abs(hvec["covers_gap"] or 0) >= 10:
-                h_kw.update({"consensus"})
-            if hvec["retail_avg"] >= 65 or hvec["retail_avg"] <= 35:
-                h_kw.update({"public", "consensus", "tickets"})
-            if hvec["vol"] >= 100000:
-                h_kw.update({"handle", "whale", "late money"})
-            if abs(hvec["sp_line"]) <= 3.0:
-                h_kw.update({"close game"})
-            elif abs(hvec["sp_line"]) >= 8.5:
-                h_kw.update({"favorite", "underdog", "blowout"})
-
-            if has_current_handicap and current_kw_set:
-                overlap = current_kw_set & h_kw
-                union_sz = max(1, len(current_kw_set | h_kw))
-                jaccard = len(overlap) / union_sz
-                concept_cov = len(overlap) / max(1, min(len(current_kw_set), 12))
-                text_match = min(1.0, 0.5 * jaccard + 0.5 * concept_cov)
-                text_dist = max(0.0, 1.0 - text_match)
-                post_dist = 0.82 * pre_dist + 0.18 * text_dist
-                shared_concepts = [
-                    c for c in sorted(overlap)
-                    if c not in ("tickets", "handle", "public", "sharp")
-                ][:4]
-            else:
-                post_dist = pre_dist
-                shared_concepts = []
-
-            factor_tags = []
-            if not is_multi_year and hvec["is_rlm"]:
-                factor_tags.append("RLM")
-            if hvec["circa_gap"] is not None and abs(hvec["circa_gap"]) >= 18:
-                factor_tags.append("Circa Sharp")
-            if hvec["covers_gap"] is not None and abs(hvec["covers_gap"]) >= 10:
-                factor_tags.append("Covers Top10")
-            if hvec["retail_avg"] >= 65 or hvec["retail_avg"] <= 35:
-                factor_tags.append("Heavy Public")
-            for sc in shared_concepts:
-                if sc not in factor_tags and len(factor_tags) < 4:
-                    factor_tags.append(sc)
-
-            pre_sim = round(max(5.0, min(99.6, 100.0 * math.exp(-0.72 * pre_dist))), 1)
-            post_sim = round(max(5.0, min(99.6, 100.0 * math.exp(-0.72 * post_dist))), 1)
-
-            raw_away_sc = float(hrow["away_score"])
-            raw_home_sc = float(hrow["home_score"])
-            eff_away_sc = raw_home_sc if flipped else raw_away_sc
-            eff_home_sc = raw_away_sc if flipped else raw_home_sc
-            eff_away_team = hrow["home_team"] if flipped else hrow["away_team"]
-            eff_home_team = hrow["away_team"] if flipped else hrow["home_team"]
-            sp_val = hvec["sp_line"]
-            tot_val = hvec["tot_line"]
-
-            # Perspective-aligned Cover Margin (>0 = WIN, <0 = LOSS, 0 = PUSH)
-            cover_margin = None
-            cover_status = "UNGRADED"
-            if focus_market == "total":
-                if tot_val > 0:
-                    comb = raw_away_sc + raw_home_sc
-                    cover_margin = round((comb - tot_val) if focus_pick == "over" else (tot_val - comb), 1)
-                line_col_label = f"O/U {tot_val:g}" if tot_val else "—"
-            elif focus_market == "moneyline":
-                cover_margin = round((eff_home_sc - eff_away_sc) if focus_pick == "home" else (eff_away_sc - eff_home_sc), 1)
-                ml_v = hvec["ml_line"]
-                line_col_label = f"ML {ml_v:+g}" if ml_v else (f"Sp {sp_val:+g}" if sp_val else "PK")
-            else:
-                if focus_pick == "home":
-                    cover_margin = round((eff_home_sc - eff_away_sc) + sp_val, 1)
-                    line_col_label = f"Home {sp_val:+g}" if sp_val else "PK"
-                else:
-                    cover_margin = round((eff_away_sc - eff_home_sc) - sp_val, 1)
-                    line_col_label = f"Road {-sp_val:+g}" if sp_val else "PK"
-
-            if cover_margin is not None:
-                if cover_margin > 0:
-                    cover_status = "WIN"
-                elif cover_margin < 0:
-                    cover_status = "LOSS"
-                else:
-                    cover_status = "PUSH"
-
-            # Standard game outcomes for angle summary
-            ats_outcome = "UNGRADED"
-            ats_winner_label = "—"
-            if sp_val != 0 or eff_away_sc != eff_home_sc:
-                adj_home = eff_home_sc + sp_val
-                if adj_home > eff_away_sc:
-                    ats_outcome = "HOME"
-                    ats_winner_label = f"Home ATS ({eff_home_team} {sp_val:+g})"
-                elif adj_home < eff_away_sc:
-                    ats_outcome = "AWAY"
-                    ats_winner_label = f"Road ATS ({eff_away_team} {-sp_val:+g})"
-                else:
-                    ats_outcome = "PUSH"
-                    ats_winner_label = "ATS Push"
-
-            ml_outcome = "HOME" if eff_home_sc > eff_away_sc else ("AWAY" if eff_away_sc > eff_home_sc else "PUSH")
-            ml_winner_label = f"Home ML ({eff_home_team})" if ml_outcome == "HOME" else (f"Road ML ({eff_away_team})" if ml_outcome == "AWAY" else "Tie")
-
-            tot_outcome = "UNGRADED"
-            tot_winner_label = "—"
-            combined_pts = raw_away_sc + raw_home_sc
-            if tot_val > 0:
-                if combined_pts > tot_val:
-                    tot_outcome = "OVER"
-                    tot_winner_label = f"OVER {tot_val:g} ({combined_pts:g})"
-                elif combined_pts < tot_val:
-                    tot_outcome = "UNDER"
-                    tot_winner_label = f"UNDER {tot_val:g} ({combined_pts:g})"
-                else:
-                    tot_outcome = "PUSH"
-                    tot_winner_label = f"Push ({tot_val:g})"
-
-            dt_obj = hrow.get("date")
-            date_str = dt_obj.strftime("%Y-%m-%d") if dt_obj else ""
-
-            dk_lbl = f"{hvec['dk_gap']:+.0f}%" if hvec["dk_gap"] is not None else "—"
-            circa_lbl = f"{hvec['circa_gap']:+.0f}%" if hvec["circa_gap"] is not None else "—"
-            covers_lbl = f"{hvec['covers_gap']:+.0f}%" if hvec["covers_gap"] is not None else ("N/A" if not covers_market_supported else "—")
-            pk_lbl = f"{hvec['pk_gap']:+.0f}%" if hvec["pk_gap"] is not None else "—"
-            lm_lbl = (f"{hvec['lm_pct']:+.1f}%{' (RLM)' if hvec['is_rlm'] else ''}") if (not is_multi_year and hvec["has_lm"]) else "—"
-            vol_lbl = f"${hvec['vol']:,.0f}" if hvec["vol"] >= 1000 else ("—" if not hvec["has_vol"] else f"${hvec['vol']:.0f}")
-
-            cand_entry = {
-                "id": hrow["id"],
-                "date": date_str,
-                "matchup": f"{hrow['away_team']} @ {hrow['home_team']}",
-                "away_team": hrow["away_team"],
-                "home_team": hrow["home_team"],
-                "is_mirrored": flipped,
-                "went_to_ot": bool(hrow.get("is_overtime")),
-                "score_label": f"{int(raw_away_sc)}-{int(raw_home_sc)}{' (OT)' if hrow.get('is_overtime') else ''}",
-                "line_focus_label": line_col_label,
-                "line_spread_label": f"{sp_val:+g}" if sp_val else "PK",
-                "line_total_label": f"{tot_val:g}" if tot_val else "—",
-                "total_gap": round(hvec["total_gap"], 1),
-                "total_gap_label": f"{hvec['total_gap']:+.0f}%",
-                "avg_gap": round(hvec["avg_gap"], 1),
-                "avg_gap_label": f"{hvec['avg_gap']:+.1f}%",
-                "dk_gap": round(hvec["dk_gap"], 1) if hvec["dk_gap"] is not None else None,
-                "dk_gap_label": dk_lbl,
-                "circa_gap": round(hvec["circa_gap"], 1) if hvec["circa_gap"] is not None else None,
-                "circa_gap_label": circa_lbl,
-                "covers_gap": round(hvec["covers_gap"], 1) if hvec["covers_gap"] is not None else None,
-                "covers_gap_label": covers_lbl,
-                "pk_gap": round(hvec["pk_gap"], 1) if hvec["pk_gap"] is not None else None,
-                "pk_gap_label": pk_lbl,
-                "retail_avg": round(hvec["retail_avg"], 1),
-                "volume_label": vol_lbl,
-                "lm_label": lm_lbl,
-                "pre_distance": round(pre_dist, 3),
-                "distance": round(post_dist, 3),
-                "pre_similarity_pct": pre_sim,
-                "post_similarity_pct": post_sim,
-                "has_stored_handicap": bool(h_text),
-                "shared_concepts": shared_concepts,
-                "factor_tags": factor_tags,
-                "cover_margin": cover_margin,
-                "cover_margin_label": (f"{cover_margin:+.1f}" if cover_margin != 0 else "0.0") if cover_margin is not None else "—",
-                "cover_status": cover_status,
-                "ats_outcome": ats_outcome,
-                "ats_winner_label": ats_winner_label,
-                "ml_outcome": ml_outcome,
-                "ml_winner_label": ml_winner_label,
-                "tot_outcome": tot_outcome,
-                "tot_winner_label": tot_winner_label,
-            }
-
-            prev = best_by_game_id.get(hrow["id"])
-            if prev is None or cand_entry["distance"] < prev["distance"]:
-                best_by_game_id[hrow["id"]] = cand_entry
-
-    scored_candidates = list(best_by_game_id.values())
-
-    # Pre-Handicap distance rank first
-    scored_candidates.sort(key=lambda x: x["pre_distance"])
-    for idx, item in enumerate(scored_candidates):
-        item["pre_rank"] = idx + 1
-
-    # Order strictly ascending by final multi-factor `distance`
-    scored_candidates.sort(key=lambda x: (x["distance"], x["pre_distance"]))
-    for idx, item in enumerate(scored_candidates):
-        item["post_rank"] = idx + 1
-        item["rank_shift"] = item["pre_rank"] - item["post_rank"]
-
-    top_games = scored_candidates[:top_n]
-
-    # Perspective Cover Margin Record & Average across Top N
-    persp_wins = sum(1 for g in top_games if g["cover_status"] == "WIN")
-    persp_losses = sum(1 for g in top_games if g["cover_status"] == "LOSS")
-    persp_pushes = sum(1 for g in top_games if g["cover_status"] == "PUSH")
-    persp_decided = persp_wins + persp_losses
-    persp_win_pct = round(100.0 * persp_wins / persp_decided, 1) if persp_decided > 0 else 50.0
-    valid_margins = [g["cover_margin"] for g in top_games if g["cover_margin"] is not None]
-    avg_cover_margin = round(sum(valid_margins) / len(valid_margins), 2) if valid_margins else 0.0
-
-    # Compute Common Historical Angles across Top N
-    home_ats_w = sum(1 for g in top_games if g["ats_outcome"] == "HOME")
-    away_ats_w = sum(1 for g in top_games if g["ats_outcome"] == "AWAY")
-    ats_decided = home_ats_w + away_ats_w
-
-    home_ml_w = sum(1 for g in top_games if g["ml_outcome"] == "HOME")
-    away_ml_w = sum(1 for g in top_games if g["ml_outcome"] == "AWAY")
-    ml_decided = home_ml_w + away_ml_w
-
-    over_w = sum(1 for g in top_games if g["tot_outcome"] == "OVER")
-    under_w = sum(1 for g in top_games if g["tot_outcome"] == "UNDER")
-    tot_decided = over_w + under_w
-
-    angles = []
-    if ats_decided > 0:
-        if home_ats_w >= away_ats_w:
-            pct = round(100.0 * home_ats_w / ats_decided, 1)
-            angles.append({
-                "market": "spread",
-                "side": "home",
-                "label": f"Home Spread ({target_raw.get('home_team', 'Home')})",
-                "record": f"{home_ats_w}-{away_ats_w}",
-                "win_pct": pct,
-                "AlignsWithSignal": target_vec["total_gap"] > 0 if focus_market == "spread" else None,
-            })
-        else:
-            pct = round(100.0 * away_ats_w / ats_decided, 1)
-            angles.append({
-                "market": "spread",
-                "side": "away",
-                "label": f"Road Spread ({target_raw.get('away_team', 'Road')})",
-                "record": f"{away_ats_w}-{home_ats_w}",
-                "win_pct": pct,
-                "AlignsWithSignal": target_vec["total_gap"] < 0 if focus_market == "spread" else None,
-            })
-
-    if ml_decided > 0:
-        if home_ml_w >= away_ml_w:
-            pct = round(100.0 * home_ml_w / ml_decided, 1)
-            angles.append({
-                "market": "moneyline",
-                "side": "home",
-                "label": f"Home Moneyline ({target_raw.get('home_team', 'Home')} ML)",
-                "record": f"{home_ml_w}-{away_ml_w}",
-                "win_pct": pct,
-                "AlignsWithSignal": target_vec["total_gap"] > 0 if focus_market == "moneyline" else None,
-            })
-        else:
-            pct = round(100.0 * away_ml_w / ml_decided, 1)
-            angles.append({
-                "market": "moneyline",
-                "side": "away",
-                "label": f"Road Moneyline ({target_raw.get('away_team', 'Road')} ML)",
-                "record": f"{away_ml_w}-{home_ml_w}",
-                "win_pct": pct,
-                "AlignsWithSignal": target_vec["total_gap"] < 0 if focus_market == "moneyline" else None,
-            })
-
-    if tot_decided > 0:
-        if over_w >= under_w:
-            pct = round(100.0 * over_w / tot_decided, 1)
-            angles.append({
-                "market": "total",
-                "side": "over",
-                "label": "Game Total OVER",
-                "record": f"{over_w}-{under_w}",
-                "win_pct": pct,
-                "AlignsWithSignal": target_vec["total_gap"] > 0 if focus_market == "total" else None,
-            })
-        else:
-            pct = round(100.0 * under_w / tot_decided, 1)
-            angles.append({
-                "market": "total",
-                "side": "under",
-                "label": "Game Total UNDER",
-                "record": f"{under_w}-{over_w}",
-                "win_pct": pct,
-                "AlignsWithSignal": target_vec["total_gap"] < 0 if focus_market == "total" else None,
-            })
-
-    angles.sort(key=lambda a: a["win_pct"], reverse=True)
-    best_angle = angles[0] if angles else None
-
-    current_data_lean = ""
-    if target_vec["total_gap"] > 5:
-        current_data_lean = "OVER" if focus_market == "total" else f"HOME ({target_raw.get('home_team', 'Home')})"
-    elif target_vec["total_gap"] < -5:
-        current_data_lean = "UNDER" if focus_market == "total" else f"ROAD ({target_raw.get('away_team', 'Road')})"
-    else:
-        current_data_lean = "Neutral / Balanced Splits"
-
-    persp_rec_str = f"{persp_wins}-{persp_losses}" + (f"-{persp_pushes}" if persp_pushes else "")
-    headline_summary = (
-        f"Top {len(top_games)} nearest {sport} analogs ({years_label}, {len(scored_candidates):,} candidates) for {perspective_label}: "
-        f"{persp_rec_str} ({persp_win_pct}%) with {avg_cover_margin:+.1f} avg cover margin."
-    )
-
-    t_dk_lbl = f"{target_vec['dk_gap']:+.0f}%" if target_vec["dk_gap"] is not None else "—"
-    t_circa_lbl = f"{target_vec['circa_gap']:+.0f}%" if target_vec["circa_gap"] is not None else "—"
-    t_covers_lbl = f"{target_vec['covers_gap']:+.0f}%" if target_vec["covers_gap"] is not None else ("N/A" if not covers_market_supported else "—")
-    t_pk_lbl = f"{target_vec['pk_gap']:+.0f}%" if target_vec["pk_gap"] is not None else "—"
-    t_lm_lbl = (f"{target_vec['lm_pct']:+.1f}%{' (RLM)' if target_vec['is_rlm'] else ''}") if (not is_multi_year and target_vec["has_lm"]) else "—"
-    t_vol_lbl = f"${target_vec['vol']:,.0f}" if target_vec["vol"] >= 1000 else ("—" if not target_vec["has_vol"] else f"${target_vec['vol']:.0f}")
-
-    return JsonResponse({
-        "ok": True,
-        "sport": sport,
-        "focus_market": focus_market,
-        "focus_pick": focus_pick,
-        "years": years_param,
-        "years_label": years_label,
-        "is_multi_year": is_multi_year,
-        "covers_market_supported": covers_market_supported,
-        "covers_na_reason": covers_na_reason,
-        "candidate_pool_size": len(scored_candidates),
-        "perspective_label": perspective_label,
-        "margin_glow_scale": margin_glow_scale,
-        "top_n": len(top_games),
-        "has_post_handicap_adjustment": has_current_handicap,
-        "perspective_summary": {
-            "record": persp_rec_str,
-            "wins": persp_wins,
-            "losses": persp_losses,
-            "pushes": persp_pushes,
-            "win_pct": persp_win_pct,
-            "avg_cover_margin": avg_cover_margin,
-            "avg_cover_margin_label": f"{avg_cover_margin:+.1f}",
-        },
-        "current_profile": {
-            "matchup": f"{target_raw.get('away_team', 'Away')} @ {target_raw.get('home_team', 'Home')}",
-            "line_focus_label": target_line_display,
-            "total_gap": round(target_vec["total_gap"], 1),
-            "total_gap_label": f"{target_vec['total_gap']:+.0f}%",
-            "avg_gap": round(target_vec["avg_gap"], 1),
-            "avg_gap_label": f"{target_vec['avg_gap']:+.1f}%",
-            "dk_gap": round(target_vec["dk_gap"], 1) if target_vec["dk_gap"] is not None else None,
-            "dk_gap_label": t_dk_lbl,
-            "circa_gap": round(target_vec["circa_gap"], 1) if target_vec["circa_gap"] is not None else None,
-            "circa_gap_label": t_circa_lbl,
-            "covers_gap": round(target_vec["covers_gap"], 1) if target_vec["covers_gap"] is not None else None,
-            "covers_gap_label": t_covers_lbl,
-            "pk_gap": round(target_vec["pk_gap"], 1) if target_vec["pk_gap"] is not None else None,
-            "pk_gap_label": t_pk_lbl,
-            "volume_label": t_vol_lbl,
-            "lm_label": t_lm_lbl,
-            "factor_tags": target_factor_pills,
-            "data_lean": current_data_lean,
-        },
-        "angles": angles,
-        "best_angle": best_angle,
-        "headline_summary": headline_summary,
-        "games": top_games,
-    })
-
-
-
-@login_required
-def board_game_autocomplete(request):
-    """
-    Fast JSON autocomplete endpoint for the top-left game search bar.
-    Matches team names, sport codes, rotation numbers, and `sports.team_translations`
-    aliases, returning links directly to `/betsy/games/<id>/` (Game Analysis page).
-    """
-    if is_free_user(request.user, request):
-        return JsonResponse({"results": []})
-
-    q = (request.GET.get("q") or "").strip()
-    if not q:
-        return JsonResponse({"results": []})
-
-    like_pat = f"%{q}%"
-    rot_val = int(q) if q.isdigit() and len(q) <= 6 else None
-    results = []
-    try:
-        with connection.cursor() as cur:
-            cur.execute(
-                """
-                WITH alias_matches AS (
-                    SELECT DISTINCT UPPER(sport) AS sp, translated_name
-                    FROM sports.team_translations
-                    WHERE raw_name ILIKE %s OR translated_name ILIKE %s
-                    LIMIT 40
-                )
-                SELECT d.id,
-                       COALESCE(d.sport, '') AS sport,
-                       d.rot,
-                       COALESCE(d.away_team, '') AS away_team,
-                       COALESCE(d.home_team, '') AS home_team,
-                       d.date,
-                       COALESCE(d.status, '') AS status,
-                       COALESCE(d.is_final, FALSE) AS is_final,
-                       d.away_score,
-                       d.home_score,
-                       COALESCE(d.away_logo_url, '') AS away_logo_url,
-                       COALESCE(d.home_logo_url, '') AS home_logo_url,
-                       COALESCE(d.line_spread_dk, d.close_spread_pk) AS sp_line,
-                       COALESCE(d.line_total_dk, d.close_total_pk) AS tot_line
-                FROM sports.data d
-                WHERE d.date >= CURRENT_DATE - INTERVAL '14 days'
-                  AND d.date <= CURRENT_DATE + INTERVAL '10 days'
-                  AND (
-                      d.away_team ILIKE %s
-                      OR d.home_team ILIKE %s
-                      OR (d.away_team || ' @ ' || d.home_team) ILIKE %s
-                      OR (d.away_team || ' vs ' || d.home_team) ILIKE %s
-                      OR d.sport ILIKE %s
-                      OR (%s IS NOT NULL AND d.rot = %s)
-                      OR EXISTS (
-                          SELECT 1 FROM alias_matches am
-                          WHERE am.sp = UPPER(d.sport)
-                            AND (d.away_team = am.translated_name OR d.home_team = am.translated_name)
-                      )
-                  )
-                ORDER BY
-                    CASE
-                        WHEN d.status IN ('inprogress', 'halftime') AND COALESCE(d.is_final, FALSE) IS FALSE THEN 0
-                        WHEN d.date >= CURRENT_DATE AND COALESCE(d.is_final, FALSE) IS FALSE THEN 1
-                        ELSE 2
-                    END ASC,
-                    ABS(EXTRACT(EPOCH FROM (d.date - CURRENT_TIMESTAMP))) ASC
-                LIMIT 10
-                """,
-                (like_pat, like_pat, like_pat, like_pat, like_pat, like_pat, like_pat, rot_val, rot_val),
-            )
-            for row in cur.fetchall():
-                (
-                    gid, sp, rot, away, home, gdt, status_str, is_fin,
-                    a_sc, h_sc, a_logo, h_logo, sp_line, tot_line
-                ) = row
-                dt_lbl = ""
-                tm_lbl = ""
-                if gdt:
-                    dt_lbl = gdt.strftime("%b %d")
-                    if hasattr(gdt, "hour") and (gdt.hour != 0 or gdt.minute != 0):
-                        tm_lbl = gdt.strftime("%-I:%M %p ET")
-                is_live_now = status_str in ("inprogress", "halftime") and not is_fin
-                if is_live_now and a_sc is not None and h_sc is not None:
-                    badge = f"🔴 LIVE {int(a_sc)}-{int(h_sc)}"
-                elif is_fin and a_sc is not None and h_sc is not None:
-                    badge = f"FINAL {int(a_sc)}-{int(h_sc)}"
-                else:
-                    badge = f"{dt_lbl} · {tm_lbl}" if tm_lbl else dt_lbl
-
-                line_bits = []
-                if sp_line is not None:
-                    try:
-                        f_sp = float(sp_line)
-                        line_bits.append(f"{home} {f_sp:+g}" if f_sp != 0 else "PK")
-                    except Exception:
-                        pass
-                if tot_line is not None:
-                    try:
-                        line_bits.append(f"O/U {float(tot_line):g}")
-                    except Exception:
-                        pass
-
-                results.append({
-                    "id": gid,
-                    "sport": (sp or "").split(" - ")[0].strip()[:8],
-                    "rot": rot,
-                    "away_team": away,
-                    "home_team": home,
-                    "away_logo_url": a_logo,
-                    "home_logo_url": h_logo,
-                    "badge": badge,
-                    "lines": " · ".join(line_bits),
-                    "is_live": is_live_now,
-                    "url": reverse("game_default_analysis_redirect", args=[gid]),
-                })
-    except Exception:
-        pass
-
-    return JsonResponse({"results": results})
-
-
-
-
-
+... [truncated for diff preview]

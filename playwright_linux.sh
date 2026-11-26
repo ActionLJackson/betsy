@@ -21,12 +21,16 @@ fi
 DAEMON_MODE=0
 FORCE_RESTART=0
 FORCE_REPLICA=0
+STOP_MODE=0
 BROWSER_FLAVOR="${PLAYWRIGHT_BROWSER:-}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --daemon|-d)
       DAEMON_MODE=1
+      ;;
+    --stop)
+      STOP_MODE=1
       ;;
     --restart|-r)
       FORCE_RESTART=1
@@ -59,6 +63,18 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+if [ "$STOP_MODE" -eq 1 ]; then
+  echo "🛑 [playwright-linux] Stopping temporary Playwright MCP & browsers on port ${PORT}..."
+  pkill -f "@playwright/mcp.*--port ${PORT}" 2>/dev/null || true
+  pkill -f "playwright-mcp.*--port ${PORT}" 2>/dev/null || true
+  pkill -f "mcp-config-linux-.*-${PORT}" 2>/dev/null || true
+  pkill -f "/tmp/firefox-profile" 2>/dev/null || true
+  pkill -f "/tmp/chrome-profile" 2>/dev/null || true
+  pkill -f "/tmp/chromium-profile" 2>/dev/null || true
+  rm -f /tmp/betsy_playwright_mcp_sessions.json 2>/dev/null || true
+  exit 0
+fi
 
 if [ "$FORCE_REPLICA" -eq 0 ]; then
   if [ "${DISABLE_VSIN_BACKGROUND_CRON:-}" = "1" ] || grep -qs "^DISABLE_VSIN_BACKGROUND_CRON=1" "${REPO_DIR}/.env" "${REPO_DIR}/.env.local"; then
@@ -332,14 +348,16 @@ EOF
 
 inject_jdawg_cookies() {
   "$PYTHON_BIN" -c "
-import json, pickle, sys
+import json, os, pickle, sys
 from pathlib import Path
 sys.path.insert(0, '$REPO_DIR')
-from playwright_mcp_driver import PlaywrightMCPDriver, sanitize_vsin_cookies
+from playwright_mcp_driver import PlaywrightMCPDriver, get_assigned_vsin_account, sanitize_vsin_cookies
 
 repo = Path('$REPO_DIR')
+acct = get_assigned_vsin_account()
+names = ('julian_cookies.json', 'julian_cookies.pkl', 'jdawg.json') if acct == 'julian' else ('pickalerts_cookies.json', 'pickalerts_cookies.pkl', 'vsin_cookies.json', 'vsin_cookies.pkl')
 cookies = []
-for name in ('jdawg.json', 'jdawg.pkl', 'vsin_cookies.json', 'vsin_cookies.pkl'):
+for name in names:
     p = repo / name
     if p.is_file():
         try:
@@ -350,12 +368,12 @@ for name in ('jdawg.json', 'jdawg.pkl', 'vsin_cookies.json', 'vsin_cookies.pkl')
                     data = pickle.load(f)
             if isinstance(data, list) and data:
                 cookies.extend(data)
+                break
         except Exception:
             pass
 
 clean_cookies = sanitize_vsin_cookies(cookies)
 if clean_cookies:
-    # Persist sanitized cookies back to vsin_cookies.json and vsin_cookies.pkl so HTTP fast-path never hits 400 Request Too Long
     try:
         (repo / 'vsin_cookies.json').write_text(json.dumps(clean_cookies, indent=2), encoding='utf-8')
         with open(repo / 'vsin_cookies.pkl', 'wb') as pf:
@@ -365,7 +383,7 @@ if clean_cookies:
     drv = PlaywrightMCPDriver(mcp_url='http://127.0.0.1:${PORT}/mcp', port=${PORT}, timeout=30.0)
     added = drv.add_cookies(clean_cookies)
     drv.quit()
-    print(f'✅ [playwright-linux] Injected {added} sanitized VSiN cookie(s) into port ${PORT} (browser=${BROWSER_FLAVOR}).')
+    print(f'✅ [playwright-linux] Injected {added} sanitized VSiN ({acct}) cookie(s) into port ${PORT} (browser=${BROWSER_FLAVOR}).')
 " 2>/dev/null || true
 }
 
