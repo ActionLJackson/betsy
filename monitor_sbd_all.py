@@ -805,7 +805,7 @@ def main():
                         f"No sports.data match for {values['away_team']} @ "
                         f"{values['home_team']} on {values['game_date']}"
                     )
-            if updated > 0:
+             if updated > 0:
                 try:
                     cursor.execute(
                         """
