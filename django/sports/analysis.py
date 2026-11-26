@@ -810,11 +810,13 @@ def run_attempt(attempt_id):
                     pick_text=attempt.snapshot.selection_text,
                 )
                 context_path.write_text(splits_free_md, encoding="utf-8")
-                # Clean up only this provider's local approval file (prevent clobbering concurrent models)
-                try:
-                    approval_path.unlink()
-                except FileNotFoundError:
-                    pass
+                # Clean up only this provider's local approval & conversation ID files (prevent clobbering concurrent models)
+                conv_id_path = provider_dir / "last_conversation_id.txt"
+                for cleanup_path in (approval_path, conv_id_path):
+                    try:
+                        cleanup_path.unlink()
+                    except FileNotFoundError:
+                        pass
 
                 command = [
                     "bash",
@@ -855,6 +857,12 @@ def run_attempt(attempt_id):
                 content = ""
                 if approval_path.is_file():
                     content = approval_path.read_text(encoding="utf-8", errors="replace").strip()
+                captured_conv_id = ""
+                if conv_id_path.is_file():
+                    try:
+                        captured_conv_id = conv_id_path.read_text(encoding="utf-8", errors="replace").strip()
+                    except Exception:
+                        captured_conv_id = ""
 
         # Check if attempt was canceled by user while running
         current_status = ModelAnalysisAttempt.objects.filter(pk=attempt.pk).values_list("status", flat=True).first()
@@ -882,13 +890,28 @@ def run_attempt(attempt_id):
                 completed_at=timezone.now(),
             )
         else:
-            ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(
-                status=ModelAnalysisAttempt.STATUS_COMPLETE,
-                score=score_from_text(content),
-                analysis_text=content,
-                error_message="",
-                completed_at=timezone.now(),
-            )
+            update_kwargs = {
+                "status": ModelAnalysisAttempt.STATUS_COMPLETE,
+                "score": score_from_text(content),
+                "analysis_text": content,
+                "error_message": "",
+                "completed_at": timezone.now(),
+            }
+            if captured_conv_id:
+                update_kwargs["conversation_id"] = captured_conv_id[:128]
+            ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(**update_kwargs)
+            if captured_conv_id:
+                try:
+                    from web_search_lake import ingest_single_conversation
+                    ingest_single_conversation(
+                        conversation_id=captured_conv_id,
+                        attempt_id=attempt.pk,
+                        snapshot_id=str(attempt.snapshot_id),
+                        sports_data_id=attempt.snapshot.sports_data_id,
+                        provider=attempt.provider,
+                    )
+                except Exception as ws_exc:
+                    print(f"[analysis] Warning: web_search_lake capture failed: {ws_exc}", file=sys.stderr)
             try:
                 sync_snapshot_to_temp_picks(attempt.snapshot)
             except Exception as sync_exc:

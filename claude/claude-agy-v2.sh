@@ -123,7 +123,7 @@ if [ -n "$CUSTOM_PROMPT" ]; then
   FULL_PROMPT="$CUSTOM_PROMPT"
 fi
 
-rm -f answer_approval.html approval.md ../approval.md last_model_used.txt
+rm -f answer_approval.html approval.md ../approval.md last_model_used.txt last_conversation_id.txt agy_raw_out.json
 
 AGY_BIN="${AGY_BIN:-agy}"
 if ! command -v "$AGY_BIN" >/dev/null 2>&1; then
@@ -185,10 +185,15 @@ MODEL_USED=""
 
 for CANDIDATE in "${CANDIDATES[@]}"; do
   echo "Using Antigravity CLI (agy) with ${CANDIDATE} (v2 Fundamental+KNN, timeout: 5m)..."
-  rm -f answer_approval.html
+  rm -f answer_approval.html agy_raw_out.json
 
-  "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$CANDIDATE" --print-timeout 5m0s --dangerously-skip-permissions > answer_approval.html
+  "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$CANDIDATE" --output-format json --print-timeout 5m0s --dangerously-skip-permissions > agy_raw_out.json
   agy_exit=$?
+  if [ $agy_exit -eq 0 ] && [ -s agy_raw_out.json ]; then
+    "${PYTHON_BIN:-python3}" "${REPO_DIR}/web_search_lake.py" --extract-agy-json agy_raw_out.json --out-text answer_approval.html --out-cid last_conversation_id.txt --provider claude
+    agy_exit=$?
+  fi
+  rm -f agy_raw_out.json
 
   if [ $agy_exit -eq 0 ] && [ -f answer_approval.html ] && [ -s answer_approval.html ] && ! grep -q "Error:" answer_approval.html; then
     MODEL_SUCCESS=1

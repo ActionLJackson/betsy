@@ -120,7 +120,7 @@ if [ -n "$CUSTOM_PROMPT" ]; then
   FULL_PROMPT="$CUSTOM_PROMPT"
 fi
 
-rm -f answer_approval.html approval.md ../approval.md last_model_used.txt
+rm -f answer_approval.html approval.md ../approval.md last_model_used.txt last_conversation_id.txt agy_raw_out.json
 
 AGY_BIN="${AGY_BIN:-agy}"
 if ! command -v "$AGY_BIN" >/dev/null 2>&1; then
@@ -184,8 +184,14 @@ print(sanitize_context_text_for_v2(Path('''$f''').read_text(encoding='utf-8', er
   USED_MODEL="$AGY_MODEL"
 
   echo "Executing agy CLI runner with primary model '${AGY_MODEL}' (effort=${AGY_EFFORT}, timeout=${AGY_PRIMARY_TIMEOUT}s)..."
-  run_with_timeout $((AGY_PRIMARY_TIMEOUT + 15)) "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$AGY_MODEL" --effort="$AGY_EFFORT" --print-timeout="${AGY_PRIMARY_TIMEOUT}s" --dangerously-skip-permissions > answer_approval.html
+  rm -f agy_raw_out.json answer_approval.html
+  run_with_timeout $((AGY_PRIMARY_TIMEOUT + 15)) "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$AGY_MODEL" --effort="$AGY_EFFORT" --output-format json --print-timeout="${AGY_PRIMARY_TIMEOUT}s" --dangerously-skip-permissions > agy_raw_out.json
   python_exit=$?
+  if [ $python_exit -eq 0 ] && [ -s agy_raw_out.json ]; then
+    "${PYTHON_BIN:-python3}" "${REPO_DIR}/web_search_lake.py" --extract-agy-json agy_raw_out.json --out-text answer_approval.html --out-cid last_conversation_id.txt --provider gemini
+    python_exit=$?
+  fi
+  rm -f agy_raw_out.json
 
   if [ $python_exit -ne 0 ] || [ ! -s answer_approval.html ]; then
     for BACKUP_CANDIDATE in "$AGY_BACKUP_MODEL" "$AGY_SECOND_BACKUP_MODEL"; do
@@ -196,8 +202,14 @@ print(sanitize_context_text_for_v2(Path('''$f''').read_text(encoding='utf-8', er
       BACKUP_RETRIES=2
       for ((attempt=1; attempt<=BACKUP_RETRIES; attempt++)); do
         echo "Executing agy CLI runner with backup model '${BACKUP_CANDIDATE}' (attempt ${attempt}/${BACKUP_RETRIES}, timeout=${AGY_BACKUP_TIMEOUT}s)..."
-        run_with_timeout $((AGY_BACKUP_TIMEOUT + 15)) "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$BACKUP_CANDIDATE" --print-timeout="${AGY_BACKUP_TIMEOUT}s" --dangerously-skip-permissions > answer_approval.html
+        rm -f agy_raw_out.json answer_approval.html
+        run_with_timeout $((AGY_BACKUP_TIMEOUT + 15)) "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$BACKUP_CANDIDATE" --output-format json --print-timeout="${AGY_BACKUP_TIMEOUT}s" --dangerously-skip-permissions > agy_raw_out.json
         python_exit=$?
+        if [ $python_exit -eq 0 ] && [ -s agy_raw_out.json ]; then
+          "${PYTHON_BIN:-python3}" "${REPO_DIR}/web_search_lake.py" --extract-agy-json agy_raw_out.json --out-text answer_approval.html --out-cid last_conversation_id.txt --provider gemini
+          python_exit=$?
+        fi
+        rm -f agy_raw_out.json
         if [ $python_exit -eq 0 ] && [ -s answer_approval.html ]; then
           break 2
         fi

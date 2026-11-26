@@ -896,6 +896,27 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             except Exception as e:
                 print(f"Warning running {extra_label}: {e}")
 
+    # Incremental web_search data lake sync (freezes verbatim agy search_web results for backtesting)
+    ws_lake_script = os.path.join(repo_dir, "web_search_lake.py")
+    if os.path.exists(ws_lake_script) and not dry_run:
+        try:
+            ws_cmd = [sys.executable, "-u", ws_lake_script, "--sync"]
+            if sys.platform == "darwin":
+                ws_cmd.extend(["--ssh-host", "betsy"])
+            start_background_task(
+                {
+                    "name": "Web Search Data Lake Incremental Sync",
+                    "cmd": ws_cmd,
+                    "log": "web_search_lake.log",
+                },
+                repo_dir,
+                env,
+                slug="web_search_lake",
+                max_age_sec=300,
+            )
+        except Exception as ws_exc:
+            print(f"Warning launching web_search_lake sync: {ws_exc}")
+
     if wait_for_bg and pikkit_bg:
         if pikkit_bg["proc"].poll() is None:
             print("\nWaiting for background Pikkit refresh to finish before exiting...")
