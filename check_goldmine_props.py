@@ -334,7 +334,9 @@ def evaluate_goldmine_candidates_for_window(
         if gid in already_alerted:
             continue
         exp_clean = (expert or "").strip().lower()
-        if exp_clean not in ("drchao", "jonathan davis", "jd") and not is_capper_allowed_for_ai_service_plays(expert or "", conn=cur.connection):
+        if exp_clean not in ("drchao", "jonathan davis", "jd") and not is_capper_allowed_for_ai_service_plays(
+            expert or "", conn=cur.connection, sport=sp, is_prop=True, pick_text=pick_text or ""
+        ):
             continue
         ai_50 = _compute_50_50_ai(s_oai, s_cld, None)
         if ai_50 is None:
@@ -429,11 +431,14 @@ def scan_live_goldmine_props(
     within_minutes: int = 35,
     channel: str = "goldmine-props",
     dry_run: bool = False,
+    verify_books: bool = True,
+    verifier=None,
 ) -> int:
     """
     Scans games starting in `[min_minutes, within_minutes]` (T-20m to T-30m pre-game window)
-    and fires a single consolidated message per game containing ALL props in that game that
-    meet the mathematical LOO threshold (no arbitrary 1-per-game cap).
+    and fires a single consolidated message per game containing qualifying props that pass
+    both the mathematical LOO threshold AND live line availability on Bovada, Underdog, or
+    DraftKings (`PropBookVerifier`).
     """
     posted = 0
     with psycopg2.connect(DSN) as conn:
@@ -456,21 +461,14 @@ def scan_live_goldmine_props(
                 already_alerted_gids=already_alerted_gids,
             )
 
+            book_verifier = verifier
+            if verify_books and game_candidates and book_verifier is None:
+                from prop_book_verifier import PropBookVerifier
+                book_verifier = PropBookVerifier(db_cur=cur)
+
             for gid, cands in sorted(game_candidates.items(), key=lambda kv: game_meta[kv[0]]["gdate"]):
                 if not cands or gid in already_alerted_gids:
                     continue
-                cands.sort(key=lambda c: c["rank_score"], reverse=True)
-                # Deduplicate to at most 1 prop per player in a game (highest rank_score wins)
-                dedup_cands: List[Dict[str, Any]] = []
-                seen_players: Set[str] = set()
-                for c in cands:
-                    p_norm = re.sub(r"[^a-z0-9]+", "", (c.get("player_name") or c["pick_text"]).lower())
-                    if p_norm in seen_players:
-                        continue
-                    seen_players.add(p_norm)
-                    dedup_cands.append(c)
-                cands = dedup_cands[:2]
-
                 meta = game_meta[gid]
                 sp = meta["sport"]
                 gdate = meta["gdate"]
@@ -478,6 +476,35 @@ def scan_live_goldmine_props(
                 home_t = meta["home_team"]
                 lm_tot = meta["lm_tot"]
                 c_circa_t = meta["c_circa_t"]
+
+                cands.sort(key=lambda c: c["rank_score"], reverse=True)
+                # Deduplicate to at most 1 prop per player AND verify live availability on
+                # Bovada, Underdog, or DraftKings before capping to top 2 plays for the game.
+                verified_cands: List[Dict[str, Any]] = []
+                seen_players: Set[str] = set()
+                for c in cands:
+                    p_norm = re.sub(r"[^a-z0-9]+", "", (c.get("player_name") or c["pick_text"]).lower())
+                    if p_norm in seen_players:
+                        continue
+                    if verify_books and book_verifier is not None:
+                        ver = book_verifier.verify_candidate(
+                            sp, away_t, home_t, c, sports_data_id=gid
+                        )
+                        if not ver.get("verified"):
+                            print(
+                                f"[goldmine-props] SKIP unavailable on Bovada/Underdog/DK "
+                                f"({ver.get('reason')}): [{sp}] {away_t} @ {home_t} — {c['pick_text']}"
+                            )
+                            continue
+                        c["book_availability"] = ver.get("summary") or ""
+                    seen_players.add(p_norm)
+                    verified_cands.append(c)
+                    if len(verified_cands) >= 2:
+                        break
+
+                cands = verified_cands
+                if not cands:
+                    continue
 
                 macro_parts: List[str] = []
                 if lm_tot is not None and abs(float(lm_tot)) >= 1.5:
@@ -497,10 +524,16 @@ def scan_live_goldmine_props(
 
                 for idx, cand in enumerate(cands, start=1):
                     icon = "🪤" if cand["direction"] == "UNDER" else "🚀"
+                    avail_line = (
+                        f"\n   • *Available On*: {cand['book_availability']}"
+                        if cand.get("book_availability")
+                        else ""
+                    )
                     msg_lines.append(
                         f"*{idx}. {icon} {cand['pick_text']}*\n"
                         f"   • *Bucket*: `{cand['bucket_label']}`\n"
                         f"   • *Telemetry*: {cand['telemetry']}"
+                        f"{avail_line}"
                     )
                     if cand.get("ai_summary"):
                         msg_lines.append(f"   • *AI Synthesis*: {cand['ai_summary']}")
@@ -728,6 +761,7 @@ def main() -> int:
     parser.add_argument("--post-evidence-and-replay", action="store_true")
     parser.add_argument("--replay-only", action="store_true")
     parser.add_argument("--replay-days", type=int, default=180)
+    parser.add_argument("--skip-book-check", action="store_true", help="Bypass live Bovada/Underdog/DraftKings availability check")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -745,6 +779,7 @@ def main() -> int:
         within_minutes=args.within_minutes,
         channel=args.channel,
         dry_run=args.dry_run,
+        verify_books=not args.skip_book_check,
     )
     print(f"[goldmine-props] Posted {n} consolidated game sniper alert(s).")
     return 0

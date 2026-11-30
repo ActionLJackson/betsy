@@ -67,6 +67,19 @@ def norm_name(s: str) -> str:
 
 def clean_team_words(s: str) -> set:
     s_clean = re.sub(r"[^a-z0-9\s]", " ", (s or "").lower())
+    for compact, expanded in (
+        ("trailblazers", "trail blazers portland"),
+        ("bluejackets", "blue jackets columbus"),
+        ("redwings", "red wings detroit"),
+        ("mapleleafs", "maple leafs toronto"),
+        ("goldenknights", "golden knights vegas"),
+        ("whitesox", "white sox"),
+        ("redsox", "red sox"),
+        ("bluejays", "blue jays"),
+        ("sixers", "76ers philadelphia"),
+    ):
+        if compact in s_clean:
+            s_clean = s_clean.replace(compact, expanded)
     stop = {"the", "fc", "sc", "city", "state", "university", "college", "los", "las", "san", "new"}
     return {w for w in s_clean.split() if len(w) >= 3 and w not in stop}
 

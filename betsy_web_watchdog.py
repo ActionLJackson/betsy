@@ -391,10 +391,28 @@ def run_morning_slack_reports(force: bool = False, dry_run: bool = False) -> dic
         result["triggered"] = True
         env = os.environ.copy()
 
-        # Run morning_alert_summary.py (read-only query & Slack post)
+        # 1. Run fast, deterministic #goldmine-props daily record update FIRST (never blocked by LLM timeouts)
         morning_summary_script = os.path.join(REPO_DIR, "morning_alert_summary.py")
         if os.path.isfile(morning_summary_script):
             summary_log = os.path.join(REPO_DIR, "morning_alert_summary.log")
+            gm_cmd = [sys.executable, "-u", morning_summary_script, "--goldmine-only"]
+            if dry_run:
+                gm_cmd.append("--dry-run")
+            try:
+                with open(summary_log, "a", encoding="utf-8") as f:
+                    subprocess.run(
+                        gm_cmd,
+                        stdout=f,
+                        stderr=subprocess.STDOUT,
+                        cwd=REPO_DIR,
+                        env=env,
+                        timeout=120,
+                        check=False,
+                    )
+            except Exception as gm_exc:
+                print(f"[web-watchdog] #goldmine-props daily recap warning: {gm_exc}", flush=True)
+
+            # 2. Run full morning_alert_summary.py (remaining sports, Chao, live recaps)
             print("📊 [web-watchdog] Running morning Slack alert recap & post-mortem summary (read-only safe)...", flush=True)
             summary_cmd = [sys.executable, "-u", morning_summary_script]
             if dry_run:

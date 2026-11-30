@@ -2380,11 +2380,83 @@ def post_summary_to_slack(channel_name, text, blocks, dry_run=False):
             return False
 
 
+def _parse_goldmine_prop_alert(ptxt: str):
+    """
+    Parses standard Engine 1/2 `#goldmine-props` pick text
+    (e.g. `Nikola Jokic UNDER 35.5 pts ast (-105)`) or Engine 3 capper pick text
+    (e.g. `Anthony Richardson (Indianapolis Colts) U163.5 Passing Yards -113 [1 Star] (DrChao)`).
+    """
+    s = (ptxt or "").strip()
+    m = re.match(
+        r"^(.+?)\s+(UNDER|OVER)\s+(\d+(?:\.\d+)?)\s+([a-zA-Z0-9_\s]+?)(?:\s*\(([+-]?\d+)\))?$",
+        s,
+    )
+    if m:
+        return {
+            "kind": "standard",
+            "player": m.group(1).strip(),
+            "direction": m.group(2).upper(),
+            "line": float(m.group(3)),
+            "stat": m.group(4).strip().lower().replace(" ", "_"),
+            "odds": int(m.group(5)) if m.group(5) else -110,
+        }
+    dir_m = re.search(r"\b(UNDER|OVER)\b|\b([UO])(\d+(?:\.\d+)?)\b", s, flags=re.IGNORECASE)
+    odds_m = re.search(r"(?:\(([+-]\d{3,4})\)|\s([+-]\d{3,4})(?:\s|\[|$))", s)
+    odds = int(odds_m.group(1) or odds_m.group(2)) if odds_m else -110
+    direction = "UNDER"
+    line_val = None
+    if dir_m:
+        tok = (dir_m.group(1) or dir_m.group(2) or "").upper()
+        direction = "OVER" if tok.startswith("O") else "UNDER"
+        if dir_m.group(3):
+            line_val = float(dir_m.group(3))
+        else:
+            after_m = re.search(r"(\d+(?:\.\d+)?)", s[dir_m.end():dir_m.end() + 14])
+            if after_m:
+                line_val = float(after_m.group(1))
+    return {
+        "kind": "capper",
+        "player": "",
+        "direction": direction,
+        "line": line_val,
+        "stat": "",
+        "odds": odds,
+    }
+
+
+def _summarize_goldmine_records(sub):
+    w = sum(1 for x in sub if x["outcome"] == "WIN")
+    l = sum(1 for x in sub if x["outcome"] == "LOSS")
+    p = sum(1 for x in sub if x["outcome"] == "PUSH")
+    u = sum(float(x["units"]) for x in sub)
+    dec = w + l
+    pct = (100.0 * w / dec) if dec > 0 else 0.0
+    roi = (100.0 * u / dec) if dec > 0 else 0.0
+    rets = [float(x["units"]) for x in sub if x["outcome"] in ("WIN", "LOSS")]
+    if len(rets) > 1:
+        mean_r = sum(rets) / len(rets)
+        std_r = (sum((r - mean_r) ** 2 for r in rets) / len(rets)) ** 0.5
+    else:
+        std_r = 0.0
+    return {
+        "w": w, "l": l, "p": p, "dec": dec, "n": len(sub),
+        "pct": pct, "units": u, "roi": roi, "std": std_r,
+    }
+
+
+def _fmt_goldmine_oneliner(label: str, st: dict) -> str:
+    return (
+        f"• *{label}:* `{st['w']}W-{st['l']}L-{st['p']}P` ({st['pct']:.1f}%) | "
+        f"`{st['units']:+.2f}u` ({st['roi']:+.1f}% ROI)"
+    )
+
+
 def build_goldmine_props_morning_payload(target_date):
     """
-    Grades `sports.goldmine_props_alerts` (PROP_ rows) against `sports.pikkit_prop_markets`
-    (running ESPN boxscore grading for `target_date` if needed) and builds the morning recap
-    + stateless blind evaluation for `#goldmine-props`.
+    Grades ALL `sports.goldmine_props_alerts` (`PROP_` rows strictly for `#goldmine-props`),
+    running ESPN boxscore grading on the Primary RW DB first, and builds concise 1-liner
+    W-L-P & Units summaries for All-Time, Last 30 Days, Last 7 Days, and Yesterday
+    (plus conditional AI <=3.5 vs >=6.5 breakdown if statistically beneficial).
     """
     try:
         import psycopg2
@@ -2394,7 +2466,7 @@ def build_goldmine_props_morning_payload(target_date):
                 chk_cur.execute("SELECT pg_is_in_recovery();")
                 in_recovery = bool((chk_cur.fetchone() or [False])[0])
             if not in_recovery:
-                grade_pikkit_props_via_espn(pg_conn)
+                grade_pikkit_props_via_espn(pg_conn, lookback_days=14)
     except Exception as exc:
         print(f"[morning_alert_summary] Note grading pikkit props: {exc}")
 
@@ -2405,8 +2477,8 @@ def build_goldmine_props_morning_payload(target_date):
             """
             SELECT ga.alert_key, ga.sports_data_id, ga.sport, ga.signal_type, ga.pick_text,
                    ga.ai_50_50_score, ga.crowd_over_pct, ga.crowd_picks,
-                   COALESCE(d.date::date, ga.created_at::date) AS gdate,
-                   d.away_team, d.home_team, d.pk_id
+                   COALESCE(d.date::date, (ga.created_at AT TIME ZONE 'America/New_York')::date) AS gdate,
+                   d.away_team, d.home_team, d.pk_id, COALESCE(d.is_final, FALSE) AS is_final
             FROM sports.goldmine_props_alerts ga
             LEFT JOIN sports.data d ON d.id = ga.sports_data_id
             WHERE ga.alert_key LIKE 'PROP_%%'
@@ -2415,38 +2487,152 @@ def build_goldmine_props_morning_payload(target_date):
         )
         prop_alerts = cur.fetchall()
 
-        for (
-            akey, gid, sp, sig_type, ptxt,
-            sc, ob_pct, slips, gdate, away_t, home_t, pk_id
-        ) in prop_alerts:
-            m = re.match(r"^(.+?)\s+(UNDER|OVER)\s+(\d+(?:\.\d+)?)\s+([a-zA-Z0-9_\s]+?)(?:\s*\(([+-]?\d+)\))?$", (ptxt or "").strip())
-            if not m:
-                continue
-            p_name = m.group(1).strip()
-            p_dir = m.group(2).upper()
-            ln_val = float(m.group(3))
-            st_disp = m.group(4).strip().lower().replace(" ", "_")
-            odds_am = int(m.group(5)) if m.group(5) else -110
-
+        # Pre-check which completed games have graded boxscores in pikkit_prop_markets (to identify DNPs -> PUSH)
+        graded_event_counts = {}
+        gids = [int(r[1]) for r in prop_alerts if r[1] is not None]
+        if gids:
             cur.execute(
                 """
-                SELECT actual_stat, over_outcome
+                SELECT sports_data_id, COUNT(*) FILTER (WHERE actual_stat IS NOT NULL)
                 FROM sports.pikkit_prop_markets
-                WHERE (sports_data_id = %s OR pk_event_id = %s)
-                  AND LOWER(COALESCE(player_name, '')) = LOWER(%s)
-                  AND LOWER(COALESCE(stat_type, '')) = LOWER(%s)
-                  AND ABS(COALESCE(line_value, 0) - %s) < 0.05
-                  AND over_outcome IN (0, 1)
-                LIMIT 1
+                WHERE sports_data_id = ANY(%s)
+                GROUP BY sports_data_id
                 """,
-                (gid, pk_id or "", p_name, st_disp, ln_val),
+                (list(set(gids)),),
             )
-            pm_res = cur.fetchone()
-            if not pm_res:
+            graded_event_counts = {int(r[0]): int(r[1] or 0) for r in cur.fetchall() if r[0] is not None}
+
+        for (
+            akey, gid, sp, sig_type, ptxt,
+            ga_ai, ob_pct, slips, gdate, away_t, home_t, pk_id, is_final
+        ) in prop_alerts:
+            if gdate is None or gdate > target_date:
                 continue
-            act_stat, over_out = float(pm_res[0]), int(pm_res[1])
-            won = (over_out == 0) if p_dir == "UNDER" else (over_out == 1)
-            outcome = "WIN" if won else "LOSS"
+            info = _parse_goldmine_prop_alert(ptxt)
+            p_dir = info["direction"]
+            odds_am = info["odds"]
+            outcome = None
+            act_stat = None
+            is_dnp = False
+            eff_ai = float(ga_ai) if ga_ai is not None else None
+
+            if info["kind"] == "standard":
+                cur.execute(
+                    """
+                    SELECT actual_stat, over_outcome, score_50_50, score_openai, score_claude, linked_mid
+                    FROM sports.pikkit_prop_markets
+                    WHERE (sports_data_id = %s OR pk_event_id = %s)
+                      AND LOWER(COALESCE(player_name, '')) = LOWER(%s)
+                      AND LOWER(COALESCE(stat_type, '')) = LOWER(%s)
+                      AND ABS(COALESCE(line_value, 0) - %s) < 0.05
+                    ORDER BY (actual_stat IS NOT NULL) DESC, (over_outcome IS NOT NULL) DESC, COALESCE(paired_picks, 0) DESC
+                    LIMIT 1
+                    """,
+                    (gid, pk_id or "", info["player"], info["stat"], info["line"]),
+                )
+                pm_res = cur.fetchone()
+                linked_mid = None
+                if pm_res:
+                    raw_act, over_out, pm_50, pm_oai, pm_cld, linked_mid = pm_res
+                    if raw_act is not None:
+                        act_stat = float(raw_act)
+                        if abs(act_stat - info["line"]) < 1e-6:
+                            outcome = "PUSH"
+                        elif p_dir == "UNDER":
+                            outcome = "WIN" if act_stat < info["line"] else "LOSS"
+                        else:
+                            outcome = "WIN" if act_stat > info["line"] else "LOSS"
+                    elif over_out in (0, 1):
+                        won = (int(over_out) == 0) if p_dir == "UNDER" else (int(over_out) == 1)
+                        outcome = "WIN" if won else "LOSS"
+                    elif (is_final or gdate < target_date) and gid is not None and graded_event_counts.get(int(gid), 0) >= 5:
+                        # Completed game has graded ESPN boxscores for other players, so missing player = DNP / Void
+                        outcome = "PUSH"
+                        is_dnp = True
+
+                    if eff_ai is None:
+                        for sc_cand in (pm_50, pm_oai, pm_cld):
+                            if sc_cand is not None:
+                                eff_ai = float(sc_cand)
+                                break
+                if eff_ai is None and linked_mid:
+                    cur.execute(
+                        "SELECT COALESCE(average_score, score_50_50, score_openai) FROM temp.picks WHERE mid = %s",
+                        (linked_mid,),
+                    )
+                    tp_sc = cur.fetchone()
+                    if tp_sc and tp_sc[0] is not None:
+                        eff_ai = float(tp_sc[0])
+                if eff_ai is None and gid and info["player"]:
+                    cur.execute(
+                        """
+                        SELECT COALESCE(average_score, score_50_50, score_openai)
+                        FROM temp.picks
+                        WHERE sports_data_id = %s
+                          AND prop IS TRUE
+                          AND LOWER(pick_text) LIKE %s
+                          AND COALESCE(average_score, score_50_50, score_openai) IS NOT NULL
+                        ORDER BY created_at DESC LIMIT 1
+                        """,
+                        (gid, f"%{info['player'].lower()}%"),
+                    )
+                    tp_sc = cur.fetchone()
+                    if tp_sc and tp_sc[0] is not None:
+                        eff_ai = float(tp_sc[0])
+            else:
+                # Engine 3 capper prop: match temp.picks first, then fall back to pikkit_prop_markets
+                base_pt = re.sub(r"\s*\([^)]+\)\s*$", "", (ptxt or "").strip())
+                cur.execute(
+                    """
+                    SELECT result, COALESCE(average_score, score_50_50, score_openai)
+                    FROM temp.picks
+                    WHERE sports_data_id = %s
+                      AND (pick_text = %s OR LOWER(pick_text) LIKE %s)
+                    ORDER BY (result IS NOT NULL) DESC, created_at DESC
+                    LIMIT 1
+                    """,
+                    (gid, base_pt, f"%{base_pt[:30].lower()}%"),
+                )
+                tp_res = cur.fetchone()
+                if tp_res:
+                    if tp_res[0] is True:
+                        outcome = "WIN"
+                    elif tp_res[0] is False:
+                        outcome = "LOSS"
+                    if eff_ai is None and tp_res[1] is not None:
+                        eff_ai = float(tp_res[1])
+                if outcome is None and gid and info["line"] is not None:
+                    # Fallback to pikkit_prop_markets using alert_key player/stat slug
+                    # e.g. PROP_2527433_coltsattexansdaltonschultz_receivingyards_UNDER
+                    cur.execute(
+                        """
+                        SELECT player_name, stat_type, actual_stat, over_outcome
+                        FROM sports.pikkit_prop_markets
+                        WHERE sports_data_id = %s
+                          AND ABS(COALESCE(line_value, 0) - %s) < 0.05
+                          AND (actual_stat IS NOT NULL OR over_outcome IN (0, 1))
+                        """,
+                        (gid, info["line"]),
+                    )
+                    pt_low = (ptxt or "").lower()
+                    for pm_pn, pm_st, pm_act, pm_out in cur.fetchall():
+                        if pm_pn and pm_pn.lower() in pt_low:
+                            if pm_act is not None:
+                                act_stat = float(pm_act)
+                                if abs(act_stat - info["line"]) < 1e-6:
+                                    outcome = "PUSH"
+                                elif p_dir == "UNDER":
+                                    outcome = "WIN" if act_stat < info["line"] else "LOSS"
+                                else:
+                                    outcome = "WIN" if act_stat > info["line"] else "LOSS"
+                            elif pm_out in (0, 1):
+                                won = (int(pm_out) == 0) if p_dir == "UNDER" else (int(pm_out) == 1)
+                                outcome = "WIN" if won else "LOSS"
+                            break
+
+            if outcome not in ("WIN", "LOSS", "PUSH"):
+                continue
+
             units = _american_profit_units(outcome, odds_am)
             rec = {
                 "date": gdate,
@@ -2455,8 +2641,10 @@ def build_goldmine_props_morning_payload(target_date):
                 "pick_text": ptxt,
                 "direction": p_dir,
                 "actual_stat": act_stat,
+                "is_dnp": is_dnp,
                 "outcome": outcome,
                 "units": units,
+                "ai_score": eff_ai,
                 "crowd_over_pct": ob_pct,
                 "crowd_picks": slips,
             }
@@ -2467,41 +2655,77 @@ def build_goldmine_props_morning_payload(target_date):
     if not yest_items and not all_items:
         return None, None
 
-    def _summarize(sub):
-        w = sum(1 for x in sub if x["outcome"] == "WIN")
-        l = sum(1 for x in sub if x["outcome"] == "LOSS")
-        u = sum(x["units"] for x in sub)
-        pct = 100.0 * w / max(1, w + l)
-        return w, l, pct, u
+    cut_30 = target_date - timedelta(days=29)
+    cut_7 = target_date - timedelta(days=6)
+    st_all = _summarize_goldmine_records(all_items)
+    st_30 = _summarize_goldmine_records([x for x in all_items if x["date"] >= cut_30])
+    st_7 = _summarize_goldmine_records([x for x in all_items if x["date"] >= cut_7])
+    st_yest = _summarize_goldmine_records(yest_items)
 
-    yw, yl, ypct, yu = _summarize(yest_items)
-    uw, ul, upct, uu = _summarize([x for x in all_items if x["direction"] == "UNDER"])
-    ow, ol, opct, ou = _summarize([x for x in all_items if x["direction"] == "OVER"])
-    tw, tl, tpct, tu = _summarize(all_items)
+    # Check if AI <= 3.5 vs >= 6.5 breakdown has sufficient sample & improves ROI or lowers variance
+    ai_scored = [x for x in all_items if x.get("ai_score") is not None]
+    ai_hi = [x for x in ai_scored if float(x["ai_score"]) >= 6.5]
+    ai_lo = [x for x in ai_scored if float(x["ai_score"]) <= 3.5]
+    ai_lines = []
+    if len(ai_scored) >= 20 and (len(ai_hi) >= 5 or len(ai_lo) >= 5):
+        st_hi = _summarize_goldmine_records(ai_hi)
+        st_lo_raw = _summarize_goldmine_records(ai_lo)
+        # Compare faded <= 3.5 as well
+        ai_lo_fade = [
+            {
+                **x,
+                "outcome": ("WIN" if x["outcome"] == "LOSS" else ("LOSS" if x["outcome"] == "WIN" else "PUSH")),
+                "units": _american_profit_units(
+                    "WIN" if x["outcome"] == "LOSS" else ("LOSS" if x["outcome"] == "WIN" else "PUSH"),
+                    -110,
+                ),
+            }
+            for x in ai_lo
+        ]
+        st_lo_fade = _summarize_goldmine_records(ai_lo_fade)
+        improves = (
+            (st_hi["dec"] >= 5 and (st_hi["roi"] > st_all["roi"] or st_hi["std"] < st_all["std"]))
+            or (st_lo_fade["dec"] >= 5 and (st_lo_fade["roi"] > st_all["roi"] or st_lo_fade["std"] < st_all["std"]))
+        )
+        if improves:
+            ai_lines.append(_fmt_goldmine_oneliner("AI ≥ 6.5 (All-Time)", st_hi))
+            if st_lo_fade["units"] > st_lo_raw["units"]:
+                ai_lines.append(_fmt_goldmine_oneliner("AI ≤ 3.5 Faded (All-Time)", st_lo_fade))
+            else:
+                ai_lines.append(_fmt_goldmine_oneliner("AI ≤ 3.5 Raw (All-Time)", st_lo_raw))
 
     yest_lines = []
     for r in yest_items:
-        icon = "✅" if r["outcome"] == "WIN" else "❌"
-        c_str = (
-            f"`{r['crowd_over_pct']:.1f}%` Public Over (`{r['crowd_picks']}` slips)"
-            if r["direction"] == "UNDER" and r["crowd_over_pct"] is not None
-            else f"`{100.0 - (r['crowd_over_pct'] or 50.0):.1f}%` Public Under (`{r['crowd_picks']}` slips)"
-        )
+        icon = "✅" if r["outcome"] == "WIN" else ("➖" if r["outcome"] == "PUSH" else "❌")
+        if r["is_dnp"]:
+            detail = "DNP/Void, `0.00u`"
+        elif r["actual_stat"] is not None:
+            detail = f"Actual `{r['actual_stat']:g}`, `{r['units']:+.2f}u`"
+        else:
+            detail = f"`{r['units']:+.2f}u`"
         yest_lines.append(
-            f"• {icon} *[{r['sport']}] {r['pick_text']}* _{r['matchup']}_ — *{r['outcome']}* "
-            f"(Actual `{r['actual_stat']:g}`, `{r['units']:+.2f}u`) | {c_str}"
+            f"• {icon} *[{r['sport']}] {r['pick_text']}* — *{r['outcome']}* ({detail})"
         )
 
     date_str = target_date.strftime("%b %d, %Y")
-    text = (
-        f"🌅⛏️ *`#goldmine-props` Morning Recap & Stateless Blind Rule Check ({date_str})*\n"
-        f"• *Transparency Note:* Earlier on Nov 13, the initial v1 loose rules (>=85% Over / unguarded +110..+190 alt lines, 2-hour window, no per-game consolidation) fired 164 noisy alerts. Due to that error, those v1 alerts were purged from *both Slack and the database* and replaced below with what genuinely qualified under the tightened V2 criteria (balanced across Mainline Unders and Contrarian Overs).\n"
-        f"• *Yesterday's Graded Slate ({date_str}):* *{yw}W-{yl}L ({ypct:.1f}%, `{yu:+.2f}u`)*\n"
-        f"• *Cumulative V2 Tracked Record:* *{tw}W-{tl}L ({tpct:.1f}%, `{tu:+.2f}u`)* "
-        f"[Unders: *{uw}-{ul} ({upct:.1f}%, `{uu:+.2f}u`)* | Contrarian Overs: *{ow}-{ol} ({opct:.1f}%, `{ou:+.2f}u`)*]\n\n"
-        + ("\n".join(yest_lines) if yest_lines else "• _No completed `#goldmine-props` plays settled on target date._")
-        + "\n\n*🧪 3-Day Blind Governance Rule:* Recommendations are generated statelessly from scratch (zero memory readback in Argon/Carbon) and only enacted if the exact same threshold adjustment is recommended 3 days in a row."
-    )
+    short_date = target_date.strftime("%b %d")
+    lines = [
+        f"⛏️📊 *`#goldmine-props` Daily Record Update (through {date_str})*",
+        _fmt_goldmine_oneliner("All-Time", st_all),
+        _fmt_goldmine_oneliner("Last 30 Days", st_30),
+        _fmt_goldmine_oneliner("Last 7 Days", st_7),
+        _fmt_goldmine_oneliner(f"Yesterday ({short_date})", st_yest),
+    ]
+    if ai_lines:
+        lines.extend(ai_lines)
+    if yest_lines:
+        lines.append("")
+        lines.append(f"*Settled Plays ({short_date}):*")
+        lines.extend(yest_lines)
+    else:
+        lines.append(f"• _No completed `#goldmine-props` plays settled on {short_date}._")
+
+    text = "\n".join(lines)
     blocks = [
         {
             "type": "section",
@@ -2518,6 +2742,7 @@ def main():
     parser.add_argument("--all-sports", action="store_true", help="Run for all sports with historical alerts, even if 0 alerts yesterday.")
     parser.add_argument("--chao-only", action="store_true", help="Only run and post the Chao+Betsy Top-X morning look-back.")
     parser.add_argument("--live-only", action="store_true", help="Only run and post the Live Betting Opportunities (NBA Shot Quality & Tennis) morning look-back.")
+    parser.add_argument("--goldmine-only", action="store_true", help="Only run and post the #goldmine-props daily record update.")
     parser.add_argument("--dry-run", action="store_true", help="Print summaries without posting to Slack.")
     parser.add_argument("--force", action="store_true", help="Bypass daily deduplication state file.")
     args = parser.parse_args()
@@ -2530,6 +2755,25 @@ def main():
 
     state = load_summary_state()
     state_changed = False
+    is_web_replica = os.environ.get("DISABLE_VSIN_BACKGROUND_CRON", "").strip() == "1"
+
+    # Run #goldmine-props Daily Record Update FIRST (fast, deterministic, never blocked by LLM timeouts)
+    if args.goldmine_only or (not args.sport and not args.chao_only and not args.live_only):
+        gm_dedup_key = f"{target_date.isoformat()}_GOLDMINE_PROPS"
+        if is_web_replica and not args.force and not args.dry_run:
+            print("Skipping #goldmine-props daily summary on web replica (handled by primary node).")
+        elif not args.force and not args.dry_run and gm_dedup_key in state:
+            print(f"Skipping #goldmine-props summary for {target_date.isoformat()} (already posted at {state[gm_dedup_key]}).")
+        else:
+            gm_text, gm_blocks = build_goldmine_props_morning_payload(target_date)
+            if gm_text:
+                ok_gm = post_summary_to_slack("goldmine-props", gm_text, gm_blocks, dry_run=args.dry_run)
+                if ok_gm and not args.dry_run:
+                    state[gm_dedup_key] = now_est.isoformat()
+                    state_changed = True
+                    save_summary_state(state)
+    if args.goldmine_only:
+        return
 
     if not args.chao_only and not args.live_only:
         records = fetch_historical_alert_records(lookback_days=95)
@@ -2567,6 +2811,7 @@ def main():
                 if ok and not args.dry_run:
                     state[dedup_key] = now_est.isoformat()
                     state_changed = True
+                    save_summary_state(state)
 
     # Run Chao+Betsy Morning Look-Back & Top-X Breakdown
     if (args.chao_only or not args.sport) and not args.live_only:
@@ -2583,6 +2828,7 @@ def main():
                 if (ok_betsy or ok_sic) and not args.dry_run:
                     state[chao_dedup_key] = now_est.isoformat()
                     state_changed = True
+                    save_summary_state(state)
             else:
                 print(f"No graded Chao+Betsy plays found on {target_date.isoformat()}.")
 
@@ -2600,21 +2846,9 @@ def main():
                 if (ok_live or ok_betsy_live) and not args.dry_run:
                     state[live_dedup_key] = now_est.isoformat()
                     state_changed = True
+                    save_summary_state(state)
             else:
                 print(f"No graded Live Opportunity alerts found for look-back ending {target_date.isoformat()}.")
-
-    # Run #goldmine-props Morning Look-Back
-    if not args.sport and not args.chao_only and not args.live_only:
-        gm_dedup_key = f"{target_date.isoformat()}_GOLDMINE_PROPS"
-        if not args.force and not args.dry_run and gm_dedup_key in state:
-            print(f"Skipping #goldmine-props summary for {target_date.isoformat()} (already posted at {state[gm_dedup_key]}).")
-        else:
-            gm_text, gm_blocks = build_goldmine_props_morning_payload(target_date)
-            if gm_text:
-                ok_gm = post_summary_to_slack("goldmine-props", gm_text, gm_blocks, dry_run=args.dry_run)
-                if ok_gm and not args.dry_run:
-                    state[gm_dedup_key] = now_est.isoformat()
-                    state_changed = True
 
     if state_changed and not args.dry_run:
         save_summary_state(state)
