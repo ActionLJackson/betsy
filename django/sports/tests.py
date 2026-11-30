@@ -7234,8 +7234,9 @@ class DjangoSixFeatureUpgradeTests(TestCase):
             )
             # 880002: DrChao Sub-4.0 AI score (3.20) on 13.5 Grade Diff -> MUST NEVER REVERSE into Fade!
             # 880003: DrChao Under 41.5 on OT game (16-16 reg = 32 < 41.5, 22-23 OT = 45) -> Reg Under = WIN!
-            # 880004: Zachary Cohen Win->Loss pivot -> shows 🤦 Win Turned Into a Loss!
-            # 880005 & 880006: Jensen Lewis & Dustin Swedelson -> MUST be excluded!
+            # 880004: Matt Youmans (>= 6.5 VSiN Specialist) Win->Loss pivot -> shows 🤦 Win Turned Into a Loss!
+            # 880005 & 880006 & 880012: Jensen Lewis, Dustin Swedelson, Zachary Cohen -> MUST be excluded!
+            # 880013: Matt Youmans at 6.20 (between 6.0 and 6.49) -> Neutral/Pass under VSiN 6.5/3.5 stringency!
             cur.execute(
                 """
                 INSERT INTO temp.picks (
@@ -7252,8 +7253,8 @@ class DjangoSixFeatureUpgradeTests(TestCase):
                     6.50, 6.5, 6.5, '', '', NOW()
                 ),
                 (
-                    880004, 990004, 'NBA', 'Zachary Cohen', 'Raptors -8.5 (-110) vs Wizards', false, true,
-                    6.40, 6.4, 6.4,
+                    880004, 990004, 'NBA', 'Matt Youmans', 'Raptors -8.5 (-110) vs Wizards', false, true,
+                    6.60, 6.6, 6.6,
                     'Best Derivative Play: Raptors Team Total Over 123.5 (7.1/10) is a stronger bet than laying the spread.',
                     'Preferred Derivative: Raptors Team Total Over 123.5 (7.0/10) provides superior value over full-game.',
                     NOW()
@@ -7271,7 +7272,7 @@ class DjangoSixFeatureUpgradeTests(TestCase):
                     3.20, 3.2, 3.2, '', '', NOW()
                 ),
                 (
-                    880008, 990005, 'NBA', 'Zachary Cohen', 'Heat at 76ers - UNDER (228.5) (-110)', false, true,
+                    880008, 990005, 'NBA', 'Matt Youmans', 'Heat at 76ers - UNDER (228.5) (-110)', false, true,
                     3.10, 3.1, 3.1, '', '', NOW()
                 ),
                 (
@@ -7285,17 +7286,43 @@ class DjangoSixFeatureUpgradeTests(TestCase):
                 (
                     880011, 990006, 'JD', 'Jonathan Davis', 'Ryan Leonard 2+ shots on goal/Over 6 (+145) [4u SOG Parlay]', true, true,
                     6.40, 6.0, 6.8, '', '', NOW()
+                ),
+                (
+                    880012, 990004, 'NBA', 'Zachary Cohen', 'Raptors -8.5 (-110) vs Wizards', false, false,
+                    7.20, 7.2, 7.2, '', '', NOW()
+                ),
+                (
+                    880013, 990005, 'NBA', 'Matt Youmans', '76ers -4.5 (-110) vs Heat', false, false,
+                    6.20, 6.2, 6.2, '', '', NOW()
                 )
                 ON CONFLICT (mid) DO NOTHING;
                 """
             )
 
-        from .views import _classify_specialist_cohort, _is_selective_specialist_capper
+        from .views import _classify_specialist_cohort, _is_selective_specialist_capper, _specialist_ai_thresholds
         self.assertEqual(_classify_specialist_cohort("Drew Dinsick"), "VSiN Specialists")
         self.assertEqual(_classify_specialist_cohort("DrChao"), "Dr. Chao")
+        self.assertEqual(_specialist_ai_thresholds("Dr. Chao"), (6.0, 4.0))
+        self.assertEqual(_specialist_ai_thresholds("Jonathan Davis (JD)"), (6.0, 4.0))
+        self.assertEqual(_specialist_ai_thresholds("VSiN Specialists"), (6.5, 3.5))
         self.assertFalse(_is_selective_specialist_capper("Jensen Lewis"))
         self.assertFalse(_is_selective_specialist_capper("Dustin Swedelson"))
-        self.assertTrue(_is_selective_specialist_capper("Zachary Cohen"))
+        self.assertFalse(_is_selective_specialist_capper("Zachary Cohen"))
+        self.assertFalse(_is_selective_specialist_capper("Will Hill"))
+        self.assertTrue(_is_selective_specialist_capper("Matt Youmans", sport="CFB", is_prop=False))
+        self.assertFalse(_is_selective_specialist_capper("Matt Youmans", sport="NBA", is_prop=True))
+        self.assertTrue(_is_selective_specialist_capper("Ryan Kramer", sport="NFL", is_prop=False))
+        self.assertFalse(_is_selective_specialist_capper("Ryan Kramer", sport="NFL", is_prop=True))
+        self.assertFalse(_is_selective_specialist_capper("Ryan Kramer", sport="NBA", is_prop=False))
+        self.assertTrue(_is_selective_specialist_capper("Lou Finocchiaro", sport="UFC", is_prop=False))
+        self.assertFalse(_is_selective_specialist_capper("Lou Finocchiaro", sport="NFL", is_prop=False))
+        self.assertTrue(_is_selective_specialist_capper("Eric Cohen", sport="CFB", is_prop=False))
+        self.assertFalse(_is_selective_specialist_capper("Eric Cohen", sport="CFB", is_prop=True))
+        self.assertTrue(_is_selective_specialist_capper("Joe Lisi", sport="CFB", is_prop=False))
+        self.assertTrue(_is_selective_specialist_capper("Al McMordie", sport="NFL", is_prop=False))
+        self.assertTrue(_is_selective_specialist_capper("Brad Taylor", sport="CBB", is_prop=False))
+        self.assertTrue(_is_selective_specialist_capper("Kelley Bydlon", sport="NBA", is_prop=False))
+        self.assertFalse(_is_selective_specialist_capper("Kelley Bydlon", sport="GOLF", is_prop=False))
 
         vip_user = User.objects.create_user(username="vip_tester", password="pw")
         UserProfile.objects.update_or_create(user=vip_user, defaults={"role": "VIP"})
@@ -7324,6 +7351,9 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         self.assertNotIn("FADE → Commanders", html_vip)
         self.assertNotIn("Jensen Lewis", html_vip)
         self.assertNotIn("Dustin Swedelson", html_vip)
+        self.assertNotIn("Zachary Cohen", html_vip)
+        self.assertNotIn("76ers -4.5", html_vip)
+        self.assertIn("Matt Youmans", html_vip)
         self.assertIn("Pistons Team Total UNDER 106", html_vip)
         self.assertIn("ROI", html_vip)
         self.assertIn("Final Score &amp; Closeness", html_vip)
@@ -7370,6 +7400,7 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         html_chao = resp_chao_only.content.decode("utf-8")
         self.assertIn("Cincinnati Bengals -4.5", html_chao)
         self.assertNotIn("Zachary Cohen", html_chao)
+        self.assertNotIn("Matt Youmans", html_chao)
 
         # VIP clicking the AI Score link CAN view the full AI analysis page!
         resp_detail_vip = self.client.get(reverse("vsin_prop_analysis_detail", args=[880001]))
@@ -8011,12 +8042,12 @@ class SimilarHistoricalGamesCoverageTests(TestCase):
                     average_score, score_openai, score_gemini, created_at
                 ) VALUES
                 (
-                    895001, 995001, 'NFL', 'Zachary Cohen',
+                    895001, 995001, 'NFL', 'DrChao',
                     'Trey Mcbride (Cardinals) OVER 5.5 [ Receiving Receptions ] (-139)', true, NULL,
                     NULL, NULL, NULL, NOW()
                 ),
                 (
-                    895002, 995001, 'NFL', 'Zachary Cohen',
+                    895002, 995001, 'NFL', 'DrChao',
                     'Josh Downs (Chiefs) OVER 35.5 [ Receiving Yards ] (-115)', true, NULL,
                     3.20, 3.2, 3.2, NOW()
                 ),

@@ -505,7 +505,11 @@ def fetch_idle_tier2_prop(conn: Any) -> Optional[dict[str, Any]]:
     for r in raw_rows:
         exp = r[2] or ""
         p_src = (r[6] or "vsin").strip().lower()
-        if p_src == "vsin" and not is_capper_allowed_for_ai_service_plays(exp, conn=conn):
+        sp_val = r[1] or r[10] or ""
+        ptxt_val = r[3] or ""
+        if p_src == "vsin" and not is_capper_allowed_for_ai_service_plays(
+            exp, conn=conn, sport=sp_val, is_prop=True, pick_text=ptxt_val
+        ):
             continue
         rows.append(r)
         if len(rows) >= 2:
@@ -582,7 +586,11 @@ def fetch_idle_tier3_pick(conn: Any) -> Optional[dict[str, Any]]:
     row = None
     for r in raw_rows:
         exp = (r[2] or "").strip()
-        if exp.lower() in ("drchao", "jonathan davis", "jd") or is_capper_allowed_for_ai_service_plays(exp, conn=conn):
+        sp_val = r[1] or r[9] or ""
+        ptxt_val = r[3] or ""
+        if exp.lower() in ("drchao", "jonathan davis", "jd") or is_capper_allowed_for_ai_service_plays(
+            exp, conn=conn, sport=sp_val, is_prop=False, pick_text=ptxt_val
+        ):
             row = r
             break
     if not row:

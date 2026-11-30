@@ -434,7 +434,7 @@
                 🚀 Betsy GPT Plays &amp; Fades — {{ window_summary.comb_record }} ({{ window_summary.comb_pct }}) &bull; {{ window_summary.comb_units }} ({{ window_summary.comb_roi }} ROI)
             </div>
             <div style="font-size: 0.84rem; color: #e2e8f0; margin-top: 4px; line-height: 1.45;">
-                {{ window_prose }} across selective specialists (Dr. Chao, JD &amp; curated VSiN cappers) — unit-weighted by <strong>Dr. Chao Stars (1★–3★ = 1x–3x)</strong> &amp; <strong>JD Unit Sizes (1u–4u+ = 1x–4x+)</strong> across <strong>AI ≥ 6.0 Plays</strong>, <strong>Sub-4.0 AI Fades</strong> (<em>never reversing 10+ SIC Grade Diff team plays or JD 2u+ plays</em>), <strong>OT Regulation Unders</strong>, and <strong>🪄 Derivative Pivots</strong>.
+                {{ window_prose }} across selective specialists (Dr. Chao, JD &amp; curated VSiN cappers) — unit-weighted by <strong>Dr. Chao Stars (1★–3★ = 1x–3x)</strong> &amp; <strong>JD Unit Sizes (1u–4u+ = 1x–4x+)</strong> across <strong>GPT Plays (Core ≥6.0 · VSiN ≥6.5)</strong>, <strong>GPT Fades (Core &lt;4.0 · VSiN &lt;3.5)</strong> (<em>never reversing 10+ SIC Grade Diff team plays or JD 2u+ plays</em>), <strong>OT Regulation Unders</strong>, and <strong>🪄 Derivative Pivots</strong>.
             </div>
         </div>
         <div class="gpf-pill-row">
@@ -443,8 +443,8 @@
                title="Filter to Dr. Chao / SICScore &amp; view 10+ Grade Difference Locks (never reversed)">
                 🩺 Dr. Chao{% if dr_chao_card %} ({{ dr_chao_card.record }}){% endif %}
             </a>
-            <span class="gpf-badge gpf-badge-rec" style="font-size: 0.78rem; padding: 4px 10px;">PLAYS (≥6.0): {{ window_summary.rec_record }} ({{ window_summary.rec_units }})</span>
-            <span class="gpf-badge gpf-badge-fade" style="font-size: 0.78rem; padding: 4px 10px;">FADES (&lt;4.0): {{ window_summary.fade_record }} ({{ window_summary.fade_units }})</span>
+            <span class="gpf-badge gpf-badge-rec" style="font-size: 0.78rem; padding: 4px 10px;">PLAYS (≥6.0/6.5): {{ window_summary.rec_record }} ({{ window_summary.rec_units }})</span>
+            <span class="gpf-badge gpf-badge-fade" style="font-size: 0.78rem; padding: 4px 10px;">FADES (&lt;4.0/3.5): {{ window_summary.fade_record }} ({{ window_summary.fade_units }})</span>
             {% if window_summary.flip_wins %}
                 <span class="gpf-badge gpf-badge-magic" style="font-size: 0.78rem; padding: 4px 10px;">🤖 {{ window_summary.flip_wins }} Loss→Win AI Flip{% if window_summary.flip_wins != 1 %}s{% endif %}</span>
             {% endif %}
@@ -477,7 +477,7 @@
         <a href="?days={{ selected_days }}&type=rec&sort={{ selected_sort }}&sport={{ selected_sport }}&cohort={{ selected_cohort|urlencode }}"
            class="gpf-kpi-card {% if selected_type == 'rec' %}is-active{% endif %}"
            style="border-color: rgba(16, 185, 129, 0.45);">
-            <div style="font-size: 0.73rem; font-weight: 800; color: #6ee7b7; text-transform: uppercase;">🟢 GPT Plays (AI ≥ 6.0)</div>
+            <div style="font-size: 0.73rem; font-weight: 800; color: #6ee7b7; text-transform: uppercase;">🟢 GPT Plays (Core ≥6.0 · VSiN ≥6.5)</div>
             <div style="font-size: 1.55rem; font-weight: 900; color: #34d399; margin: 4px 0 2px;">
                 {{ window_summary.rec_record }} <span style="font-size: 0.98rem;">({{ window_summary.rec_pct }})</span>
             </div>
@@ -491,7 +491,7 @@
         <a href="?days={{ selected_days }}&type=fade&sort={{ selected_sort }}&sport={{ selected_sport }}&cohort={{ selected_cohort|urlencode }}"
            class="gpf-kpi-card {% if selected_type == 'fade' %}is-active{% endif %}"
            style="border-color: rgba(244, 63, 94, 0.45);">
-            <div style="font-size: 0.73rem; font-weight: 800; color: #fda4af; text-transform: uppercase;">🔴 Sub-4.0 GPT Fades (AI &lt; 4.0)</div>
+            <div style="font-size: 0.73rem; font-weight: 800; color: #fda4af; text-transform: uppercase;">🔴 GPT Fades (Core &lt;4.0 · VSiN &lt;3.5)</div>
             <div style="font-size: 1.55rem; font-weight: 900; color: #fda4af; margin: 4px 0 2px;">
                 {{ window_summary.fade_record }} <span style="font-size: 0.98rem;">({{ window_summary.fade_pct }})</span>
             </div>
@@ -569,7 +569,7 @@
         <div>
             <h2 class="gpf-section-title">🔥 Active &amp; Next GPT Plays &amp; Fades ({{ active_qualified|length }})</h2>
             <p style="margin: 3px 0 0; font-size: 0.82rem; color: #94a3b8;">
-                Live and upcoming plays that already cleared <strong>AI ≥ 6.0 (Play)</strong> or <strong>AI &lt; 4.0 (Fade Opposite)</strong>.
+                Live and upcoming plays that already cleared <strong>Play (Core ≥6.0 · VSiN ≥6.5)</strong> or <strong>Fade Opposite (Core &lt;4.0 · VSiN &lt;3.5)</strong>.
             </p>
         </div>
     </div>
@@ -655,7 +655,7 @@
         </div>
     {% else %}
         <div class="gpf-table-wrap" style="padding: 1.1rem 1.25rem; color: #94a3b8; font-size: 0.85rem;">
-            No active plays currently clear <code>AI ≥ 6.0</code> or <code>AI &lt; 4.0</code> right now — see <strong>What's Next On Deck</strong> directly below for upcoming games queued for T-30m pre-kickoff AI grading.
+            No active plays currently clear <code>AI ≥ 6.0/6.5</code> or <code>AI &lt; 4.0/3.5</code> right now — see <strong>What's Next On Deck</strong> directly below for upcoming games queued for T-30m pre-kickoff AI grading.
         </div>
     {% endif %}
 

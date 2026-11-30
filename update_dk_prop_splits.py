@@ -473,7 +473,11 @@ def run_upcoming_curated_prop_ai(conn, ai_limit: int = 3, dry_run: bool = False)
     for row in raw_queue:
         exp_name = row[2] or ""
         p_src = (row[6] or "vsin").strip().lower()
-        if p_src == "vsin" and not is_capper_allowed_for_ai_service_plays(exp_name, conn=conn):
+        sp_val = row[1] or row[12] or ""
+        ptxt_val = row[3] or ""
+        if p_src == "vsin" and not is_capper_allowed_for_ai_service_plays(
+            exp_name, conn=conn, sport=sp_val, is_prop=True, pick_text=ptxt_val
+        ):
             continue
         queue.append(row)
         if len(queue) >= ai_limit:

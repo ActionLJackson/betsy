@@ -6,14 +6,21 @@ Controls which handicappers / service-play posts are permitted to post to
 Slack `#ai-service-plays` (`C0AKB9QPHJ8`).
 
 Active policy (enabled by default; set `AI_SERVICE_PLAYS_FILTER_ENABLED=0` to unpause all):
-  1. Explicit trusted allowlist:
-       - "Zachary Cohen" / "Zach Cohen" (NBA, Tennis, Props)
+  1. Explicit trusted allowlist (with sport / non-prop scoping):
        - "Jonathan Davis" / "JD" (NHL — also dedicated `#vsin-nhl-ai-sorted`)
-       - "Mike Somich" (Horse Racing, MLB)
        - "Nigel Seeley" (Soccer / EPL)
-       - "Lou Finocchiaro" (UFC — 18-8 / 69.2%)
-       - "Eric Cohen" (CFB — 50-33 / 60.2%)
-       - "Will Hill"
+       - "Lou Finocchiaro" (UFC only, non-prop)
+       - "Eric Cohen" (CFB only, non-prop)
+       - "Matt Youmans" (non-prop sides/totals)
+       - "Ryan Kramer" (NFL & CFB non-prop sides/totals)
+       - "Joe Lisi" (CFB non-prop)
+       - "Al McMordie" (NFL non-prop)
+       - "Brad Taylor" (non-prop sides/totals)
+       - "Kelley Bydlon" (NBA non-prop sides/totals)
+       - "John Jastremski" (non-prop sides/totals)
+       - "Steve Fezzik" (NFL & CFB non-prop sides/totals)
+       - "Mike Somich" (non-prop, MLB / Horse Racing)
+       - Explicitly blocked: Zachary Cohen, Will Hill, Jensen Lewis, Dustin Swedelson, Wes Reynolds
        - Any comma-separated names in `AI_SERVICE_PLAYS_ALLOWLIST`
        - Note: `DrChao` is trusted on his dedicated `#sicsports` / `#sicscore` channel.
   2. Dynamic Long-Term History qualifier (`temp.picks` + `sports.data` outcomes):
@@ -37,8 +44,6 @@ MIN_LONG_TERM_WIN_PCT = float(os.getenv("AI_SERVICE_PLAYS_MIN_WIN_PCT", "57.5"))
 
 # Canonical normalized expert names explicitly trusted on #ai-service-plays
 BASE_ALLOWED_EXPERTS: Set[str] = {
-    "zachary cohen",
-    "zach cohen",
     "jonathan davis",
     "jd",
     "mike somich",
@@ -46,18 +51,56 @@ BASE_ALLOWED_EXPERTS: Set[str] = {
     "nigel seeley",
     "lou finocchiaro",
     "eric cohen",
+    "matt youmans",
+    "ryan kramer",
+    "joe lisi",
+    "al mcmordie",
+    "brad taylor",
+    "kelley bydlon",
+    "john jastremski",
+    "steve fezzik",
+}
+
+# Experts explicitly blocked from Play & Fade / #ai-service-plays (even if dynamic history fluctuates)
+BLOCKED_EXPERTS: Set[str] = {
+    "zachary cohen",
+    "zach cohen",
     "will hill",
+    "jensen lewis",
+    "dustin swedelson",
+    "wes reynolds",
+}
+
+# Per-capper sport & prop scoping rules (sports=None means all sports; allow_props=False excludes player props)
+EXPERT_SCOPE_RULES: Dict[str, dict] = {
+    "lou finocchiaro": {"sports": {"UFC", "MMA"}, "allow_props": False},
+    "eric cohen": {"sports": {"CFB", "NCAAF"}, "allow_props": False},
+    "matt youmans": {"sports": None, "allow_props": False},
+    "ryan kramer": {"sports": {"NFL", "CFB", "NCAAF"}, "allow_props": False},
+    "joe lisi": {"sports": {"CFB", "NCAAF"}, "allow_props": False},
+    "al mcmordie": {"sports": {"NFL"}, "allow_props": False},
+    "brad taylor": {"sports": None, "allow_props": False},
+    "kelley bydlon": {"sports": {"NBA"}, "allow_props": False},
+    "john jastremski": {"sports": None, "allow_props": False},
+    "steve fezzik": {"sports": {"NFL", "CFB", "NCAAF"}, "allow_props": False},
+    "mike somich": {"sports": None, "allow_props": False},
+    "mike *somich": {"sports": None, "allow_props": False},
 }
 
 # Regex patterns for matching unstructured RX Forum posts
 BASE_RXFORUM_PATTERNS = [
-    r"\bzachary\s+cohen\b",
-    r"\bzach\s+cohen\b",
     r"\bmike\s+somich\b",
     r"\bnigel\s+seeley\b",
     r"\blou\s+finocchiaro\b",
     r"\beric\s+cohen\b",
-    r"\bwill\s+hill\b",
+    r"\bmatt\s+youmans\b",
+    r"\bryan\s+kramer\b",
+    r"\bjoe\s+lisi\b",
+    r"\bal\s+mcmordie\b",
+    r"\bbrad\s+taylor\b",
+    r"\bkelley\s+bydlon\b",
+    r"\bjohn\s+jastremski\b",
+    r"\bsteve\s+fezzik\b",
 ]
 
 # Experts routed to dedicated channels (never auto-promoted into #ai-service-plays)
@@ -339,28 +382,89 @@ def get_long_term_qualified_cappers(
     return qualified
 
 
-def is_capper_allowed_for_ai_service_plays(expert_name: Optional[str], conn=None) -> bool:
+def _normalize_scope_sport(sport: Optional[str]) -> str:
+    sp = (sport or "").strip().upper()
+    if sp in ("NCAAF", "NCAAFB", "COLLEGE FOOTBALL"):
+        return "CFB"
+    if sp in ("NCAAB", "NCAAM", "COLLEGE BASKETBALL"):
+        return "CBB"
+    if sp == "MMA":
+        return "UFC"
+    if sp in ("NIG", "EPL", "SOCCER", "UCL", "MLS"):
+        return "SOC"
+    if sp == "JD":
+        return "NHL"
+    return sp
+
+
+def _matches_expert_scope(
+    norm_expert: str,
+    sport: Optional[str] = None,
+    is_prop: Optional[bool] = None,
+    pick_text: str = "",
+) -> bool:
+    rule = EXPERT_SCOPE_RULES.get(norm_expert)
+    if rule is None:
+        for base_name, base_rule in EXPERT_SCOPE_RULES.items():
+            if re.search(rf"\b{re.escape(base_name)}\b", norm_expert):
+                rule = base_rule
+                break
+    if not rule:
+        return True
+    if rule.get("allow_props") is False:
+        if is_prop is True:
+            return False
+        if pick_text and re.search(
+            r"\b(?:anytime\s+td|touchdown\s+scorer|passing\s+yards|rushing\s+yards|receiving\s+yards|"
+            r"receptions|strikeouts|shots\s+on\s+goal|points\s*\+\s*rebounds|three[- ]pointers|"
+            r"player\s+prop|1st\s+td|first\s+td|home\s+run|total\s+bases|hits\s*\+\s*runs)\b",
+            pick_text,
+            flags=re.IGNORECASE,
+        ):
+            return False
+    allowed_sports = rule.get("sports")
+    if allowed_sports and sport is not None and str(sport).strip():
+        norm_sp = _normalize_scope_sport(sport)
+        norm_allowed = {_normalize_scope_sport(s) for s in allowed_sports}
+        if norm_sp not in norm_allowed:
+            return False
+    return True
+
+
+def is_capper_allowed_for_ai_service_plays(
+    expert_name: Optional[str],
+    conn=None,
+    sport: Optional[str] = None,
+    is_prop: Optional[bool] = None,
+    pick_text: str = "",
+) -> bool:
     """
-    Returns True if `expert_name` is allowed to post to `#ai-service-plays`.
+    Returns True if `expert_name` is allowed to post to `#ai-service-plays` and
+    appear in Betsy GPT Plays & Fades (respecting per-capper sport & non-prop scopes).
     """
     if not is_filter_enabled():
         return True
     norm = _norm_name(expert_name)
     if not norm:
         return False
+    if norm in BLOCKED_EXPERTS:
+        return False
+    for b_name in BLOCKED_EXPERTS:
+        if len(b_name) >= 5 and re.search(rf"\b{re.escape(b_name)}\b", norm):
+            return False
     allowed = BASE_ALLOWED_EXPERTS | _env_extra_allowed()
     if norm in allowed:
-        return True
+        return _matches_expert_scope(norm, sport=sport, is_prop=is_prop, pick_text=pick_text)
     # Handle "Steve Fezzik (VSiN)" or show suffixes if ever present
     for base_name in allowed:
         if re.search(rf"\b{re.escape(base_name)}\b", norm):
-            return True
+            return _matches_expert_scope(base_name, sport=sport, is_prop=is_prop, pick_text=pick_text)
     dyn = get_long_term_qualified_cappers(conn=conn)
     if norm in dyn:
-        return True
+        return _matches_expert_scope(norm, sport=sport, is_prop=is_prop, pick_text=pick_text)
     for q_norm in dyn:
         if len(q_norm) >= 5 and re.search(rf"\b{re.escape(q_norm)}\b", norm):
-            return True
+            return _matches_expert_scope(q_norm, sport=sport, is_prop=is_prop, pick_text=pick_text)
     return False
 
 

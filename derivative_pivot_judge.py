@@ -397,7 +397,11 @@ def backfill_days(days: int = 14, limit: int = 30) -> int:
     django.setup()
 
     from sports.views import (
+        _classify_specialist_cohort,
+        _is_player_prop_pick,
         _is_selective_specialist_capper,
+        _normalize_booster_sport,
+        _specialist_ai_thresholds,
         _resolve_clean_matchup_label,
         _extract_bet_type_and_exact_spread,
         _evaluate_row_derivative_pivot,
@@ -435,13 +439,17 @@ def backfill_days(days: int = 14, limit: int = 30) -> int:
             at, ht, asc, hsc, arsc, hrsc, is_fin, is_ot,
             tx_oai, tx_gem, tx_cld, tx_oss, tx_grk, tx_kim
         ) = r
-        if not _is_selective_specialist_capper(exp, conn=conn):
+        sp_norm = _normalize_booster_sport(sp, pt or "")
+        is_pr = _is_player_prop_pick(pt or "", bool(is_prop))
+        if not _is_selective_specialist_capper(exp, conn=conn, sport=sp_norm, is_prop=is_pr, pick_text=pt or ""):
             continue
+        cohort = _classify_specialist_cohort(exp or "")
+        play_hi, fade_lo = _specialist_ai_thresholds(cohort)
         scores = [float(x) for x in (avg_s, gem_s, oai_s) if x is not None]
         eff = (float(avg_s) if avg_s is not None else (sum(scores) / len(scores))) if scores else None
-        if eff is None or (res is not None and 4.0 <= eff < 6.0):
+        if eff is None or (res is not None and fade_lo <= eff < play_hi):
             continue
-        is_rec = eff >= 6.0
+        is_rec = eff >= play_hi
         matchup_lbl, db_m = _resolve_clean_matchup_label(pt or "", at, ht)
         _, base_exact, _ = _extract_bet_type_and_exact_spread(pt or "", bool(is_prop), is_rec, at, ht)
         provs = [

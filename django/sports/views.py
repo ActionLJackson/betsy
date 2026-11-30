@@ -4371,7 +4371,7 @@ def compute_specialist_confidence_booster() -> dict:
                        p.result, COALESCE(d.date::date, p.created_at::date) AS game_date,
                        p.sports_data_id, d.away_team, d.home_team,
                        d.away_score, d.home_score, d.away_reg_score, d.home_reg_score,
-                       d.is_final, d.is_overtime, d.status
+                       d.is_final, d.is_overtime, d.status, p.sport
                 FROM temp.picks p
                 LEFT JOIN sports.data d ON p.sports_data_id = d.id
                 WHERE p.result IS NOT NULL
@@ -4384,7 +4384,15 @@ def compute_specialist_confidence_booster() -> dict:
         if not rows:
             return booster
 
-        rows = [r for r in rows if _is_selective_specialist_capper(r[0])]
+        rows = [
+            r for r in rows
+            if _is_selective_specialist_capper(
+                r[0],
+                sport=_normalize_booster_sport(r[18], r[1] or ""),
+                is_prop=_is_player_prop_pick(r[1] or "", bool(r[2])),
+                pick_text=r[1] or "",
+            )
+        ]
         if not rows:
             return booster
 
@@ -4403,7 +4411,7 @@ def compute_specialist_confidence_booster() -> dict:
         for (
             exp, pt, is_prop, avg_s, gem_s, oai_s, res, g_date,
             sd_id, away_team, home_team, away_sc, home_sc, away_reg_sc, home_reg_sc,
-            is_fin, is_ot, g_status
+            is_fin, is_ot, g_status, sp_raw
         ) in rows:
             scores = [float(x) for x in (avg_s, gem_s, oai_s) if x is not None]
             if not scores:
@@ -4412,6 +4420,7 @@ def compute_specialist_confidence_booster() -> dict:
             is_tonight = (latest_date is not None and g_date == latest_date)
             orig_odds = _parse_american_odds(pt or "", -110)
             cohort = _classify_specialist_cohort(exp or "")
+            play_hi, fade_lo = _specialist_ai_thresholds(cohort)
             stake_info = _extract_specialist_stake_info(pt or "", exp or "")
             stake_u = stake_info["units"]
             is_jd_multi_lock = bool(cohort == "Jonathan Davis (JD)" and stake_u >= 2.0)
@@ -4422,7 +4431,7 @@ def compute_specialist_confidence_booster() -> dict:
             _, db_m = _resolve_clean_matchup_label(pt or "", away_team, home_team)
             is_fin_b = bool(is_fin) or str(g_status or "").lower() in ("final", "finished", "closed")
 
-            if eff >= 6.0 or is_jd_multi_lock or (eff < 4.0 and is_10plus_lock):
+            if eff >= play_hi or is_jd_multi_lock or (eff < fade_lo and is_10plus_lock):
                 # Never reverse 10+ SIC health grade diff team plays or JD 2u+ multi-unit conviction plays
                 reg_u_win, _ = _check_ot_regulation_under_win(
                     pt or "", bool(is_prop), True, away_team, home_team, db_m,
@@ -4441,7 +4450,7 @@ def compute_specialist_confidence_booster() -> dict:
                     rec_risk_u += stake_u
                     if is_tonight:
                         tonight_rec_l += 1
-            elif eff < 4.0:
+            elif eff < fade_lo:
                 # Sub-4.0 AI plays (<10 grade diff) are FADE candidates: pick loss = Fade WIN
                 opp_odds = _compute_opposite_fade_odds(orig_odds)
                 reg_u_win_fade, _ = _check_ot_regulation_under_win(
@@ -4495,8 +4504,8 @@ def compute_specialist_confidence_booster() -> dict:
 
         subtext = (
             f"Last 7 days across Dr. Chao, Jonathan Davis (JD) & VSiN Specialists — "
-            f"Recommended Plays (AI ≥ 6.0): {rec_w}-{rec_l} ({rec_pct:.1f}%, {_format_signed_units(rec_u)}) | "
-            f"Sub-4.0 AI Fade Plays (AI < 4.0): {fade_w}-{fade_l} ({fade_pct:.1f}% Fade Win Rate, {_format_signed_units(fade_u)})."
+            f"Recommended Plays (Core ≥ 6.0 · VSiN ≥ 6.5): {rec_w}-{rec_l} ({rec_pct:.1f}%, {_format_signed_units(rec_u)}) | "
+            f"AI Fade Plays (Core < 4.0 · VSiN < 3.5): {fade_w}-{fade_l} ({fade_pct:.1f}% Fade Win Rate, {_format_signed_units(fade_u)})."
         )
 
         booster.update({
@@ -4554,6 +4563,9 @@ def _classify_specialist_cohort(expert_name: str) -> str:
 
 
 _EXCLUDED_NON_SELECTIVE_CAPPERS = {
+    "zachary cohen",
+    "zach cohen",
+    "will hill",
     "jensen lewis",
     "dustin swedelson",
     "wes reynolds",
@@ -4565,20 +4577,40 @@ _EXCLUDED_NON_SELECTIVE_CAPPERS = {
 }
 
 
-def _is_selective_specialist_capper(expert_name: Optional[str], conn=None) -> bool:
+def _specialist_ai_thresholds(cohort: str) -> tuple[float, float]:
+    """
+    Hybrid Play/Fade AI conviction cutoffs:
+      - Core Specialists (Dr. Chao & Jonathan Davis): Play >= 6.0, Fade < 4.0
+      - Curated VSiN Specialists: tighter Play >= 6.5, Fade < 3.5 to keep daily volume
+        selective and cut borderline flips against sharp VSiN handicappers.
+    """
+    if cohort in ("Dr. Chao", "Jonathan Davis (JD)"):
+        return (6.0, 4.0)
+    return (6.5, 3.5)
+
+
+def _is_selective_specialist_capper(
+    expert_name: Optional[str],
+    conn=None,
+    sport: Optional[str] = None,
+    is_prop: Optional[bool] = None,
+    pick_text: str = "",
+) -> bool:
     """
     Restricts Betsy GPT Plays & Fades strictly to the approved selective specialists:
       - Dr. Chao / SICScore (`DrChao`)
       - Jonathan Davis (`JD`)
-      - Selective VSiN allowlist in `service_plays_filter` (Zachary Cohen, Mike Somich,
-        Nigel Seeley, Lou Finocchiaro, Eric Cohen, Will Hill, plus explicit env allowlist
-        or long-term >=100-play, >=57.5% qualifiers), while explicitly blocking
-        Jensen Lewis, Dustin Swedelson, and unapproved VSiN cappers.
+      - Curated VSiN allowlist in `service_plays_filter` (Matt Youmans non-prop,
+        Ryan Kramer NFL/CFB non-prop, Joe Lisi CFB non-prop, Al McMordie NFL non-prop,
+        Brad Taylor non-prop, Kelley Bydlon NBA non-prop, Lou Finocchiaro UFC non-prop,
+        Eric Cohen CFB non-prop, Nigel Seeley, John Jastremski non-prop, Steve Fezzik
+        NFL/CFB non-prop, Mike Somich non-prop), while explicitly blocking Zach Cohen,
+        Will Hill, Jensen Lewis, Dustin Swedelson, Wes Reynolds, and unapproved cappers.
     """
     en = re.sub(r"\s+", " ", (expert_name or "").strip().lower())
     if not en or en in _EXCLUDED_NON_SELECTIVE_CAPPERS:
         return False
-    if "jensen lewis" in en or "swedelson" in en:
+    if any(bad in en for bad in ("jensen lewis", "swedelson", "zachary cohen", "zach cohen", "will hill")):
         return False
     cohort = _classify_specialist_cohort(en)
     if cohort in ("Dr. Chao", "Jonathan Davis (JD)"):
@@ -4588,11 +4620,20 @@ def _is_selective_specialist_capper(expert_name: Optional[str], conn=None) -> bo
         if str(repo_dir) not in sys.path:
             sys.path.insert(0, str(repo_dir))
         from service_plays_filter import is_capper_allowed_for_ai_service_plays
-        return bool(is_capper_allowed_for_ai_service_plays(expert_name, conn=conn))
+        return bool(
+            is_capper_allowed_for_ai_service_plays(
+                expert_name,
+                conn=conn,
+                sport=sport,
+                is_prop=is_prop,
+                pick_text=pick_text,
+            )
+        )
     except Exception:
         fallback_selective = {
-            "zachary cohen", "zach cohen", "mike somich", "mike *somich",
-            "nigel seeley", "lou finocchiaro", "eric cohen", "will hill",
+            "mike somich", "mike *somich", "nigel seeley", "lou finocchiaro", "eric cohen",
+            "matt youmans", "ryan kramer", "joe lisi", "al mcmordie", "brad taylor",
+            "kelley bydlon", "john jastremski", "steve fezzik",
         }
         return en in fallback_selective
 
@@ -6031,10 +6072,17 @@ def gpt_plays_fades(request):
     except Exception as exc:
         db_error = f"Unable to load Betsy GPT Plays & Fades: {exc}"
 
-    # Restrict strictly to selective specialists (blocks Jensen Lewis, Dustin Swedelson, etc.)
-    distinct_exps = {r[2] for r in raw_rows if r[2]}
-    allowed_exps = {e for e in distinct_exps if _is_selective_specialist_capper(e)}
-    raw_rows = [r for r in raw_rows if r[2] in allowed_exps]
+    # Restrict strictly to selective specialists + per-capper sport/non-prop scopes
+    # (blocks Zach Cohen, Will Hill, Jensen Lewis, Dustin Swedelson, Wes Reynolds, etc.)
+    raw_rows = [
+        r for r in raw_rows
+        if r[2] and _is_selective_specialist_capper(
+            r[2],
+            sport=_normalize_booster_sport(r[1], r[3] or ""),
+            is_prop=_is_player_prop_pick(r[3] or "", bool(r[4])),
+            pick_text=r[3] or "",
+        )
+    ]
 
     all_sd_ids = list({int(r[13]) for r in raw_rows if r[13] is not None and int(r[13]) > 0})
     health_grade_map = _load_game_health_grade_map(all_sd_ids)
@@ -6167,14 +6215,15 @@ def gpt_plays_fades(request):
             cohort_stats.setdefault(cohort, {"w": 0, "l": 0, "u": 0.0, "risk_u": 0.0, "active": 0})
             cohort_stats[cohort]["active"] += 1
 
-            # Qualifies if AI >= 6.0, AI < 4.0, JD 2u+ Multi-Unit Play, OR Dr. Chao on a 10+ SIC grade-diff game!
+            play_hi, fade_lo = _specialist_ai_thresholds(cohort)
+            # Qualifies if AI >= play_hi, AI < fade_lo, JD 2u+ Multi-Unit Play, OR Dr. Chao on a 10+ SIC grade-diff game!
             chao_10plus_featured = (cohort == "Dr. Chao" and is_10plus_grade_diff and eff_score is not None)
             jd_multi_featured = (is_jd_multi_lock and eff_score is not None)
-            if eff_score is not None and (eff_score >= 6.0 or eff_score < 4.0 or chao_10plus_featured or jd_multi_featured):
+            if eff_score is not None and (eff_score >= play_hi or eff_score < fade_lo or chao_10plus_featured or jd_multi_featured):
                 # NEVER reverse any plays over 10+ SIC grade difference or JD 2u+ multi-unit conviction!
-                no_reverse_10plus = bool(is_10plus_grade_diff and eff_score < 6.0)
-                no_reverse_jd_multi = bool(is_jd_multi_lock and eff_score < 6.0)
-                is_rec = True if (is_10plus_grade_diff or is_jd_multi_lock) else (eff_score >= 6.0)
+                no_reverse_10plus = bool(is_10plus_grade_diff and eff_score < play_hi)
+                no_reverse_jd_multi = bool(is_jd_multi_lock and eff_score < play_hi)
+                is_rec = True if (is_10plus_grade_diff or is_jd_multi_lock) else (eff_score >= play_hi)
                 bet_type, exact_spread, _ = _extract_bet_type_and_exact_spread(
                     pick_text or "", bool(is_prop), is_rec, away_team, home_team
                 )
@@ -6196,9 +6245,9 @@ def gpt_plays_fades(request):
                 elif no_reverse_jd_multi:
                     play_badge = f"🏒🔥 JD {stake_u:g}u CONVICTION PLAY (NEVER REVERSED)"
                 elif is_rec:
-                    play_badge = "🟢 GPT PLAY (AI ≥ 6.0)"
+                    play_badge = f"🟢 GPT PLAY (AI ≥ {play_hi:.1f})"
                 else:
-                    play_badge = "🔴 GPT FADE (AI < 4.0 — BET OPPOSITE)"
+                    play_badge = f"🔴 GPT FADE (AI < {fade_lo:.1f} — BET OPPOSITE)"
                 active_qualified.append({
                     "mid": mid,
                     "sport": sport_code,
@@ -6259,7 +6308,7 @@ def gpt_plays_fades(request):
                     status_tag = f"🪄 Derivative Pivot ({deriv_q['shared_models_str']}) · AI {deriv_q['deriv_ai_score_str']}"
                     is_scored_neutral = False
                 elif eff_score is not None:
-                    status_tag = f"👀 Neutral {eff_score:.2f} (Pass 4.0–5.99)"
+                    status_tag = f"👀 Neutral {eff_score:.2f} (Pass {fade_lo:.1f}–{play_hi - 0.01:.2f})"
                     is_scored_neutral = True
                 else:
                     status_tag = "⏳ Queued for T-30m AI Score"
@@ -6288,9 +6337,10 @@ def gpt_plays_fades(request):
                 })
             continue
 
-        # 2. Graded -> Counted in Banner (`eff_score >= 6.0` Play, `eff_score < 4.0` Fade, or `JD >= 2u` Multi-Unit Play;
-        #    NEVER reverse any play with 10+ SIC Health Grade difference or JD >= 2u!)
-        if eff_score is None or ((4.0 <= eff_score < 6.0) and not is_jd_multi_lock):
+        # 2. Graded -> Counted in Banner (Core Chao/JD: >= 6.0 Play / < 4.0 Fade; VSiN Specialists: >= 6.5 Play / < 3.5 Fade;
+        #    or JD >= 2u Multi-Unit Play; NEVER reverse any play with 10+ SIC Health Grade difference or JD >= 2u!)
+        play_hi, fade_lo = _specialist_ai_thresholds(cohort)
+        if eff_score is None or ((fade_lo <= eff_score < play_hi) and not is_jd_multi_lock):
             continue
 
         # Enforce exact Eastern calendar date bounds when `Today` or `Today + Yesterday` is selected
@@ -6301,9 +6351,9 @@ def gpt_plays_fades(request):
             if g_dt_naive is None or not (yesterday_et_date <= g_dt_naive.date() <= today_et_date):
                 continue
 
-        no_reverse_10plus = bool(is_10plus_grade_diff and eff_score < 4.0)
-        no_reverse_jd_multi = bool(is_jd_multi_lock and eff_score < 6.0)
-        is_rec = True if (no_reverse_10plus or is_jd_multi_lock) else (eff_score >= 6.0)
+        no_reverse_10plus = bool(is_10plus_grade_diff and eff_score < fade_lo)
+        no_reverse_jd_multi = bool(is_jd_multi_lock and eff_score < play_hi)
+        is_rec = True if (no_reverse_10plus or is_jd_multi_lock) else (eff_score >= play_hi)
 
         reg_under_won, reg_under_note = _check_ot_regulation_under_win(
             pick_text or "", bool(is_prop), is_rec, away_team, home_team, db_matches,
@@ -6360,7 +6410,7 @@ def gpt_plays_fades(request):
             elif no_reverse_jd_multi:
                 type_label = f"🏒🔥 JD {stake_u:g}u PLAY"
             else:
-                type_label = "🟢 PLAY (≥6.0)"
+                type_label = f"🟢 PLAY (≥{play_hi:.1f})"
         else:
             if effective_won:
                 window_fade_w += 1
@@ -6369,7 +6419,7 @@ def gpt_plays_fades(request):
             window_fade_u += effective_units
             window_fade_risk_u += stake_u
             play_type_key = "fade"
-            type_label = "🔴 FADE (<4.0)"
+            type_label = f"🔴 FADE (<{fade_lo:.1f})"
 
         cohort_stats.setdefault(cohort, {"w": 0, "l": 0, "u": 0.0, "risk_u": 0.0, "active": 0})
         cohort_stats[cohort]["w" if effective_won else "l"] += 1
@@ -8669,7 +8719,7 @@ def beta_record_view(request):
     Admin-only Long-Term Beta Equity Stock Graph (`/betsy/beta-record/`).
     Plots multi-color cumulative net units (-110) across:
       1. 🩺 Dr. Chao Injury Edge (Blue)
-      2. ⚡ Selective VSiN Human Cappers: Cohen, JD, Somich, Fezzik, Seeley, Finocchiaro, Will Hill (Purple)
+      2. ⚡ Selective VSiN Human Cappers: JD, Youmans, Kramer, Lisi, McMordie, Taylor, Bydlon, Jastremski, Fezzik, Seeley, Somich, Finocchiaro (UFC), E. Cohen (CFB) (Purple)
       3. 🌳 Decision Trees (Post-Aug 2026, Emerald)
       4. 💎 Curated Player Props (Amber)
       5. 📉 Legacy Raw Thresholds (Stopped in Aug 2026, Dashed Slate)
@@ -8701,48 +8751,51 @@ def beta_record_view(request):
         daily_wl[series_key][d_iso] = (prev_w + int(w), prev_l + int(l))
 
     # 1. Query AI-filtered Dr. Chao, Selective VSiN Cappers, and Curated Props from temp.picks
-    selective_vsin = (
-        "jonathan davis", "jd", "zachary cohen", "zach cohen", "eric cohen",
-        "mike somich", "mike *somich", "steve fezzik", "nigel seeley",
-        "lou finocchiaro", "will hill",
-    )
     try:
         with transaction.atomic(), connection.cursor() as cur:
             cur.execute(
                 """
                 SELECT TO_CHAR(COALESCE(d.date, p.created_at), 'YYYY-MM-DD') AS day_iso,
-                       CASE
-                           WHEN LOWER(p.expert_name) LIKE '%%chao%%' OR LOWER(p.expert_name) LIKE '%%sic%%' THEN 'dr_chao'
-                           WHEN p.prop IS TRUE THEN 'props'
-                           ELSE 'vsin'
-                       END AS bucket,
-                       COUNT(*) FILTER (
-                           WHERE (COALESCE(p.average_score, p.score_openai) >= 6.0 AND p.result IS TRUE)
-                              OR (COALESCE(p.average_score, p.score_openai) < 4.0 AND p.result IS FALSE)
-                       ) AS wins,
-                       COUNT(*) FILTER (
-                           WHERE (COALESCE(p.average_score, p.score_openai) >= 6.0 AND p.result IS FALSE)
-                              OR (COALESCE(p.average_score, p.score_openai) < 4.0 AND p.result IS TRUE)
-                       ) AS losses
+                       COALESCE(p.expert_name, ''),
+                       COALESCE(p.sport, d.sport, ''),
+                       COALESCE(p.prop, false),
+                       COALESCE(p.pick_text, ''),
+                       COALESCE(p.average_score, p.score_openai) AS eff_score,
+                       p.result
                 FROM temp.picks p
                 LEFT JOIN sports.data d ON d.id = p.sports_data_id
                 WHERE p.result IS NOT NULL
                   AND COALESCE(d.date, p.created_at) >= '2026-04-01'
                   AND COALESCE(p.average_score, p.score_openai) IS NOT NULL
                   AND (COALESCE(p.average_score, p.score_openai) >= 6.0 OR COALESCE(p.average_score, p.score_openai) < 4.0)
-                  AND (
-                      LOWER(p.expert_name) LIKE '%%chao%%'
-                      OR LOWER(p.expert_name) LIKE '%%sic%%'
-                      OR LOWER(p.expert_name) IN %s
-                      OR (p.prop IS TRUE AND COALESCE(p.average_score, p.score_openai) >= 6.8)
-                  )
-                GROUP BY 1, 2
-                ORDER BY 1, 2
-                """,
-                [selective_vsin],
+                """
             )
-            for day_iso, bucket, w_cnt, l_cnt in cur.fetchall():
-                _add_wl(bucket, day_iso, w_cnt or 0, l_cnt or 0)
+            for day_iso, exp_name, sp_raw, is_prop_val, pt_val, eff_raw, res_val in cur.fetchall():
+                try:
+                    eff = float(eff_raw)
+                except (TypeError, ValueError):
+                    continue
+                exp_low = (exp_name or "").lower()
+                is_chao = ("chao" in exp_low) or ("sic" in exp_low)
+                if is_chao:
+                    bucket = "dr_chao"
+                    play_hi, fade_lo = _specialist_ai_thresholds("Dr. Chao")
+                elif _is_selective_specialist_capper(
+                    exp_name, sport=sp_raw, is_prop=bool(is_prop_val), pick_text=pt_val
+                ):
+                    cohort_name = _classify_specialist_cohort(exp_name)
+                    play_hi, fade_lo = _specialist_ai_thresholds(cohort_name)
+                    bucket = "props" if bool(is_prop_val) else "vsin"
+                elif bool(is_prop_val) and eff >= 6.8:
+                    bucket = "props"
+                    play_hi, fade_lo = 6.8, -1.0
+                else:
+                    continue
+
+                if eff >= play_hi:
+                    _add_wl(bucket, day_iso, 1 if res_val is True else 0, 1 if res_val is False else 0)
+                elif eff < fade_lo:
+                    _add_wl(bucket, day_iso, 1 if res_val is False else 0, 1 if res_val is True else 0)
     except Exception as exc:
         logger.warning("beta_record_view temp.picks query skipped: %s", exc)
 

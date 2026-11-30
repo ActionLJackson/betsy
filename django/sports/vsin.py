@@ -2241,7 +2241,13 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
             sport = row.get("sport", "")
             is_prop = row.get("is_prop", False)
             result_label = row.get("result_label", "")
-            capper_allowed_slack = is_capper_allowed_for_ai_service_plays(expert, conn=conn)
+            capper_allowed_slack = is_capper_allowed_for_ai_service_plays(
+                expert,
+                conn=conn,
+                sport=sport,
+                is_prop=bool(is_prop),
+                pick_text=pick_text,
+            )
 
             outcome = None
             if result_label == "WIN":
