@@ -39,17 +39,16 @@ DEBUG = (not PUBLIC_PREVIEW) if _env_debug is None else (_env_debug == '1')
 ALLOWED_HOSTS = [
     'localhost',
     '127.0.0.1',
+    '[::1]',
     'testserver',
+    'betsy',
     'betsy.gpt-bet.com',
     '.gpt-bet.com',
-    '.trycloudflare.com',
-    '*',
 ]
 
 CSRF_TRUSTED_ORIGINS = [
     'https://betsy.gpt-bet.com',
     'https://*.gpt-bet.com',
-    'https://*.trycloudflare.com',
     'http://betsy:8001',
 ]
 
@@ -96,9 +95,9 @@ SECURE_CSP = {
     "default-src": ["'self'"],
     "script-src": ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
     "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-    "img-src": ["'self'", "data:", "https://a.espncdn.com", "https://*.trycloudflare.com"],
+    "img-src": ["'self'", "data:", "https://a.espncdn.com"],
     "font-src": ["'self'", "https://fonts.gstatic.com", "data:"],
-    "connect-src": ["'self'", "https://*.gpt-bet.com", "https://*.trycloudflare.com"],
+    "connect-src": ["'self'", "https://*.gpt-bet.com"],
     "frame-ancestors": ["'self'"],
 }
 
