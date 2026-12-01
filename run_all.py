@@ -740,7 +740,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         },
     ])
 
-    # Local Mac Studio-only non-replicated research tracker (2h -> T-0, >=$100k exchange cash).
+    # Local Mac Studio-only non-replicated research tracker (2h -> T-0, all volumes + sharp books).
     # Writes exclusively to `research.*` (outside `betsy_data_pub`) for zero Lightsail impact.
     exchange_script = os.path.join(repo_dir, "update_exchange_orderbooks.py")
     if sys.platform == "darwin" and os.path.exists(exchange_script):
@@ -751,12 +751,12 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "--window-minutes",
             "125",
             "--min-cash-usd",
-            "100000",
+            "0",
         ]
         if dry_run:
             ex_cmd.append("--dry-run")
         primary_tasks.append({
-            "name": "High-Volume (>=$100k) 2h->T0 Exchange Microstructure Research Tracker",
+            "name": "2h->T0 Multi-Exchange & Sharp Books (Pinnacle/bet365/Circa) Research Tracker",
             "cmd": ex_cmd,
             "log": "update_exchange_orderbooks.log",
             "timeout": 90,
