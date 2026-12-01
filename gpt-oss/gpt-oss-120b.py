@@ -10,6 +10,9 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
 _AGY_MODEL_ALIASES = {
+    "gpt-oss 120b (medium)": "gpt-oss-120b-medium",
+    "gpt-oss-120b": "gpt-oss-120b-medium",
+    "gpt-oss": "gpt-oss-120b-medium",
     "gemini-argon-4-high": "gemini-4-argon-high",
     "gemini-argon-4-medium": "gemini-4-argon-medium",
     "gemini-argon-4-low": "gemini-4-argon-low",
@@ -26,9 +29,9 @@ def normalize_agy_model(model_name):
     return _AGY_MODEL_ALIASES.get(raw.lower(), raw)
 
 
-DEFAULT_MODEL = normalize_agy_model(os.environ.get("GPT_OSS_MODEL", "GPT-OSS 120B (Medium)"))
-BACKUP_MODEL = normalize_agy_model(os.environ.get("GPT_OSS_BACKUP_MODEL", "gemini-4-argon-high"))
-SECOND_BACKUP_MODEL = normalize_agy_model(os.environ.get("GPT_OSS_SECOND_BACKUP_MODEL", "gemini-3.8-flash-high"))
+DEFAULT_MODEL = normalize_agy_model(os.environ.get("GPT_OSS_MODEL", "gpt-oss-120b-medium"))
+BACKUP_MODEL = normalize_agy_model(os.environ.get("GPT_OSS_BACKUP_MODEL", ""))
+SECOND_BACKUP_MODEL = normalize_agy_model(os.environ.get("GPT_OSS_SECOND_BACKUP_MODEL", ""))
 
 PREDICTION_SCHEMA = {
     "type": "object",
@@ -178,6 +181,23 @@ def is_quota_error(err_msg="", stderr="", stdout=""):
         or "429" in combined
     )
 
+def is_model_unavailable_error(err_msg="", stderr="", stdout=""):
+    combined = f"{err_msg}\n{stderr}\n{stdout}".lower()
+    return any(
+        tok in combined
+        for tok in (
+            "invalid model selection",
+            "not recognized as a known model",
+            "model not found",
+            "unknown model",
+            "unsupported model",
+            "deprecated",
+            "end of life",
+            "eol",
+            "retired",
+        )
+    )
+
 def is_fallback_error(err_msg="", stderr="", stdout=""):
     return is_503_error(err_msg, stderr, stdout) or is_quota_error(err_msg, stderr, stdout)
 
@@ -189,6 +209,10 @@ def build_agy_cmd(agy_bin, input_text, model, include_effort=True):
         "--dangerously-skip-permissions",
     ]
     m_lower = model.lower()
+    # gpt-oss-120b-medium does NOT accept an --effort parameter; pass --model only.
+    if "gpt-oss" in m_lower:
+        cmd.extend(["--model", model])
+        return cmd
     # agy requires --effort (e.g. high/low) for models like gemini-4-argon / gemini-3.8-flash unless a suffix like -high is present
     if include_effort and any(base in m_lower for base in ("gemini-3.8", "gemini-4")):
         if not any(suffix in m_lower for suffix in ("-high", "-medium", "-low")):
@@ -235,6 +259,8 @@ def run_single_model_agy(input_text, model, max_retries=3):
                         err_msg = data.get("error", "")
                         last_err = err_msg
                         print(f"[gpt-oss-120b] agy returned error status: {err_msg}", file=sys.stderr)
+                        if is_model_unavailable_error(err_msg, err_text, out_text):
+                            return None, False, err_msg
                         if is_fallback_error(err_msg, err_text, out_text):
                             return None, True, err_msg
                         if attempt < max_retries:
@@ -251,6 +277,9 @@ def run_single_model_agy(input_text, model, max_retries=3):
                 except Exception as exc:
                     print(f"[gpt-oss-120b] agy JSON parse error: {exc}", file=sys.stderr)
                     last_err = str(exc)
+
+            if is_model_unavailable_error(last_err, err_text, out_text):
+                return None, False, last_err or err_text
 
             if is_fallback_error(last_err, err_text, out_text):
                 return None, True, last_err or err_text
@@ -277,6 +306,14 @@ def run_gpt_oss_agy(input_text, model=DEFAULT_MODEL, backup_model=BACKUP_MODEL, 
     pred, should_fallback, err_msg = run_single_model_agy(input_text, model=model, max_retries=3)
     if pred:
         return pred, model
+
+    if is_model_unavailable_error(err_msg):
+        print(
+            f"[gpt-oss-120b] ⚠️ Primary model '{model}' is unavailable/EOL ({err_msg[:180]}). "
+            f"Exiting cleanly so Grok can substitute in averages.",
+            file=sys.stderr,
+        )
+        return None, model
 
     backups = []
     for candidate in (backup_model, second_backup_model):

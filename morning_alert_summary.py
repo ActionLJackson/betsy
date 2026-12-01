@@ -441,7 +441,7 @@ def fetch_historical_alert_records(lookback_days=95):
             if a.status == "complete" and a.score is not None
         }
         scores_dict = {}
-        for p in ("openai", "gemini", "claude"):
+        for p in ("openai", "gemini", "claude", "grok"):
             if p in attempts:
                 scores_dict[p] = attempts[p]
         if "gpt_oss" in attempts or "oss" in attempts:

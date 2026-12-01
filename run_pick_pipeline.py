@@ -300,6 +300,13 @@ def compute_prop_model_average(scores_dict):
 
 
 def compute_three_model_average(scores_dict):
+    """
+    Averages OpenAI, Gemini, and GPT-OSS.
+    - While GPT-OSS has a valid score, Grok is NEVER included in the average
+      (if GPT-OSS returns 5.0, Claude is used as neutral fallback).
+    - If GPT-OSS is missing/failed (EOL), Grok is used as GPT-OSS's replacement
+      (falling back to Claude only if Grok is also unavailable).
+    """
     valid_scores = []
     for p in ("openai", "gemini"):
         sc = scores_dict.get(p)
@@ -312,10 +319,15 @@ def compute_three_model_average(scores_dict):
                 pass
 
     oss_sc = scores_dict.get("gpt_oss")
+    if oss_sc is None:
+        oss_sc = scores_dict.get("oss")
+
+    oss_valid = False
     if oss_sc is not None:
         try:
             f_oss = float(oss_sc)
             if f_oss >= 0.0:
+                oss_valid = True
                 if abs(f_oss - 5.0) < 1e-4:
                     claude_sc = scores_dict.get("claude")
                     if claude_sc is not None:
@@ -329,13 +341,26 @@ def compute_three_model_average(scores_dict):
                     valid_scores.append(f_oss)
         except (ValueError, TypeError):
             pass
-    elif scores_dict.get("claude") is not None:
-        try:
-            f_claude = float(scores_dict["claude"])
-            if f_claude >= 0.0:
-                valid_scores.append(f_claude)
-        except (ValueError, TypeError):
-            pass
+
+    if not oss_valid:
+        # GPT-OSS stopped working / returned no score: substitute Grok first, then Claude
+        grok_sc = scores_dict.get("grok")
+        grok_used = False
+        if grok_sc is not None:
+            try:
+                f_grok = float(grok_sc)
+                if f_grok >= 0.0:
+                    valid_scores.append(f_grok)
+                    grok_used = True
+            except (ValueError, TypeError):
+                pass
+        if not grok_used and scores_dict.get("claude") is not None:
+            try:
+                f_claude = float(scores_dict["claude"])
+                if f_claude >= 0.0:
+                    valid_scores.append(f_claude)
+            except (ValueError, TypeError):
+                pass
 
     return valid_scores
 
@@ -591,6 +616,24 @@ def main():
             if scores[p][0] is not None:
                 print(f"{p} score: {scores[p][0]}")
 
+        # If GPT-OSS failed/EOL on a non-prop pick and Grok hasn't run yet, invoke Grok 4.7 on-demand as replacement
+        oss_attempted = any(p == "gpt_oss" for (p, _, _, _) in active_providers)
+        grok_disabled_flag = (REPO_DIR / ".grok_disabled").is_file() or (
+            os.environ.get("DISABLE_GROK", "").strip().lower() in ("1", "true", "yes")
+        )
+        if (
+            not is_prop
+            and oss_attempted
+            and scores.get("gpt_oss", (None, None))[0] is None
+            and scores.get("grok", (None, None))[0] is None
+            and not grok_disabled_flag
+        ):
+            print("[run_pick_pipeline] GPT-OSS returned no score (unavailable/EOL); running Grok 4.7 as replacement...")
+            run_single_pipeline_provider("grok", "grok-4.5.sh", "GROK_ANALYSIS_TIMEOUT", 1800)
+            scores["grok"] = score_from_file(REPO_DIR / "grok" / "approval.md")
+            if scores["grok"][0] is not None:
+                print(f"grok (replacement) score: {scores['grok'][0]}")
+
         scores_dict = {p: scores[p][0] for p in scores if scores[p][0] is not None}
         cursor.execute("SELECT score_openai, score_claude, pk_prop_market_id FROM temp.picks WHERE mid = %s", (mid,))
         prev_sc_row = cursor.fetchone() or (None, None, None)
@@ -607,7 +650,8 @@ def main():
         # Generate AI summary nuggets using gemini_summary.summarize_analyses
         ai_summary = None
         model_data_list = []
-        for p in ("openai", "gemini", "gpt_oss", "claude"):
+        summary_providers = ("openai", "gemini", "gpt_oss", "claude") if scores.get("gpt_oss", (None, None))[0] is not None else ("openai", "gemini", "grok", "claude")
+        for p in summary_providers:
             sc, txt = scores.get(p, (None, None))
             if txt:
                 model_data_list.append({

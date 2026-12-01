@@ -7558,8 +7558,8 @@ DEFAULT_TOP3_R_MODELS_BY_SPORT = {
     "NHL": [("claude", 0.258), ("gpt_oss", 0.181), ("gemini", 0.115)],
     "NFL": [("claude", 0.028), ("gpt_oss", 0.015), ("openai", 0.012)],
     "MLB": [("openai", 0.035), ("gemini", 0.011), ("claude", 0.008)],
-    "TEN": [("gpt_oss", 0.151), ("grok", 0.082), ("claude", 0.065)],
-    "TENNIS": [("gpt_oss", 0.151), ("grok", 0.082), ("claude", 0.065)],
+    "TEN": [("gpt_oss", 0.151), ("claude", 0.065), ("gemini", 0.050)],
+    "TENNIS": [("gpt_oss", 0.151), ("claude", 0.065), ("gemini", 0.050)],
     "DEFAULT": [("gemini", 0.150), ("gpt_oss", 0.140), ("openai", 0.120)],
 }
 
@@ -7588,7 +7588,8 @@ def get_top3_r_models_for_sport(sport):
             ("gemini", "score_gemini"),
             ("claude", "score_claude"),
             ("gpt_oss", "score_gpt_oss"),
-            ("grok", "score_grok"),
+            # Grok is excluded from default Top-3 MoE averaging while GPT-OSS works;
+            # fetch_betsy_ai_scores substitutes Grok automatically only if GPT-OSS is unavailable.
             ("kimi", "score_kimi"),
         ]
         try:
@@ -8199,32 +8200,52 @@ def fetch_betsy_ai_scores(rows, model_type="moe"):
         key = (snap.sports_data_id, snap.market)
         if key not in latest_by_key:
             all_complete = [a for a in snap.attempts.all() if a.status == "complete" and a.score is not None]
+            has_working_oss = any(a.provider in ("gpt_oss", "oss") for a in all_complete)
             sp_for_game = sport_by_gid.get(snap.sports_data_id, "")
             top3_r_list = get_top3_r_models_for_sport(sp_for_game)
-            top3_providers = {m[0] for m in top3_r_list[:3]}
-            if "gpt_oss" in top3_providers:
-                top3_providers.add("oss")
+            top3_model_names = [m[0] for m in top3_r_list[:3]]
+            top3_providers = set(top3_model_names)
+            if has_working_oss:
+                # Never average Grok while GPT-OSS has a valid score
+                top3_providers.discard("grok")
+                top3_model_names = [m for m in top3_model_names if m != "grok"]
+                if "gpt_oss" in top3_providers:
+                    top3_providers.add("oss")
+            else:
+                # GPT-OSS stopped working / EOL: substitute Grok in GPT-OSS's slot
+                if "gpt_oss" in top3_providers or "oss" in top3_providers:
+                    top3_providers.discard("gpt_oss")
+                    top3_providers.discard("oss")
+                    top3_providers.add("grok")
+                    top3_model_names = ["grok" if m in ("gpt_oss", "oss") else m for m in top3_model_names]
 
             if model_type and model_type not in ("moe", "all"):
                 if model_type in ("oss", "gpt_oss"):
                     attempts = [a for a in all_complete if a.provider in ("gpt_oss", "oss")]
                 else:
                     attempts = [a for a in all_complete if a.provider == model_type]
+                fallback_pool = all_complete
             else:
                 # Top-3 highest Pearson R correlated models for that sport
                 attempts = [a for a in all_complete if a.provider in top3_providers]
                 if not attempts:
-                    attempts = [a for a in all_complete if a.provider in ("gemini", "openai", "gpt_oss", "oss", "claude")]
+                    allowed_fb = (
+                        ("gemini", "openai", "gpt_oss", "oss", "claude")
+                        if has_working_oss
+                        else ("gemini", "openai", "grok", "claude")
+                    )
+                    attempts = [a for a in all_complete if a.provider in allowed_fb]
+                fallback_pool = [a for a in all_complete if (a.provider != "grok" or not has_working_oss)]
 
-            if attempts or all_complete:
-                scores = [a.score for a in (attempts or all_complete)]
+            if attempts or fallback_pool:
+                scores = [a.score for a in (attempts or fallback_pool)]
                 avg_score = round(sum(scores) / len(scores), 1)
-                max_single_att = max(all_complete, key=lambda x: float(x.score)) if all_complete else None
-                min_single_att = min(all_complete, key=lambda x: float(x.score)) if all_complete else None
+                max_single_att = max(fallback_pool, key=lambda x: float(x.score)) if fallback_pool else None
+                min_single_att = min(fallback_pool, key=lambda x: float(x.score)) if fallback_pool else None
                 latest_by_key[key] = {
                     "pick": snap.pick,
                     "score": avg_score,
-                    "top3_models": [m[0] for m in top3_r_list[:3]],
+                    "top3_models": top3_model_names,
                     "max_single_score": round(float(max_single_att.score), 1) if max_single_att else avg_score,
                     "max_single_provider": max_single_att.provider if max_single_att else "",
                     "min_single_score": round(float(min_single_att.score), 1) if min_single_att else avg_score,

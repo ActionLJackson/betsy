@@ -68,7 +68,7 @@ class Command(BaseCommand):
                 continue
             attempts = {a.provider: a for a in snap.attempts.all() if a.status == "complete" and a.score is not None}
             scores_dict = {}
-            for p in ("openai", "gemini", "claude"):
+            for p in ("openai", "gemini", "claude", "grok"):
                 att = attempts.get(p)
                 if att and att.score is not None:
                     scores_dict[p] = att.score

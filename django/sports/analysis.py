@@ -674,10 +674,12 @@ def compute_three_model_average(scores_dict):
     Computes qualifying scores for the 3-model average across the primary models
     (OpenAI, Gemini, and GPT-OSS).
 
-    If GPT-OSS returns a 5/10 score (neutral/unopinionated), it is excluded from
-    the average and Claude (Fable 5.1) is used as a fallback if available.
-    If Claude is not available or has no score, GPT-OSS (5.0) remains excluded,
-    averaging the remaining completed primary models (OpenAI and Gemini).
+    Grok policy (GPT-OSS EOL readiness):
+      - While GPT-OSS has a valid score, Grok is NEVER included in the average.
+      - If GPT-OSS returns a 5/10 score (neutral/unopinionated), it is excluded from
+        the average and Claude (Opus 5.5) is used as a fallback if available.
+      - ONLY when GPT-OSS has no score (failed / EOL / unavailable), Grok is used
+        as GPT-OSS's replacement slot in the 3-model average.
 
     Returns a list of float scores.
     """
@@ -693,12 +695,17 @@ def compute_three_model_average(scores_dict):
                 pass
 
     oss_sc = scores_dict.get("gpt_oss")
+    if oss_sc is None:
+        oss_sc = scores_dict.get("oss")
+
+    oss_valid = False
     if oss_sc is not None:
         try:
             f_oss = float(oss_sc)
             if f_oss >= 0.0:
+                oss_valid = True
                 if abs(f_oss - 5.0) < 1e-4:
-                    # GPT-OSS returned 5/10: don't use it, try Claude instead
+                    # GPT-OSS returned 5/10: don't use it, try Claude instead (never Grok while OSS works)
                     claude_sc = scores_dict.get("claude")
                     if claude_sc is not None:
                         try:
@@ -711,6 +718,17 @@ def compute_three_model_average(scores_dict):
                     valid_scores.append(f_oss)
         except (ValueError, TypeError):
             pass
+
+    if not oss_valid:
+        # GPT-OSS stopped working / returned no score: substitute Grok as its replacement
+        grok_sc = scores_dict.get("grok")
+        if grok_sc is not None:
+            try:
+                f_grok = float(grok_sc)
+                if f_grok >= 0.0:
+                    valid_scores.append(f_grok)
+            except (ValueError, TypeError):
+                pass
 
     return valid_scores
 
@@ -1380,7 +1398,7 @@ def average_latest_score(snapshot):
     payloads = provider_payloads(snapshot)
     scores_dict = {
         p: payloads[p]["score"]
-        for p in ("openai", "gemini", "gpt_oss", "claude")
+        for p in ("openai", "gemini", "gpt_oss", "claude", "grok")
         if p in payloads and payloads[p]["status"] == "complete" and payloads[p]["score"] is not None
     }
     scores = compute_three_model_average(scores_dict)

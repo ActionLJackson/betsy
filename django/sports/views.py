@@ -3423,9 +3423,9 @@ def betsy_picks(request):
         if not openai_att or openai_att.score is None:
             continue
 
-        # Strictly average the 3 main models: Gemini, OpenAI, GPT-OSS (Claude fallback if GPT-OSS is 5.0)
+        # Strictly average the 3 main models: Gemini, OpenAI, GPT-OSS (Claude fallback if GPT-OSS is 5.0; Grok ONLY if GPT-OSS unavailable)
         scores_dict = {}
-        for p in ("openai", "gemini", "claude"):
+        for p in ("openai", "gemini", "claude", "grok"):
             att = attempts.get(p)
             if att and att.score is not None:
                 scores_dict[p] = att.score
