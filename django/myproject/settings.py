@@ -25,13 +25,17 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # SECURITY WARNING: keep the secret key used in production secret!
 PUBLIC_PREVIEW = os.environ.get('DJANGO_PUBLIC_PREVIEW') == '1'
 SECRET_KEY = (
-    secrets.token_urlsafe(50)
-    if PUBLIC_PREVIEW
-    else 'django-insecure-lurqzi01mosog8mnyuj65@f3wtsv2th0wcvsljjd20x*evpg9r'
+    os.environ.get('DJANGO_SECRET_KEY')
+    or (
+        secrets.token_urlsafe(50)
+        if PUBLIC_PREVIEW
+        else 'django-insecure-lurqzi01mosog8mnyuj65@f3wtsv2th0wcvsljjd20x*evpg9r'
+    )
 )
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = not PUBLIC_PREVIEW
+_env_debug = os.environ.get('DJANGO_DEBUG')
+DEBUG = (not PUBLIC_PREVIEW) if _env_debug is None else (_env_debug == '1')
 ALLOWED_HOSTS = [
     'localhost',
     '127.0.0.1',
@@ -81,6 +85,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'sports.middleware.IntelligentLoginBanMiddleware',
     'axes.middleware.AxesMiddleware',
     'sports.middleware.LastActivityMiddleware',
     'sports.middleware.RequestLoggingMiddleware',
@@ -186,24 +191,32 @@ LOGOUT_REDIRECT_URL = 'login'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-# Brute-force Login Protection (django-axes)
+# Brute-force Login Protection (django-axes 9.x — Strictly Non-IP Intelligent Escalating Ban)
 AUTHENTICATION_BACKENDS = [
     'axes.backends.AxesStandaloneBackend',
     'django.contrib.auth.backends.ModelBackend',
 ]
 
 AXES_FAILURE_LIMIT = 5                      # Lock out after 5 failed login attempts
-AXES_COOLOFF_TIME = 0.5                     # Lockout duration: 30 minutes (0.5 hours)
+AXES_COOLOFF_TIME = 'sports.middleware.get_axes_intelligent_cooloff'  # Escalating: 5->30m, 10->4h, 15->24h, 20+->7d
+AXES_ENABLE_RETRY_AFTER_HEADER = True       # Include Retry-After header on 429 lockout responses
 AXES_RESET_ON_SUCCESS = True                # Reset failure count on successful login
-AXES_LOCKOUT_PARAMETERS = [["username", "ip_address"]]
-AXES_META_PRECEDENCE_ORDER = [
+AXES_RESET_COOL_OFF_ON_FAILURE_DURING_LOCKOUT = True  # Escalate/extend if hammered while locked
+AXES_USE_ATTEMPT_EXPIRATION = True          # Persist per-attempt lockout expiration cleanly
+AXES_LOCKOUT_PARAMETERS = ["username"]      # Non-IP: tracks failures by account across ALL IPs/proxies
+SILENCED_SYSTEM_CHECKS = ['axes.W006']      # Intentional non-IP lockout; client cookie/fingerprint guard handled by IntelligentLoginBanMiddleware
+AXES_USERNAME_CALLABLE = 'sports.middleware.get_normalized_axes_username'
+AXES_LOCKOUT_CALLABLE = 'sports.middleware.axes_lockout_response'
+AXES_ENABLE_ACCESS_FAILURE_LOG = True       # Keep permanent audit trail of failed logins
+AXES_SENSITIVE_PARAMETERS = [
+    'password',
+    'new_password',
+    'confirm_password',
+    'csrfmiddlewaretoken',
+]
+AXES_IPWARE_META_PRECEDENCE_ORDER = [
     'HTTP_CF_CONNECTING_IP',
     'HTTP_X_FORWARDED_FOR',
     'REMOTE_ADDR',
 ]
-AXES_IPWARE_META_PRECEDENCE_ORDER = AXES_META_PRECEDENCE_ORDER
 AXES_CLIENT_IP_CALLABLE = 'sports.middleware.get_axes_client_ip'
-AXES_BEHIND_REVERSE_PROXY = True
-AXES_NUM_PROXIES = 1
-
-DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
