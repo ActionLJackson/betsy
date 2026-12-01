@@ -128,7 +128,12 @@ def generate():
             context_blocks.append(block)
 
     input_text = build_input_text(prompt, context_blocks)
-    grok_bin = os.environ.get("GROK_BIN") or shutil.which("grok") or os.path.expanduser("~/.local/bin/grok")
+    grok_bin = (
+        os.environ.get("GROK_BIN")
+        or shutil.which("grok")
+        or (os.path.expanduser("~/.grok/bin/grok") if os.path.isfile(os.path.expanduser("~/.grok/bin/grok")) else None)
+        or os.path.expanduser("~/.local/bin/grok")
+    )
     print(f"[grok-fable] Using Grok CLI: {grok_bin}", file=sys.stderr)
 
     system_prefix = (
@@ -151,11 +156,16 @@ def generate():
 
     DEFAULT_MODEL = "grok-4.7"
     model = os.environ.get("GROK_MODEL", DEFAULT_MODEL)
+    effort = os.environ.get("GROK_EFFORT", "xhigh").strip().lower()
+    if effort not in ("low", "medium", "high", "xhigh"):
+        effort = "xhigh"
 
-    def _build_cmd(selected_model):
+    def _build_cmd(selected_model, selected_effort=None):
         c = [grok_bin]
         if selected_model:
             c.extend(["-m", selected_model])
+        if selected_effort:
+            c.extend(["--reasoning-effort", selected_effort])
         c.extend([
             "-p", full_input_prompt,
             "--max-turns", "10",
@@ -166,9 +176,9 @@ def generate():
         ])
         return c
 
-    cmd = _build_cmd(model)
+    cmd = _build_cmd(model, effort)
 
-    print(f"[grok-fable] Sending request via Grok CLI to {model} (web search enabled, max turns 10)...", file=sys.stderr)
+    print(f"[grok-fable] Sending request via Grok CLI to {model} (reasoning effort: {effort}, web search enabled, max turns 10)...", file=sys.stderr)
 
     try:
         proc = subprocess.run(
@@ -183,12 +193,12 @@ def generate():
     except subprocess.CalledProcessError as exc:
         err_combined = f"{exc.stdout or ''} {exc.stderr or ''} {exc}"
         err_lower = err_combined.lower()
-        # If explicit model slug isn't recognized by the user's CLI proxy, retry once using CLI default model
-        if model and any(m in err_lower for m in ("unknown model", "model not found", "invalid model", "not available", "unsupported model")):
-            print(f"[grok-fable] Model '{model}' rejected by CLI; retrying with Grok CLI default model...", file=sys.stderr)
+        # If explicit model slug or reasoning-effort flag isn't recognized by the CLI proxy, retry once using CLI defaults
+        if any(m in err_lower for m in ("unknown model", "model not found", "invalid model", "not available", "unsupported model", "reasoning-effort", "invalid value")):
+            print(f"[grok-fable] Model/effort '{model}/{effort}' rejected by CLI; retrying with Grok CLI defaults...", file=sys.stderr)
             try:
                 proc = subprocess.run(
-                    _build_cmd(None),
+                    _build_cmd(None, None),
                     text=True,
                     capture_output=True,
                     timeout=1800,

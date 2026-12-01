@@ -18,6 +18,7 @@ PICKALERTS_SLACK_TOKEN_ENVS = ("PICKALERTS_SLACK_TOKEN", "PICKALERTS_BOT_TOKEN")
 OPENAI_SLACK_TOKEN_ENVS = ("OPENAI_SLACK_TOKEN", "SLACK_OPENAI_TOKEN", "SLACK_OPENAI_API_TOKEN")
 GEMINI_SLACK_TOKEN_ENVS = ("GEMINI_SLACK_TOKEN", "SLACK_GEMINI_TOKEN", "SLACK_GEMINI_API_TOKEN")
 CLAUDE_SLACK_TOKEN_ENVS = ("CLAUDE_SLACK_TOKEN", "SLACK_CLAUDE_TOKEN", "SLACK_CLAUDE_API_TOKEN")
+GROK_SLACK_TOKEN_ENVS = ("GROK_SLACK_TOKEN", "SLACK_GROK_TOKEN", "SLACK_GROK_API_TOKEN")
 LEGACY_SLACK_TOKEN_ENVS = ("SLACK_API_KEY", "SLACK_API_TOKEN", "SLACK_BOT_TOKEN")
 
 # Map rounded scores to configured custom Slack emoji names.
@@ -291,6 +292,11 @@ def resolve_slack_token(parsed_args):
 
     if provider == "claude":
         token, source = first_env_value(CLAUDE_SLACK_TOKEN_ENVS + ("SLACK_API_KEY",))
+        if token:
+            return token, source
+
+    if provider == "grok":
+        token, source = first_env_value(GROK_SLACK_TOKEN_ENVS)
         if token:
             return token, source
 

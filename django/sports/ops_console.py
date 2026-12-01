@@ -705,6 +705,50 @@ def ops_studio_node_api(request):
             if model in ("local", "free", "economical", ""):
                 model = "gpt-oss-120b-medium"
 
+        if runner == "grok":
+            grok_bin = (
+                os.environ.get("GROK_BIN")
+                or shutil.which("grok")
+                or (os.path.expanduser("~/.grok/bin/grok") if os.path.exists(os.path.expanduser("~/.grok/bin/grok")) else None)
+                or os.path.expanduser("~/.local/bin/grok")
+            )
+            if grok_bin and os.path.exists(grok_bin):
+                g_model = model if (model and model.lower().startswith("grok")) else "grok-4.7"
+                g_effort = (effort or "xhigh").strip().lower()
+                if g_effort not in ("low", "medium", "high", "xhigh"):
+                    g_effort = "xhigh"
+                try:
+                    g_res = subprocess.run(
+                        [
+                            grok_bin,
+                            "-m", g_model,
+                            "--reasoning-effort", g_effort,
+                            "-p", prompt,
+                            "--max-turns", "8",
+                            "--permission-mode", "bypassPermissions",
+                            "--always-approve",
+                            "--output-format", "json",
+                            "--no-memory",
+                        ],
+                        cwd=str(repo),
+                        capture_output=True,
+                        text=True,
+                        timeout=300,
+                    )
+                    raw_out = (g_res.stdout or "").strip()
+                    out_txt = ""
+                    if raw_out:
+                        try:
+                            out_txt = (json.loads(raw_out).get("text") or "").strip()
+                        except Exception:
+                            out_txt = raw_out
+                    if g_res.returncode == 0 and out_txt:
+                        return JsonResponse({"ok": True, "text": out_txt, "model": g_model, "effort": g_effort, "machine": "Mac Studio"})
+                    return JsonResponse({"ok": False, "error": (g_res.stderr or raw_out or "grok failed")[:300]}, status=500)
+                except Exception as exc:
+                    return JsonResponse({"ok": False, "error": str(exc)}, status=500)
+            return JsonResponse({"ok": False, "error": "grok binary not found on Mac Studio"}, status=500)
+
         if runner == "codex":
             codex_bin = shutil.which("codex") or "/opt/homebrew/bin/codex" or "/usr/local/bin/codex"
             if os.path.exists(codex_bin):

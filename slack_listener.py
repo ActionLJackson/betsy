@@ -38,6 +38,15 @@ ANALYSIS_PROVIDERS = {
         "script_name": "claude-agy-v2.sh",
         "label": "Claude",
     },
+    "grok": {
+        "script_dir": "grok",
+        "script_name": "grok-4.5.sh",
+        "label": "Grok 4.7",
+        "env": {
+            "GROK_MODEL": "grok-4.7",
+            "GROK_EFFORT": "xhigh",
+        },
+    },
 }
 
 def discover_antigravity_credentials():
@@ -128,9 +137,12 @@ load_dotenv(os.path.join(REPO_DIR, "env.txt"))
 APP_TOKEN = os.getenv("SLACK_APP_TOKEN")
 GEMINI_APP_TOKEN = os.getenv("GEMINI_SLACK_APP_TOKEN")
 OPENAI_APP_TOKEN = os.getenv("OPENAI_SLACK_APP_TOKEN")
+GROK_APP_TOKEN = os.getenv("GROK_SLACK_APP_TOKEN")
 BOT_TOKEN = os.getenv("PICKALERTS_SLACK_TOKEN") or os.getenv("SLACK_BOT_TOKEN")
 GEMINI_BOT_TOKEN = os.getenv("GEMINI_SLACK_TOKEN") or os.getenv("SLACK_GEMINI_TOKEN") or BOT_TOKEN
 OPENAI_BOT_TOKEN = os.getenv("OPENAI_SLACK_TOKEN") or os.getenv("SLACK_OPENAI_TOKEN") or BOT_TOKEN
+GROK_BOT_TOKEN = os.getenv("GROK_SLACK_TOKEN") or os.getenv("SLACK_GROK_TOKEN") or BOT_TOKEN
+HAS_DEDICATED_GROK_BOT = bool(GROK_BOT_TOKEN and GROK_BOT_TOKEN != BOT_TOKEN)
 READ_BOT_TOKEN = os.getenv("SLACK_READ_TOKEN") or os.getenv("BETSY3_SLACK_TOKEN")
 if not READ_BOT_TOKEN:
     try:
@@ -152,6 +164,7 @@ if not BOT_TOKEN:
 web_client = WebClient(token=BOT_TOKEN)
 gemini_web_client = WebClient(token=GEMINI_BOT_TOKEN)
 openai_web_client = WebClient(token=OPENAI_BOT_TOKEN)
+grok_web_client = WebClient(token=GROK_BOT_TOKEN)
 read_web_client = WebClient(token=READ_BOT_TOKEN) if READ_BOT_TOKEN else gemini_web_client
 socket_client = SocketModeClient(app_token=APP_TOKEN, web_client=web_client) if APP_TOKEN else None
 gemini_socket_client = (
@@ -162,6 +175,11 @@ gemini_socket_client = (
 openai_socket_client = (
     SocketModeClient(app_token=OPENAI_APP_TOKEN, web_client=openai_web_client)
     if OPENAI_APP_TOKEN and OPENAI_APP_TOKEN not in (APP_TOKEN, GEMINI_APP_TOKEN)
+    else None
+)
+grok_socket_client = (
+    SocketModeClient(app_token=GROK_APP_TOKEN, web_client=grok_web_client)
+    if GROK_APP_TOKEN and GROK_APP_TOKEN not in (APP_TOKEN, GEMINI_APP_TOKEN, OPENAI_APP_TOKEN)
     else None
 )
 
@@ -201,11 +219,24 @@ try:
 except Exception as _read_err:
     print(f"Warning resolving Read bot user_id (defaulting to {READ_BOT_USER_ID}): {_read_err}")
 
+GROK_BOT_USER_ID = (os.getenv("GROK_BOT_USER_ID") or "").strip()
+if HAS_DEDICATED_GROK_BOT:
+    try:
+        _grok_auth = grok_web_client.auth_test()
+        if _grok_auth and _grok_auth.get("user_id"):
+            GROK_BOT_USER_ID = _grok_auth["user_id"]
+            print(f"Resolved Grok Slack Bot identity: user={_grok_auth.get('user')} user_id={GROK_BOT_USER_ID}")
+    except Exception as _grok_err:
+        print(f"Warning resolving Grok bot user_id: {_grok_err}")
+
 ALL_OUR_BOT_USER_IDS = {
-    PICKALERTS_BOT_USER_ID,
-    GEMINI_BOT_USER_ID,
-    OPENAI_BOT_USER_ID,
-    READ_BOT_USER_ID,
+    uid for uid in (
+        PICKALERTS_BOT_USER_ID,
+        GEMINI_BOT_USER_ID,
+        OPENAI_BOT_USER_ID,
+        GROK_BOT_USER_ID,
+        READ_BOT_USER_ID,
+    ) if uid
 }
 
 SLACK_GEMINI_CONFIG_PATH = os.path.join(REPO_DIR, "slack_gemini_chat_config.json")
@@ -213,10 +244,16 @@ ACTIVE_CHAT_THREADS_PATH = os.path.join(REPO_DIR, "slack_active_chat_threads.jso
 _CHAT_EVENT_LOCK = Lock()
 _PROCESSED_CHAT_EVENTS = set()
 _MODEL_SHORTCUTS = {
-    "argon": "gemini-4-argon-high",
-    "argon-high": "gemini-4-argon-high",
-    "argon-medium": "gemini-4-argon-medium",
-    "argon-low": "gemini-4-argon-low",
+    "argon": "gemini-4-carbon-high",
+    "argon-high": "gemini-4-carbon-high",
+    "argon-medium": "gemini-4-carbon-high",
+    "argon-low": "gemini-4-carbon-high",
+    "gemini-4-argon": "gemini-4-carbon-high",
+    "gemini-4-argon-high": "gemini-4-carbon-high",
+    "gemini-4-argon-medium": "gemini-4-carbon-high",
+    "gemini-4-argon-low": "gemini-4-carbon-high",
+    "gemini-argon-4": "gemini-4-carbon-high",
+    "gemini-argon-4-high": "gemini-4-carbon-high",
     "carbon": "gemini-4-carbon-high",
     "carbon-high": "gemini-4-carbon-high",
     "carbon-medium": "gemini-4-carbon-medium",
@@ -236,6 +273,9 @@ _MODEL_SHORTCUTS = {
     "opus": "claude-opus-5-5-high",
     "sonnet": "claude-sonnet-5-5-high",
     "gpt-oss": "gpt-oss-120b-medium",
+    "grok": "grok-4.7",
+    "grok-4.7": "grok-4.7",
+    "grok47": "grok-4.7",
     "astra": "gpt-6-astra",
     "sol": "gpt-5.6-sol",
     "luna": "gpt-5.6-luna",
@@ -258,6 +298,9 @@ def load_gemini_chat_config() -> dict:
         "openai_model": os.getenv("SLACK_OPENAI_MODEL") or "gpt-5.6-sol",
         "openai_effort": os.getenv("SLACK_OPENAI_EFFORT") or "low",
         "openai_machine": normalize_machine_label(os.getenv("SLACK_OPENAI_MACHINE") or "Lightsail"),
+        "grok_model": os.getenv("SLACK_GROK_MODEL") or "grok-4.7",
+        "grok_effort": os.getenv("SLACK_GROK_EFFORT") or "xhigh",
+        "grok_machine": normalize_machine_label(os.getenv("SLACK_GROK_MACHINE") or "Lightsail"),
         "daily_codex_limit": int(os.getenv("SLACK_DAILY_CODEX_LIMIT") or 12),
         "codex_calls_today": 0,
         "codex_calls_date": datetime.datetime.now().strftime("%Y-%m-%d"),
@@ -443,6 +486,17 @@ ANALYSIS_JOBS = {
         "label": "Claude",
         "timeout_env": "CLAUDE_ANALYSIS_TIMEOUT",
         "timeout": 1800,
+    },
+    "grok": {
+        "script_dir": "grok",
+        "script_name": "grok-4.5.sh",
+        "label": "Grok 4.7",
+        "timeout_env": "GROK_ANALYSIS_TIMEOUT",
+        "timeout": 1800,
+        "env": {
+            "GROK_MODEL": "grok-4.7",
+            "GROK_EFFORT": "xhigh",
+        },
     },
 }
 RUNNING_BATCHES = set()
@@ -756,6 +810,8 @@ def selected_analysis_providers(action_id, value_data):
         return ["gemini"]
     if "claude_analysis" in action_id:
         return ["claude"]
+    if "grok_analysis" in action_id:
+        return ["grok"]
     return []
 
 def launch_analysis_provider(provider_key, pick, mid, message_ts, gameid, sport, minimal_file, channel_id):
@@ -767,12 +823,14 @@ def launch_analysis_provider(provider_key, pick, mid, message_ts, gameid, sport,
     print(f"Spawning background job: {cmd} in {cwd_path}")
     env = os.environ.copy()
     env["SLACK_CHANNEL_ID"] = channel_id
+    for k, v in (provider.get("env") or {}).items():
+        env[k] = str(v)
     subprocess.Popen(cmd, cwd=cwd_path, env=env)
     print(f"Successfully launched background {provider['label']} analysis.")
 
 def add_slack_reaction(channel, timestamp, name, preferred_client=None):
     clients = []
-    for cl in (preferred_client, web_client, gemini_web_client, openai_web_client, read_web_client):
+    for cl in (preferred_client, web_client, gemini_web_client, openai_web_client, grok_web_client, read_web_client):
         if cl and cl not in clients:
             clients.append(cl)
     last_err = None
@@ -793,7 +851,7 @@ def add_slack_reaction(channel, timestamp, name, preferred_client=None):
         print(f"Error adding reaction :{name}: {last_err}")
 
 def remove_slack_reaction(channel, timestamp, name, preferred_client=None):
-    for cl in (preferred_client, web_client, gemini_web_client, openai_web_client, read_web_client):
+    for cl in (preferred_client, web_client, gemini_web_client, openai_web_client, grok_web_client, read_web_client):
         if not cl:
             continue
         try:
@@ -851,6 +909,8 @@ def analysis_jobs_for_action(action_id):
         return [ANALYSIS_JOBS["gemini"]]
     if "claude_analysis" in action_id:
         return [ANALYSIS_JOBS["claude"]]
+    if "grok_analysis" in action_id:
+        return [ANALYSIS_JOBS["grok"]]
     return []
 
 def analysis_batch_key(jobs, message_ts):
@@ -861,9 +921,12 @@ def run_analysis_job(job, args, env):
     cmd = ["bash", job["script_name"]] + args
     cwd_path = os.path.join(REPO_DIR, job["script_dir"])
     timeout_sec = env_timeout(job["timeout_env"], job["timeout"])
+    job_env = env.copy()
+    for k, v in (job.get("env") or {}).items():
+        job_env[k] = str(v)
     print(f"Starting {job['label']} analysis: {cmd} in {cwd_path}")
     try:
-        result = subprocess.run(cmd, cwd=cwd_path, env=env, timeout=timeout_sec)
+        result = subprocess.run(cmd, cwd=cwd_path, env=job_env, timeout=timeout_sec)
         if result.returncode == 0:
             print(f"{job['label']} analysis finished successfully.")
         else:
@@ -904,9 +967,12 @@ def launch_analysis_jobs(jobs, args, channel_id, message_ts, mid, reaction_added
         job = jobs[0]
         cmd = ["bash", job["script_name"]] + args
         cwd_path = os.path.join(REPO_DIR, job["script_dir"])
+        job_env = env.copy()
+        for k, v in (job.get("env") or {}).items():
+            job_env[k] = str(v)
         print(f"Spawning background job: {cmd} in {cwd_path}")
         try:
-            subprocess.Popen(cmd, cwd=cwd_path, env=env)
+            subprocess.Popen(cmd, cwd=cwd_path, env=job_env)
             print(f"Successfully launched background {job['label']} analysis.")
         except Exception as e:
             print(f"Error spawning background analysis: {e}")
@@ -1384,6 +1450,135 @@ def _run_openai_chat_prompt(prompt: str, cfg: dict, force_codex: bool = False, m
     return "", free_model, target_machine
 
 
+def _run_grok_chat_prompt(
+    prompt: str,
+    model: str = "grok-4.7",
+    effort: str = "xhigh",
+    machine: str = "Lightsail",
+) -> tuple[str, str, str, str]:
+    """
+    Executes a conversational prompt via Grok CLI (`grok -m grok-4.7 --reasoning-effort xhigh`)
+    on the chosen machine (`Lightsail` or `Mac Studio`), with automatic failover between machines.
+    Returns `(reply_text, model_used, effort_used, machine_label)`.
+    """
+    target_machine = normalize_machine_label(machine)
+    is_on_mac = sys.platform == "darwin"
+    g_model = (model or "grok-4.7").strip()
+    if not g_model.lower().startswith("grok"):
+        g_model = "grok-4.7"
+    g_effort = (effort or "xhigh").strip().lower()
+    if g_effort == "max":
+        g_effort = "xhigh"
+    if g_effort not in ("low", "medium", "high", "xhigh"):
+        g_effort = "xhigh"
+
+    def _find_local_grok_bin() -> str | None:
+        for cand in (
+            os.environ.get("GROK_BIN"),
+            shutil.which("grok"),
+            os.path.expanduser("~/.grok/bin/grok"),
+            os.path.expanduser("~/.local/bin/grok"),
+        ):
+            if cand and os.path.isfile(cand):
+                return cand
+        return None
+
+    def _parse_grok_stdout(raw_out: str) -> str:
+        raw = (raw_out or "").strip()
+        if not raw:
+            return ""
+        txt = raw
+        try:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                if data.get("type") == "error":
+                    return ""
+                txt = (data.get("text") or "").strip() or raw
+        except Exception:
+            pass
+        while re.match(r"^(?:I'll|I’ll|I will|I have|Next I'll|Next I’ll|Let me)\b", txt, re.IGNORECASE):
+            cleaned = re.sub(
+                r"^(?:I'll|I’ll|I will|I have|Next I'll|Next I’ll|Let me)[^.!?\n*]+[.!?]\s*",
+                "",
+                txt,
+                flags=re.IGNORECASE,
+            )
+            if cleaned == txt:
+                break
+            txt = cleaned.strip()
+        return txt
+
+    def _run_local(machine_lbl: str) -> tuple[str, str]:
+        grok_bin = _find_local_grok_bin()
+        if not grok_bin:
+            return "", ""
+        cmd = [
+            grok_bin,
+            "-m", g_model,
+            "--reasoning-effort", g_effort,
+            "-p", prompt,
+            "--max-turns", "8",
+            "--permission-mode", "bypassPermissions",
+            "--always-approve",
+            "--output-format", "json",
+            "--no-memory",
+        ]
+        res = subprocess.run(cmd, cwd=REPO_DIR, capture_output=True, text=True, timeout=300)
+        out_txt = _parse_grok_stdout(res.stdout or "")
+        if res.returncode == 0 and out_txt:
+            return out_txt, machine_lbl
+        print(f"[grok-chat] Local {machine_lbl} grok exited rc={res.returncode}: {(res.stderr or res.stdout or '')[:300]}")
+        return "", ""
+
+    def _run_on_lightsail() -> tuple[str, str]:
+        if not is_on_mac:
+            return _run_local("Lightsail")
+        remote_py = (
+            "import json, os, shutil, subprocess, sys; p = sys.stdin.read(); "
+            "gb = shutil.which('grok') or os.path.expanduser('~/.grok/bin/grok'); "
+            f"r = subprocess.run([gb, '-m', {g_model!r}, '--reasoning-effort', {g_effort!r}, '-p', p, "
+            "'--max-turns', '8', '--permission-mode', 'bypassPermissions', '--always-approve', '--output-format', 'json', '--no-memory'], "
+            "cwd='/home/ubuntu/git/betsy', capture_output=True, text=True, timeout=290); "
+            "sys.stdout.write(r.stdout or ''); sys.stderr.write(r.stderr or ''); sys.exit(r.returncode)"
+        )
+        res = subprocess.run(
+            [
+                "ssh", "-S", "none", "-o", "ControlMaster=no", "-o", "ClearAllForwardings=yes",
+                "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", "betsy",
+                f"/home/ubuntu/git/betsy/.venv/bin/python -c {remote_py!r}",
+            ],
+            input=prompt,
+            capture_output=True,
+            text=True,
+            timeout=305,
+        )
+        out_txt = _parse_grok_stdout(res.stdout or "")
+        if res.returncode == 0 and out_txt:
+            return out_txt, "Lightsail"
+        print(f"[grok-chat] Remote Lightsail grok exited rc={res.returncode}: {(res.stderr or res.stdout or '')[:300]}")
+        return "", ""
+
+    def _run_on_mac_studio() -> tuple[str, str]:
+        if is_on_mac:
+            return _run_local("Mac Studio")
+        return _call_mac_studio_over_tunnel(prompt=prompt, model=g_model, effort=g_effort, runner="grok")
+
+    order = (
+        [(_run_on_lightsail, False), (_run_on_mac_studio, True)]
+        if target_machine == "Lightsail"
+        else [(_run_on_mac_studio, False), (_run_on_lightsail, True)]
+    )
+    for fn, is_failover in order:
+        try:
+            out, m_lbl = fn()
+            if out:
+                return out, g_model, g_effort, (f"{m_lbl} (failover)" if is_failover else m_lbl)
+        except Exception as exc:
+            print(f"[grok-chat] Runner error (failover={is_failover}): {exc}")
+
+    return "", g_model, g_effort, target_machine
+
+
 def _build_clean_thread_history(channel: str, reply_thread_ts: str, current_msg_ts: str) -> list[str]:
     history_lines = []
     try:
@@ -1396,6 +1591,8 @@ def _build_clean_thread_history(channel: str, reply_thread_ts: str, current_msg_
             m_txt = re.sub(rf"<@{re.escape(GEMINI_BOT_USER_ID)}>", "@Gemini", m_txt, flags=re.IGNORECASE)
             m_txt = re.sub(rf"<@{re.escape(OPENAI_BOT_USER_ID)}>", "@OpenAI", m_txt, flags=re.IGNORECASE)
             m_txt = re.sub(rf"<@{re.escape(READ_BOT_USER_ID)}>", "@OpenAI", m_txt, flags=re.IGNORECASE)
+            if GROK_BOT_USER_ID:
+                m_txt = re.sub(rf"<@{re.escape(GROK_BOT_USER_ID)}>", "@Grok", m_txt, flags=re.IGNORECASE)
             m_txt = m_txt.strip()
             if not m_txt:
                 continue
@@ -1404,6 +1601,8 @@ def _build_clean_thread_history(channel: str, reply_thread_ts: str, current_msg_
                 speaker = "Gemini"
             elif u_id == OPENAI_BOT_USER_ID:
                 speaker = "OpenAI"
+            elif (GROK_BOT_USER_ID and u_id == GROK_BOT_USER_ID) or raw_m_txt.startswith("*[🚀 Grok 4.7]*") or "_`grok-" in raw_m_txt:
+                speaker = "Grok"
             elif bool(m.get("bot_id")) or u_id in ALL_OUR_BOT_USER_IDS:
                 speaker = "Alert/Bot"
             else:
@@ -1726,18 +1925,151 @@ def handle_openai_chat_request(channel: str, reply_thread_ts: str, user_msg_ts: 
         remove_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand", preferred_client=openai_web_client)
 
 
+def handle_grok_chat_request(channel: str, reply_thread_ts: str, user_msg_ts: str, raw_text: str):
+    print(f"[grok-chat] Handling @Grok (v4.7 xhigh) chat in channel={channel}, thread={reply_thread_ts}, user_ts={user_msg_ts}")
+    add_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand", preferred_client=grok_web_client)
+    try:
+        cleaned = raw_text or ""
+        if GROK_BOT_USER_ID:
+            cleaned = re.sub(rf"<@{re.escape(GROK_BOT_USER_ID)}>", "", cleaned, flags=re.IGNORECASE).strip()
+        cleaned = re.sub(r"^@?grok(?:4\.?7)?\b[:,\s-]*", "", cleaned, flags=re.IGNORECASE).strip()
+
+        cfg = load_gemini_chat_config()
+        grok_model = cfg.get("grok_model") or "grok-4.7"
+        grok_effort = cfg.get("grok_effort") or "xhigh"
+        grok_machine = cfg.get("grok_machine") or "Lightsail"
+        cmd_lower = cleaned.lower()
+
+        def _post_grok_msg(body: str):
+            final_body = body if HAS_DEDICATED_GROK_BOT else f"*[🚀 Grok 4.7]*\n{body}"
+            return post_bot_chat_reply(grok_web_client, GROK_BOT_USER_ID, "Grok", channel, reply_thread_ts, final_body)
+
+        if cmd_lower in ("/stop", "stop chat", "/end", "/unfollow"):
+            remove_active_chat_thread(channel, reply_thread_ts)
+            _post_grok_msg("🛑 Ended automatic multi-turn follow-ups in this thread. Tag `@Grok` anytime to resume.")
+            add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=grok_web_client)
+            return
+
+        record_active_chat_thread(channel, reply_thread_ts, "grok")
+
+        if cmd_lower in ("/status", "status", "/help", "help", "/models", "models"):
+            status_msg = (
+                f"*🚀 Grok Slack Chat Bot Status*\n"
+                f"• *Active Model:* `{grok_model}`\n"
+                f"• *Reasoning Effort:* `{grok_effort}` (`low` | `medium` | `high` | `xhigh` — default `xhigh`)\n"
+                f"• *Active Machine:* `{grok_machine}` (`Lightsail` or `Mac Studio`)\n"
+                f"• *Multi-Turn Thread:* Active — just reply in this thread without needing to re-tag `@Grok`!\n\n"
+                f"*Commands you can send me:*\n"
+                f"• `@Grok <question>` — ask Grok 4.7 (highest `xhigh` effort, live web search)\n"
+                f"• `@Grok /effort xhigh` (`low`, `medium`, `high`, `xhigh`)\n"
+                f"• `@Grok /model grok-4.7`\n"
+                f"• `@Grok /machine lightsail` (or `@Grok /machine mac`)\n"
+                f"• `@Grok [effort=high] [machine=mac] <question>` (one-off override)\n"
+                f"• `@Grok /grade` (inside a pick thread to run full Grok 4.7 `xhigh` pick grading & update DB score)\n"
+                f"• `/stop` (in thread to stop auto-replying to unmentioned messages)"
+            )
+            _post_grok_msg(status_msg)
+            add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=grok_web_client)
+            return
+
+        m_model_cmd = re.match(r"^/?model\s+([A-Za-z0-9_.-]+)$", cleaned, flags=re.IGNORECASE)
+        if m_model_cmd:
+            new_model = resolve_agy_model_name(m_model_cmd.group(1))
+            cfg["grok_model"] = new_model
+            save_gemini_chat_config(cfg)
+            _post_grok_msg(f"✅ Switched Grok Slack chat model to *`{new_model}`* (effort: `{grok_effort}`, machine: `{grok_machine}`).")
+            add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=grok_web_client)
+            return
+
+        m_effort_cmd = re.match(r"^/?effort\s+(low|medium|high|xhigh|max)$", cleaned, flags=re.IGNORECASE)
+        if m_effort_cmd:
+            new_effort = "xhigh" if m_effort_cmd.group(1).lower() == "max" else m_effort_cmd.group(1).lower()
+            cfg["grok_effort"] = new_effort
+            save_gemini_chat_config(cfg)
+            _post_grok_msg(f"✅ Switched Grok reasoning effort to *`{new_effort}`* (model: `{grok_model}`, machine: `{grok_machine}`).")
+            add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=grok_web_client)
+            return
+
+        m_mach_cmd = re.match(r"^/?(?:machine|account|host)\s+(.+)$", cleaned, flags=re.IGNORECASE)
+        if m_mach_cmd:
+            cfg["grok_machine"] = normalize_machine_label(m_mach_cmd.group(1))
+            save_gemini_chat_config(cfg)
+            _post_grok_msg(f"✅ Switched Grok target machine to *`{cfg['grok_machine']}`* (model: `{grok_model}`, effort: `{grok_effort}`).")
+            add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=grok_web_client)
+            return
+
+        if cmd_lower in ("/grade", "grade", "grade pick"):
+            handle_ai_thread_request(channel, reply_thread_ts, user_msg_ts, ["grok"], raw_text)
+            return
+
+        active_model = grok_model
+        active_effort = grok_effort
+        active_machine = grok_machine
+        for tag_key, tag_val in re.findall(r"\[(model|effort|machine|account|host)=([^\]]+)\]", cleaned, flags=re.IGNORECASE):
+            tk = tag_key.lower()
+            tv = tag_val.strip()
+            if tk == "model":
+                active_model = resolve_agy_model_name(tv)
+            elif tk == "effort" and tv.lower() in ("low", "medium", "high", "xhigh", "max"):
+                active_effort = "xhigh" if tv.lower() == "max" else tv.lower()
+            elif tk in ("machine", "account", "host"):
+                active_machine = normalize_machine_label(tv)
+        cleaned = re.sub(r"\[(model|effort|machine|account|host)=[^\]]+\]", "", cleaned, flags=re.IGNORECASE).strip()
+
+        if not cleaned:
+            cleaned = "Hello! How can you help me handicap today's slate?"
+
+        thread_history_lines = _build_clean_thread_history(channel, reply_thread_ts, user_msg_ts)
+        pick_ctx = _lookup_thread_pick_context(channel, reply_thread_ts)
+        prompt_parts = [
+            "You are Grok 4.7, Betsy's sharp sports handicapping & quantitative assistant in a multi-turn Slack conversation with the user.",
+            "Use live web/X search grounding when helpful for injuries, weather, lineups, and breaking news. Respond directly, conversationally, and concisely in Slack-friendly Markdown (`*bold*`, bullet points).",
+        ]
+        if pick_ctx:
+            prompt_parts.append(f"Linked Betsy Pick / Game Context for this thread:\n{pick_ctx}")
+        if thread_history_lines:
+            prompt_parts.append("Prior Conversation in this Slack Thread:\n" + "\n".join(thread_history_lines))
+        prompt_parts.append(f"User's New Message:\n{cleaned}")
+
+        full_chat_prompt = "\n\n".join(prompt_parts)
+        reply_text, model_used, effort_used, machine_used = _run_grok_chat_prompt(
+            prompt=full_chat_prompt,
+            model=active_model,
+            effort=active_effort,
+            machine=active_machine,
+        )
+
+        if not reply_text:
+            reply_text = "⚠️ Sorry, Grok couldn't generate a response right now."
+        else:
+            footer = f"\n\n_`{model_used}` • effort `{effort_used}` • `{machine_used}`_"
+            reply_text = f"{reply_text}{footer}"
+
+        _post_grok_msg(reply_text)
+        record_active_chat_thread(channel, reply_thread_ts, "grok")
+        add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=grok_web_client)
+    except Exception as exc:
+        print(f"[grok-chat] Error in handle_grok_chat_request: {exc}")
+        add_slack_reaction(channel, user_msg_ts, "warning", preferred_client=grok_web_client)
+    finally:
+        remove_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand", preferred_client=grok_web_client)
+
+
 def _infer_active_chat_provider_from_thread(channel: str, thread_ts: str | None) -> str | None:
     if not channel or not thread_ts:
         return None
     key = f"{channel}:{thread_ts}"
     with _CHAT_EVENT_LOCK:
         entry = ACTIVE_CHAT_THREADS.get(key)
-        if entry and entry.get("provider") in ("gemini", "openai"):
+        if entry and entry.get("provider") in ("gemini", "openai", "grok"):
             return entry["provider"]
 
     msgs = fetch_slack_thread_messages(channel=channel, thread_ts=thread_ts, limit=15)
     for m in reversed(msgs):
         txt = m.get("text") or ""
+        if "_`grok-" in txt or "*🚀 Grok Slack Chat Bot Status*" in txt or "*[🚀 Grok 4.7]*" in txt or "Switched Grok " in txt:
+            record_active_chat_thread(channel, thread_ts, "grok")
+            return "grok"
         if "• effort `" in txt or "*🤖 Gemini Slack Chat Bot Status*" in txt or "Switched Gemini " in txt:
             record_active_chat_thread(channel, thread_ts, "gemini")
             return "gemini"
@@ -1844,22 +2176,29 @@ def dispatch_incoming_message_event(event: dict, source: str = "socket") -> None
         or re.search(r"(?:^|[\s(\[])@(?:open[_-]?ai|chatgpt|be(?:ts|st)y[23]?|codex)\b", text_lower)
         or text_lower.startswith(("openai ", "openai:", "openai,", "chatgpt ", "chatgpt:", "betsy2 ", "betsy2:", "besty2 ", "besty2:"))
     )
+    is_grok_tag = bool(
+        (GROK_BOT_USER_ID and f"<@{GROK_BOT_USER_ID.lower()}>" in text_lower)
+        or re.search(r"(?:^|[\s(\[])@grok(?:4\.?7)?\b", text_lower)
+        or text_lower.startswith(("grok ", "grok:", "grok,", "grok47 ", "grok47:", "grok4.7 ", "grok4.7:"))
+    )
 
-    # In a 1:1 DM with Gemini (unless explicitly tagging @openAI), route to Gemini
-    if channel_type == "im" and not is_gemini_tag and not is_openai_tag:
+    # In a 1:1 DM with Gemini (unless explicitly tagging @openAI or @Grok), route to Gemini
+    if channel_type == "im" and not is_gemini_tag and not is_openai_tag and not is_grok_tag:
         is_gemini_tag = True
 
-    # Multi-turn continuation: if user replies in an active @Gemini or @openAI thread without re-tagging
+    # Multi-turn continuation: if user replies in an active @Gemini, @openAI, or @Grok thread without re-tagging
     active_thread_provider = None
-    if not is_gemini_tag and not is_openai_tag and thread_ts:
+    if not is_gemini_tag and not is_openai_tag and not is_grok_tag and thread_ts:
         if not ("@claude" in text_lower or "<@u0b9mtnsvlg>" in text_lower):
             active_thread_provider = _infer_active_chat_provider_from_thread(channel, thread_ts)
             if active_thread_provider == "gemini":
                 is_gemini_tag = True
             elif active_thread_provider == "openai":
                 is_openai_tag = True
+            elif active_thread_provider == "grok":
+                is_grok_tag = True
 
-    if is_gemini_tag or is_openai_tag:
+    if is_gemini_tag or is_openai_tag or is_grok_tag:
         dedup_key = f"{channel}:{user_msg_ts}"
         with _CHAT_EVENT_LOCK:
             if dedup_key in _PROCESSED_CHAT_EVENTS:
@@ -1884,6 +2223,13 @@ def dispatch_incoming_message_event(event: dict, source: str = "socket") -> None
                 args=(channel, reply_thread_ts, user_msg_ts, text),
                 daemon=True,
             ).start()
+        if is_grok_tag:
+            print(f"[grok-chat] ({source}) Triggered conversational @Grok (v4.7 xhigh) reply in {channel} (thread={reply_thread_ts})")
+            Thread(
+                target=handle_grok_chat_request,
+                args=(channel, reply_thread_ts, user_msg_ts, text),
+                daemon=True,
+            ).start()
         return
 
     if thread_ts:
@@ -1894,6 +2240,8 @@ def dispatch_incoming_message_event(event: dict, source: str = "socket") -> None
             requested.append("gemini")
         if "claude" in text_lower or "@claude" in text_lower or "<@u0b9mtnsvlg>" in text_lower:
             requested.append("claude")
+        if "grok" in text_lower:
+            requested.append("grok")
 
         if requested:
             dedup_key = f"grade:{channel}:{user_msg_ts}"
@@ -1959,7 +2307,7 @@ def poll_slack_channels_loop() -> None:
     warm_idx = 0
     tick_num = 0
 
-    print("[slack-poller] Started rate-limit-safe multi-turn @Gemini / @OpenAI channel & thread poller.")
+    print("[slack-poller] Started rate-limit-safe multi-turn @Gemini / @OpenAI / @Grok channel & thread poller.")
     while True:
         tick_num += 1
         try:
@@ -2334,6 +2682,7 @@ if __name__ == "__main__":
         ("PickAlerts", socket_client),
         ("Gemini", gemini_socket_client),
         ("OpenAI", openai_socket_client),
+        ("Grok", grok_socket_client),
     ):
         if sc is not None:
             try:
@@ -2347,7 +2696,7 @@ if __name__ == "__main__":
     if os.getenv("DISABLE_SLACK_CHAT_POLLER", "0") != "1":
         Thread(target=poll_slack_channels_loop, daemon=True).start()
 
-    print("Slack listener is live (Socket Mode + Multi-Turn @Gemini/@OpenAI Poller).")
+    print("Slack listener is live (Socket Mode + Multi-Turn @Gemini/@OpenAI/@Grok Poller).")
 
     while True:
         try:
