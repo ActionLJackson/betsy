@@ -740,6 +740,28 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         },
     ])
 
+    # Local Mac Studio-only non-replicated research tracker (2h -> T-0, >=$100k exchange cash).
+    # Writes exclusively to `research.*` (outside `betsy_data_pub`) for zero Lightsail impact.
+    exchange_script = os.path.join(repo_dir, "update_exchange_orderbooks.py")
+    if sys.platform == "darwin" and os.path.exists(exchange_script):
+        ex_cmd = [
+            sys.executable,
+            "-u",
+            exchange_script,
+            "--window-minutes",
+            "125",
+            "--min-cash-usd",
+            "100000",
+        ]
+        if dry_run:
+            ex_cmd.append("--dry-run")
+        primary_tasks.append({
+            "name": "High-Volume (>=$100k) 2h->T0 Exchange Microstructure Research Tracker",
+            "cmd": ex_cmd,
+            "log": "update_exchange_orderbooks.log",
+            "timeout": 90,
+        })
+
     if not dk_circa_skipped:
         if just_bootstrapped_dk_circa:
             print("⏭️ [Dedup] bootstrap_dk_circa_tabs.py just refreshed DK & Circa in this cycle; skipping redundant update_dk_circa_browser.py reload.")
