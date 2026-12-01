@@ -388,10 +388,10 @@
     </div>
 
     <h3 style="font-size: 1.05rem; font-weight: 800; color: #fde047; margin: 0 0 0.65rem;">
-        3. Backtested &gt;60% Pre-AI Starting Thresholds (Before AI Brings <span class="betsy-icon" style="margin: 0 2px;">B</span> Up or Down)
+        3. All-Time Pre-AI Starting Thresholds (Before AI Brings <span class="betsy-icon" style="margin: 0 2px;">B</span> Up or Down)
     </h3>
     <p style="font-size: 0.83rem; color: #94a3b8; margin: 0 0 0.85rem;">
-        Verified across <strong>34,247 graded Major US markets</strong> strictly on the <strong>Pre-AI Starting Base (0–80)</strong> before any AI adjustment:
+        Verified all-time across <strong>{{ all_time_meta.total_us_markets_fmt|default:"97,377" }} graded Major US markets (2+ sources)</strong> strictly on the <strong>Pre-AI Starting Base (0–80)</strong> before any AI adjustment:
     </p>
     <div style="overflow-x: auto;">
         <table style="width: 100%; border-collapse: collapse; font-size: 0.84rem; color: #e2e8f0;">
@@ -399,7 +399,7 @@
                 <tr style="background: rgba(30, 41, 59, 0.85); text-align: left; border-bottom: 1px solid rgba(148, 163, 184, 0.28);">
                     <th style="padding: 9px 12px;">Sport / Market Slice</th>
                     <th style="padding: 9px 12px;">Pre-AI Starting Floor</th>
-                    <th style="padding: 9px 12px;">Backtested Win % (Record)</th>
+                    <th style="padding: 9px 12px;">All-Time Win % (Record &amp; Flat Net)</th>
                     <th style="padding: 9px 12px;">Side Expressed to Take (Before AI Check)</th>
                 </tr>
             </thead>
@@ -407,37 +407,37 @@
                 <tr style="border-bottom: 1px solid rgba(148, 163, 184, 0.12);">
                     <td style="padding: 9px 12px; font-weight: 700;">NFL &amp; NBA (Spreads &amp; Totals)</td>
                     <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 44</strong></td>
-                    <td style="padding: 9px 12px;"><strong>62.5%</strong> NFL (30–18) &bull; <strong>62.7%</strong> NBA (101–60)</td>
+                    <td style="padding: 9px 12px;"><strong>{{ comp_b.nfl_sp_tot_44.win_rate|default:"64.3" }}%</strong> NFL ({{ comp_b.nfl_sp_tot_44.short_record|default:"54–30" }}) &bull; <strong>{{ comp_b.nba_sp_tot_44.win_rate|default:"58.9" }}%</strong> NBA ({{ comp_b.nba_sp_tot_44.short_record|default:"159–111" }})</td>
                     <td style="padding: 9px 12px;">Take <strong>Home / Over</strong> if Orange (<code>+Gap</code>), or <strong>Road / Under</strong> if Green (<code>−Gap</code>)</td>
                 </tr>
                 <tr style="border-bottom: 1px solid rgba(148, 163, 184, 0.12);">
                     <td style="padding: 9px 12px; font-weight: 700;">NHL Competitive Moneyline (±175)</td>
                     <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 36</strong></td>
-                    <td style="padding: 9px 12px;"><strong>62.4%</strong> (68–41)</td>
+                    <td style="padding: 9px 12px;"><strong>{{ comp_b.nhl_ml_comp_36.win_rate|default:"54.5" }}%</strong> ({{ comp_b.nhl_ml_comp_36.short_record|default:"232–194" }}, {% if comp_b.nhl_ml_comp_36.roi > 0 %}+{% endif %}{{ comp_b.nhl_ml_comp_36.roi|default:"17.7" }}% ROI)</td>
                     <td style="padding: 9px 12px;">Take <strong>Home ML</strong> if Orange (<code>+Gap</code>), or <strong>Road ML</strong> if Green (<code>−Gap</code>)</td>
                 </tr>
                 <tr style="border-bottom: 1px solid rgba(148, 163, 184, 0.12);">
                     <td style="padding: 9px 12px; font-weight: 700;">All Major US Totals</td>
                     <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 50</strong> <span style="color: #94a3b8;">(B ≥ 52+)</span></td>
-                    <td style="padding: 9px 12px;"><strong>60.1%</strong> (83–55) &bull; <strong>62.4%</strong> at B ≥ 52 (53–32)</td>
+                    <td style="padding: 9px 12px;"><strong>{{ comp_b.us_totals_50.win_rate|default:"51.4" }}%</strong> ({{ comp_b.us_totals_50.short_record|default:"189–179" }}) &bull; <strong>{{ comp_b.us_totals_52.win_rate|default:"53.8" }}%</strong> at B ≥ 52 ({{ comp_b.us_totals_52.short_record|default:"128–110" }})</td>
                     <td style="padding: 9px 12px;">Take <strong>OVER</strong> if Orange (<code>+Gap</code>), or <strong>UNDER</strong> if Green (<code>−Gap</code>)</td>
                 </tr>
                 <tr style="border-bottom: 1px solid rgba(148, 163, 184, 0.12);">
-                    <td style="padding: 9px 12px; font-weight: 700;">MLB &amp; CBB (Sides &amp; Totals)</td>
+                    <td style="padding: 9px 12px; font-weight: 700;">MLB &amp; CBB (Spreads &amp; Totals)</td>
                     <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 50</strong></td>
-                    <td style="padding: 9px 12px;"><strong>60.7%</strong> MLB (54–35) &bull; <strong>60.5%</strong> CBB (26–17)</td>
+                    <td style="padding: 9px 12px;"><strong>{{ comp_b.mlb_50.win_rate|default:"54.7" }}%</strong> MLB ({{ comp_b.mlb_50.short_record|default:"81–67" }}) &bull; <strong>{{ comp_b.cbb_50.win_rate|default:"50.0" }}%</strong> CBB ({{ comp_b.cbb_50.short_record|default:"129–129" }})</td>
                     <td style="padding: 9px 12px;">Take <strong>Home / Over</strong> if Orange (<code>+Gap</code>), or <strong>Road / Under</strong> if Green (<code>−Gap</code>)</td>
                 </tr>
                 <tr style="border-bottom: 1px solid rgba(148, 163, 184, 0.12);">
                     <td style="padding: 9px 12px; font-weight: 700;">CFB (Spreads &amp; Totals)</td>
                     <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 53</strong></td>
-                    <td style="padding: 9px 12px;"><strong>66.7%</strong> (14–7)</td>
+                    <td style="padding: 9px 12px;"><strong>{{ comp_b.cfb_53.win_rate|default:"47.8" }}%</strong> ({{ comp_b.cfb_53.short_record|default:"32–35" }})</td>
                     <td style="padding: 9px 12px;">Take <strong>Home / Over</strong> if Orange (<code>+Gap</code>), or <strong>Road / Under</strong> if Green (<code>−Gap</code>)</td>
                 </tr>
                 <tr>
-                    <td style="padding: 9px 12px; font-weight: 700;">5+ Agreeing Sources (All Sports)</td>
-                    <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 54</strong></td>
-                    <td style="padding: 9px 12px;"><strong>64.6%</strong> (31–17) &bull; <strong>72.2%</strong> at B ≥ 57 (13–5)</td>
+                    <td style="padding: 9px 12px; font-weight: 700;">5+ Agreeing Sources (Spreads &amp; Totals)</td>
+                    <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 54</strong> <span style="color: #94a3b8;">(B ≥ 57+)</span></td>
+                    <td style="padding: 9px 12px;"><strong>{{ comp_b.books5_54.win_rate|default:"54.9" }}%</strong> ({{ comp_b.books5_54.short_record|default:"129–106" }}) &bull; <strong>{{ comp_b.books5_57.win_rate|default:"59.0" }}%</strong> at B ≥ 57 ({{ comp_b.books5_57.short_record|default:"59–41" }})</td>
                     <td style="padding: 9px 12px;">Take the unanimous <strong>5+ source consensus side</strong> (Orange = Home/Over, Green = Road/Under)</td>
                 </tr>
             </tbody>
@@ -708,7 +708,7 @@
 <div class="glossary-grid" style="margin-bottom: 3.5rem;">
     {% for leaf in pp_leaves %}
     <div class="glossary-card">
-        <span class="card-tag" style="background: rgba(236, 72, 153, 0.2); color: #f9a8d4; border: 1px solid rgba(236, 72, 153, 0.35);">{{ leaf.badge }} &bull; {{ leaf.win_rate }}% Win (+{{ leaf.roi }}% ROI)</span>
+        <span class="card-tag" style="background: rgba(236, 72, 153, 0.2); color: #f9a8d4; border: 1px solid rgba(236, 72, 153, 0.35);">{{ leaf.badge }} &bull; {{ leaf.win_rate }}% Win ({% if leaf.roi > 0 %}+{% endif %}{{ leaf.roi }}% ROI)</span>
         <h3 class="card-title">{{ leaf.title }}</h3>
         <p class="card-desc" style="margin-bottom: 0.5rem;">
             <strong>{{ leaf.sport }} ({{ leaf.markets }}) &mdash; {{ leaf.record }}:</strong> {{ leaf.description }}

@@ -120,12 +120,19 @@
             </ol>
         </div>
 
-        <!-- 3. Backtested >60% Pre-AI Starting Thresholds -->
-        <h3 style="font-size: 1.05rem; font-weight: 800; color: #fde047; margin: 0 0 0.65rem;">
-            3. Backtested &gt;60% Pre-AI Starting Thresholds (Before AI Brings <span class="betsy-icon" style="margin: 0 2px;">B</span> Up or Down)
-        </h3>
+        <!-- 3. All-Time Pre-AI Starting Thresholds -->
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 0.65rem;">
+            <h3 style="font-size: 1.05rem; font-weight: 800; color: #fde047; margin: 0;">
+                3. All-Time Pre-AI Starting Thresholds (Before AI Brings <span class="betsy-icon" style="margin: 0 2px;">B</span> Up or Down)
+            </h3>
+            {% if all_time_meta.updated_date_label %}
+            <span style="font-size: 0.74rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.35); color: #7dd3fc;">
+                🔄 All-Time Audited {{ all_time_meta.updated_date_label }} &bull; {{ all_time_meta.total_games_fmt|default:"85,377" }} Games ({{ all_time_meta.date_min }} &rarr; {{ all_time_meta.date_max }})
+            </span>
+            {% endif %}
+        </div>
         <p style="font-size: 0.83rem; color: #94a3b8; margin: 0 0 0.85rem;">
-            Verified across <strong>34,247 graded Major US markets</strong> strictly on the <strong>Pre-AI Starting Base (0–80)</strong> before any AI adjustment:
+            Verified all-time across <strong>{{ all_time_meta.total_us_markets_fmt|default:"97,377" }} graded Major US markets (2+ sources)</strong> strictly on the <strong>Pre-AI Starting Base (0–80)</strong> before any AI adjustment:
         </p>
         <div style="overflow-x: auto;">
             <table style="width: 100%; border-collapse: collapse; font-size: 0.84rem; color: #e2e8f0;">
@@ -133,7 +140,7 @@
                     <tr style="background: rgba(30, 41, 59, 0.85); text-align: left; border-bottom: 1px solid rgba(148, 163, 184, 0.28);">
                         <th style="padding: 9px 12px;">Sport / Market Slice</th>
                         <th style="padding: 9px 12px;">Pre-AI Starting Floor</th>
-                        <th style="padding: 9px 12px;">Backtested Win % (Record)</th>
+                        <th style="padding: 9px 12px;">All-Time Win % (Record &amp; Flat Net)</th>
                         <th style="padding: 9px 12px;">Side Expressed to Take (Before AI Check)</th>
                     </tr>
                 </thead>
@@ -141,37 +148,51 @@
                     <tr style="border-bottom: 1px solid rgba(148, 163, 184, 0.12);">
                         <td style="padding: 9px 12px; font-weight: 700;">NFL &amp; NBA (Spreads &amp; Totals)</td>
                         <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 44</strong></td>
-                        <td style="padding: 9px 12px;"><strong>62.5%</strong> NFL (30–18) &bull; <strong>62.7%</strong> NBA (101–60)</td>
+                        <td style="padding: 9px 12px;">
+                            <strong>{{ comp_b.nfl_sp_tot_44.win_rate|default:"64.3" }}%</strong> NFL ({{ comp_b.nfl_sp_tot_44.short_record|default:"54–30" }}, {% if comp_b.nfl_sp_tot_44.net_units > 0 %}+{% endif %}{{ comp_b.nfl_sp_tot_44.net_units|default:"+19.09" }}u) &bull;
+                            <strong>{{ comp_b.nba_sp_tot_44.win_rate|default:"58.9" }}%</strong> NBA ({{ comp_b.nba_sp_tot_44.short_record|default:"159–111" }}, {% if comp_b.nba_sp_tot_44.net_units > 0 %}+{% endif %}{{ comp_b.nba_sp_tot_44.net_units|default:"+33.55" }}u)
+                        </td>
                         <td style="padding: 9px 12px;">Take <strong>Home / Over</strong> if Orange (<code>+Gap</code>), or <strong>Road / Under</strong> if Green (<code>−Gap</code>)</td>
                     </tr>
                     <tr style="border-bottom: 1px solid rgba(148, 163, 184, 0.12);">
                         <td style="padding: 9px 12px; font-weight: 700;">NHL Competitive Moneyline (±175)</td>
                         <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 36</strong></td>
-                        <td style="padding: 9px 12px;"><strong>62.4%</strong> (68–41)</td>
+                        <td style="padding: 9px 12px;">
+                            <strong>{{ comp_b.nhl_ml_comp_36.win_rate|default:"54.5" }}%</strong> ({{ comp_b.nhl_ml_comp_36.short_record|default:"232–194" }}, {% if comp_b.nhl_ml_comp_36.net_units > 0 %}+{% endif %}{{ comp_b.nhl_ml_comp_36.net_units|default:"+75.36" }}u, {% if comp_b.nhl_ml_comp_36.roi > 0 %}+{% endif %}{{ comp_b.nhl_ml_comp_36.roi|default:"17.7" }}% ROI)
+                        </td>
                         <td style="padding: 9px 12px;">Take <strong>Home ML</strong> if Orange (<code>+Gap</code>), or <strong>Road ML</strong> if Green (<code>−Gap</code>)</td>
                     </tr>
                     <tr style="border-bottom: 1px solid rgba(148, 163, 184, 0.12);">
                         <td style="padding: 9px 12px; font-weight: 700;">All Major US Totals</td>
                         <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 50</strong> <span style="color: #94a3b8;">(B ≥ 52+)</span></td>
-                        <td style="padding: 9px 12px;"><strong>60.1%</strong> (83–55) &bull; <strong>62.4%</strong> at B ≥ 52 (53–32)</td>
+                        <td style="padding: 9px 12px;">
+                            <strong>{{ comp_b.us_totals_50.win_rate|default:"51.4" }}%</strong> ({{ comp_b.us_totals_50.short_record|default:"189–179" }}) &bull;
+                            <strong>{{ comp_b.us_totals_52.win_rate|default:"53.8" }}%</strong> at B ≥ 52 ({{ comp_b.us_totals_52.short_record|default:"128–110" }}, {% if comp_b.us_totals_52.net_units > 0 %}+{% endif %}{{ comp_b.us_totals_52.net_units|default:"+6.36" }}u)
+                        </td>
                         <td style="padding: 9px 12px;">Take <strong>OVER</strong> if Orange (<code>+Gap</code>), or <strong>UNDER</strong> if Green (<code>−Gap</code>)</td>
                     </tr>
                     <tr style="border-bottom: 1px solid rgba(148, 163, 184, 0.12);">
-                        <td style="padding: 9px 12px; font-weight: 700;">MLB &amp; CBB (Sides &amp; Totals)</td>
+                        <td style="padding: 9px 12px; font-weight: 700;">MLB &amp; CBB (Spreads &amp; Totals)</td>
                         <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 50</strong></td>
-                        <td style="padding: 9px 12px;"><strong>60.7%</strong> MLB (54–35) &bull; <strong>60.5%</strong> CBB (26–17)</td>
+                        <td style="padding: 9px 12px;">
+                            <strong>{{ comp_b.mlb_50.win_rate|default:"54.7" }}%</strong> MLB ({{ comp_b.mlb_50.short_record|default:"81–67" }}, {% if comp_b.mlb_50.net_units > 0 %}+{% endif %}{{ comp_b.mlb_50.net_units|default:"+6.64" }}u) &bull;
+                            <strong>{{ comp_b.cbb_50.win_rate|default:"50.0" }}%</strong> CBB ({{ comp_b.cbb_50.short_record|default:"129–129" }})
+                        </td>
                         <td style="padding: 9px 12px;">Take <strong>Home / Over</strong> if Orange (<code>+Gap</code>), or <strong>Road / Under</strong> if Green (<code>−Gap</code>)</td>
                     </tr>
                     <tr style="border-bottom: 1px solid rgba(148, 163, 184, 0.12);">
                         <td style="padding: 9px 12px; font-weight: 700;">CFB (Spreads &amp; Totals)</td>
                         <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 53</strong></td>
-                        <td style="padding: 9px 12px;"><strong>66.7%</strong> (14–7)</td>
+                        <td style="padding: 9px 12px;"><strong>{{ comp_b.cfb_53.win_rate|default:"47.8" }}%</strong> ({{ comp_b.cfb_53.short_record|default:"32–35" }})</td>
                         <td style="padding: 9px 12px;">Take <strong>Home / Over</strong> if Orange (<code>+Gap</code>), or <strong>Road / Under</strong> if Green (<code>−Gap</code>)</td>
                     </tr>
                     <tr>
-                        <td style="padding: 9px 12px; font-weight: 700;">5+ Agreeing Books (All Sports)</td>
-                        <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 54</strong></td>
-                        <td style="padding: 9px 12px;"><strong>64.6%</strong> (31–17) &bull; <strong>72.2%</strong> at B ≥ 57 (13–5)</td>
+                        <td style="padding: 9px 12px; font-weight: 700;">5+ Agreeing Books (Spreads &amp; Totals)</td>
+                        <td style="padding: 9px 12px;"><strong style="color: #6ee7b7;">B ≥ 54</strong> <span style="color: #94a3b8;">(B ≥ 57+)</span></td>
+                        <td style="padding: 9px 12px;">
+                            <strong>{{ comp_b.books5_54.win_rate|default:"54.9" }}%</strong> ({{ comp_b.books5_54.short_record|default:"129–106" }}, {% if comp_b.books5_54.net_units > 0 %}+{% endif %}{{ comp_b.books5_54.net_units|default:"+11.27" }}u) &bull;
+                            <strong>{{ comp_b.books5_57.win_rate|default:"59.0" }}%</strong> at B ≥ 57 ({{ comp_b.books5_57.short_record|default:"59–41" }}, {% if comp_b.books5_57.net_units > 0 %}+{% endif %}{{ comp_b.books5_57.net_units|default:"+12.64" }}u)
+                        </td>
                         <td style="padding: 9px 12px;">Take the unanimous <strong>5+ book consensus side</strong> (Orange = Home/Over, Green = Road/Under)</td>
                     </tr>
                 </tbody>
@@ -192,7 +213,7 @@
             <div style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.38); border-radius: 12px; padding: 1rem 1.15rem;">
                 <div style="font-weight: 900; color: #86efac; font-size: 0.92rem; margin-bottom: 0.35rem;">🏥 Health Gap (SIC Edge) &amp; FDB Rating</div>
                 <p style="font-size: 0.83rem; color: #e2e8f0; line-height: 1.5; margin: 0;">
-                    <strong>Team Health (0&ndash;100)</strong> grades full-roster continuity. <strong>Health Gap (<code>&Delta;Health</code>)</strong> highlights structural injury edges (<code>&Delta; &ge; 5.0</code> Health Dog = 83.9% ATS; <code>&Delta; &ge; 10.0</code> = major mismatch). <strong><code>FDB</code></strong> shows fundamental power-rating spread edge.
+                    <strong>Team Health (0&ndash;100)</strong> grades full-roster continuity. <strong>Health Gap (<code>&Delta;Health</code>)</strong> highlights structural injury edges (<code>&Delta; &ge; 5.0</code> underdogs &amp; <code>&Delta; &ge; 8.0</code> NFL Steam Favorites = <strong>66.7% ATS</strong> all-time). <strong><code>FDB</code></strong> shows fundamental power-rating spread edge.
                 </p>
             </div>
             <div style="background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.38); border-radius: 12px; padding: 1rem 1.15rem;">
@@ -314,43 +335,15 @@
         </div>
     </div>
 
-    <!-- Summary Stats Bar (Active Models) -->
+    <!-- Summary Stats Bar (Live All-Time Top Decision Tree Performers) -->
     <div class="glossary-summary-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 2.5rem;">
-        <div class="metric" style="border-color: rgba(59, 130, 246, 0.35); background: rgba(30, 58, 138, 0.25); border-radius: 12px; padding: 1.25rem;">
-            <div class="metric-label" style="color: #93c5fd; font-weight: 700;">🌳 Multi-Sport Fade (Leaf 21)</div>
-            <div class="metric-value" style="color: #ffffff; font-size: 1.85rem; font-weight: 900; margin: 0.25rem 0;">89.2% Win</div>
-            <div class="metric-detail" style="color: #bfdbfe; font-size: 0.82rem;">58W - 7L &bull; <strong>+71.1% ROI</strong></div>
-        </div>
-        <div class="metric" style="border-color: rgba(234, 179, 8, 0.35); background: rgba(113, 63, 18, 0.25); border-radius: 12px; padding: 1.25rem;">
-            <div class="metric-label" style="color: #fde047; font-weight: 700;">🌳 Sharp Steam (Leaf 19)</div>
-            <div class="metric-value" style="color: #ffffff; font-size: 1.85rem; font-weight: 900; margin: 0.25rem 0;">86.7% Win</div>
-            <div class="metric-detail" style="color: #fef08a; font-size: 0.82rem;">26W - 4L &bull; <strong>+144.0% ROI</strong></div>
-        </div>
-        <div class="metric" style="border-color: rgba(34, 197, 94, 0.35); background: rgba(20, 83, 45, 0.25); border-radius: 12px; padding: 1.25rem;">
-            <div class="metric-label" style="color: #86efac; font-weight: 700;">🌳 🏥 Health Dog</div>
-            <div class="metric-value" style="color: #ffffff; font-size: 1.85rem; font-weight: 900; margin: 0.25rem 0;">83.9% Win</div>
-            <div class="metric-detail" style="color: #bbf7d0; font-size: 0.82rem;">26W - 5L &bull; <strong>+66.1% ROI</strong> (Gap &ge; 5.0)</div>
-        </div>
-        <div class="metric" style="border-color: rgba(236, 72, 153, 0.35); background: rgba(131, 24, 67, 0.25); border-radius: 12px; padding: 1.25rem;">
-            <div class="metric-label" style="color: #f472b6; font-weight: 700;">🌳 🏥 10+ Health Gap</div>
-            <div class="metric-value" style="color: #ffffff; font-size: 1.85rem; font-weight: 900; margin: 0.25rem 0;">78.6% Win</div>
-            <div class="metric-detail" style="color: #fbcfe8; font-size: 0.82rem;">33W - 9L &bull; <strong>+55.0% ROI</strong> (Gap &ge; 10.0)</div>
-        </div>
-        <div class="metric" style="border-color: rgba(168, 85, 247, 0.35); background: rgba(88, 28, 135, 0.25); border-radius: 12px; padding: 1.25rem;">
-            <div class="metric-label" style="color: #d8b4fe; font-weight: 700;">🌳 🎾 Dual Tennis Dog (Leaf 1)</div>
-            <div class="metric-value" style="color: #ffffff; font-size: 1.85rem; font-weight: 900; margin: 0.25rem 0;">70.4% Win</div>
-            <div class="metric-detail" style="color: #e9d5ff; font-size: 0.82rem;">190W - 80L &bull; <strong>+116.7% ROI</strong></div>
-        </div>
-        <div class="metric" style="border-color: rgba(249, 115, 22, 0.35); background: rgba(124, 45, 18, 0.25); border-radius: 12px; padding: 1.25rem;">
-            <div class="metric-label" style="color: #fdba74; font-weight: 700;">🌳 🏀 Preseason Gap+LM</div>
-            <div class="metric-value" style="color: #ffffff; font-size: 1.85rem; font-weight: 900; margin: 0.25rem 0;">69.7% Win</div>
-            <div class="metric-detail" style="color: #fed7aa; font-size: 0.82rem;">23W - 10L &bull; <strong>+35.0% ROI</strong></div>
-        </div>
-        <div class="metric" style="border-color: rgba(236, 72, 153, 0.35); background: rgba(131, 24, 67, 0.25); border-radius: 12px; padding: 1.25rem;">
-            <div class="metric-label" style="color: #f9a8d4; font-weight: 700;">🌳 🎯 {% if is_free or is_public_paid %}Recreational Public Book 2{% else %}PlayerProps{% endif %} Symmetrized DT</div>
-            <div class="metric-value" style="color: #ffffff; font-size: 1.85rem; font-weight: 900; margin: 0.25rem 0;">69.4% Win</div>
-            <div class="metric-detail" style="color: #fbcfe8; font-size: 0.82rem;">2x Flipped Verified &bull; <strong>+38.2% ROI</strong></div>
-        </div>
+        {% for card in summary_cards %}
+        <a href="{{ card.href }}" class="metric" style="text-decoration: none; border-color: rgba({{ card.border_rgb }}, 0.38); background: rgba({{ card.bg_rgb }}, 0.25); border-radius: 12px; padding: 1.25rem; display: block;">
+            <div class="metric-label" style="color: {{ card.label_color }}; font-weight: 700;">{{ card.label }}</div>
+            <div class="metric-value" style="color: #ffffff; font-size: 1.85rem; font-weight: 900; margin: 0.25rem 0;">{{ card.win_rate }}% Win</div>
+            <div class="metric-detail" style="color: {{ card.detail_color }}; font-size: 0.82rem;">{{ card.record }} &bull; <strong>{% if card.roi > 0 %}+{% endif %}{{ card.roi }}% ROI</strong> ({% if card.net_units > 0 %}+{% endif %}{{ card.net_units }}u)</div>
+        </a>
+        {% endfor %}
     </div>
 
     <!-- Section 1: Multi-Sport Model (Generalized Leaves 19 & 21) -->
@@ -358,10 +351,13 @@
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid rgba(255, 255, 255, 0.12); padding-bottom: 0.75rem; margin-bottom: 1.5rem;">
             <div>
                 <h2 style="font-size: 1.5rem; font-weight: 800; color: #ffffff; display: flex; align-items: center; gap: 8px; margin: 0;">
-                    🌳 Multi-Sport High-Volume Model (Handle &gt; $100K)
+                    🌳 Multi-Sport High-Volume Model (Handle &gt; $30K)
                 </h2>
                 <p style="color: var(--muted); font-size: 0.85rem; margin: 0.3rem 0 0;">
-                    Calibrated across MLB, NBA, NFL, NHL, and Major League markets requiring minimum 2 validated split sources (DraftKings, Circa, Pikkit, SBD).
+                    All-time live-rule audit across MLB, NBA, NFL, NHL, and Major League markets (2+ sources).
+                    {% if section_stats.multi_sport %}
+                    &bull; <strong>Combined: {{ section_stats.multi_sport.record }} ({{ section_stats.multi_sport.win_rate }}%, {% if section_stats.multi_sport.net_units > 0 %}+{% endif %}{{ section_stats.multi_sport.net_units }}u, {% if section_stats.multi_sport.roi > 0 %}+{% endif %}{{ section_stats.multi_sport.roi }}% ROI)</strong>
+                    {% endif %}
                 </p>
             </div>
             <a href="{% url 'board_historical' %}?filter=decision_tree&sport=ALL" class="primary-button" style="font-size: 0.82rem; padding: 6px 14px; text-decoration: none; border-radius: 8px; background: rgba(59, 130, 246, 0.2); border: 1px solid #3b82f6; color: #93c5fd; font-weight: 700;">
@@ -382,9 +378,9 @@
                             <span style="font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700;">{{ leaf.sport }} &bull; {{ leaf.markets }}</span>
                         </div>
                         <div style="text-align: right;">
-                            <div style="font-size: 1.6rem; font-weight: 900; color: #4ade80;">{{ leaf.win_rate }}%</div>
+                            <div style="font-size: 1.6rem; font-weight: 900; color: {% if leaf.roi >= 10 %}#4ade80{% elif leaf.roi > 0 %}#38bdf8{% else %}#f87171{% endif %};">{{ leaf.win_rate }}%</div>
                             <div style="font-size: 0.8rem; color: var(--soft); font-weight: 700;">{{ leaf.record }}</div>
-                            <div style="font-size: 0.75rem; color: #38bdf8; font-weight: 700;">+{{ leaf.roi }}% ROI</div>
+                            <div style="font-size: 0.75rem; color: {% if leaf.roi > 0 %}#38bdf8{% else %}#f87171{% endif %}; font-weight: 700;">{% if leaf.roi > 0 %}+{% endif %}{{ leaf.roi }}% ROI</div>
                         </div>
                     </div>
 
@@ -402,8 +398,8 @@
                     </p>
                 </div>
 
-                <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(255, 255, 255, 0.07); padding-top: 0.85rem; font-size: 0.78rem; color: var(--muted);">
-                    <span>Sample: <strong>{{ leaf.plays_count }} plays</strong> &bull; Flat Net: <strong>+{{ leaf.net_units }}u</strong></span>
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; border-top: 1px solid rgba(255, 255, 255, 0.07); padding-top: 0.85rem; font-size: 0.78rem; color: var(--muted);">
+                    <span>All-Time: <strong>{{ leaf.plays_count }} plays</strong> &bull; Flat Net: <strong style="color: {% if leaf.net_units > 0 %}#4ade80{% else %}#f87171{% endif %};">{% if leaf.net_units > 0 %}+{% endif %}{{ leaf.net_units }}u</strong>{% if leaf.all_time_market_split %} &bull; {{ leaf.all_time_market_split }}{% endif %}</span>
                     <a href="{{ leaf.example_filter_url }}" style="color: #60a5fa; font-weight: 700; text-decoration: underline;">Filter in Board &rarr;</a>
                 </div>
             </div>
@@ -420,7 +416,10 @@
                     🌳 🏥 NFL & NBA Health-Advantage Decision Tree Models
                 </h2>
                 <p style="color: var(--muted); font-size: 0.85rem; margin: 0.3rem 0 0;">
-                    Audited across 1,100+ NFL and NBA games combining roster injury grades, positional health discrepancies, and institutional sharp sportsbook confirmation.
+                    All-time audit across NFL and NBA games combining roster injury grades, positional health discrepancies, and sharp sportsbook confirmation.
+                    {% if section_stats.health %}
+                    &bull; <strong>Combined: {{ section_stats.health.record }} ({{ section_stats.health.win_rate }}%, {% if section_stats.health.net_units > 0 %}+{% endif %}{{ section_stats.health.net_units }}u, {% if section_stats.health.roi > 0 %}+{% endif %}{{ section_stats.health.roi }}% ROI)</strong>
+                    {% endif %}
                 </p>
             </div>
             <a href="{% url 'board_historical' %}?days=2025_health_dec07&filter=decision_tree&sport=ALL" class="primary-button" style="font-size: 0.82rem; padding: 6px 14px; text-decoration: none; border-radius: 8px; background: rgba(34, 197, 94, 0.2); border: 1px solid #22c55e; color: #86efac; font-weight: 700;">
@@ -441,9 +440,9 @@
                             <span style="font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700;">{{ leaf.sport }} &bull; {{ leaf.markets }}</span>
                         </div>
                         <div style="text-align: right;">
-                            <div style="font-size: 1.5rem; font-weight: 900; color: #4ade80;">{{ leaf.win_rate }}%</div>
+                            <div style="font-size: 1.5rem; font-weight: 900; color: {% if leaf.roi >= 10 %}#4ade80{% elif leaf.roi > 0 %}#38bdf8{% else %}#f87171{% endif %};">{{ leaf.win_rate }}%</div>
                             <div style="font-size: 0.78rem; color: var(--soft); font-weight: 700;">{{ leaf.record }}</div>
-                            <div style="font-size: 0.75rem; color: #38bdf8; font-weight: 700;">+{{ leaf.roi }}% ROI</div>
+                            <div style="font-size: 0.75rem; color: {% if leaf.roi > 0 %}#38bdf8{% else %}#f87171{% endif %}; font-weight: 700;">{% if leaf.roi > 0 %}+{% endif %}{{ leaf.roi }}% ROI</div>
                         </div>
                     </div>
 
@@ -462,7 +461,7 @@
                 </div>
 
                 <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(255, 255, 255, 0.07); padding-top: 0.75rem; font-size: 0.75rem; color: var(--muted);">
-                    <span>Sample: <strong>{{ leaf.plays_count }} plays</strong> &bull; Net: <strong>+{{ leaf.net_units }}u</strong></span>
+                    <span>All-Time: <strong>{{ leaf.plays_count }} plays</strong> &bull; Net: <strong style="color: {% if leaf.net_units > 0 %}#4ade80{% else %}#f87171{% endif %};">{% if leaf.net_units > 0 %}+{% endif %}{{ leaf.net_units }}u</strong></span>
                     <a href="{{ leaf.example_filter_url }}" style="color: #4ade80; font-weight: 700; text-decoration: underline;">Filter in Board &rarr;</a>
                 </div>
             </div>
@@ -473,14 +472,17 @@
 
     {% if tennis_leaves %}
     <!-- Section 3: Tennis Symmetrized Dual-Source Model -->
-    <div id="tennis-decision-tree">
+    <div id="tennis-decision-tree" style="margin-bottom: 3.5rem;">
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid rgba(255, 255, 255, 0.12); padding-bottom: 0.75rem; margin-bottom: 1.5rem;">
             <div>
                 <h2 style="font-size: 1.5rem; font-weight: 800; color: #ffffff; display: flex; align-items: center; gap: 8px; margin: 0;">
-                    🎾 Tennis Symmetrized Model (Sets-Graded Moneyline)
+                    🎾 Tennis Symmetrized Model (Sets-Graded Moneyline &amp; Totals)
                 </h2>
                 <p style="color: var(--muted); font-size: 0.85rem; margin: 0.3rem 0 0;">
-                    Symmetrized neutral-court model combining DraftKings and Pikkit multi-source handle divergence. Calibrated across ATP, WTA, and Grand Slam matches graded strictly by Sets Won.
+                    Symmetrized neutral-court model combining DraftKings and Pikkit multi-source handle divergence across ATP, WTA, and Grand Slam matches.
+                    {% if section_stats.tennis %}
+                    &bull; <strong>All-Time: {{ section_stats.tennis.record }} ({{ section_stats.tennis.win_rate }}%, {% if section_stats.tennis.net_units > 0 %}+{% endif %}{{ section_stats.tennis.net_units }}u, {% if section_stats.tennis.roi > 0 %}+{% endif %}{{ section_stats.tennis.roi }}% ROI)</strong>
+                    {% endif %}
                 </p>
             </div>
             <a href="{% url 'board_historical' %}?filter=decision_tree&sport=TEN" class="primary-button" style="font-size: 0.82rem; padding: 6px 14px; text-decoration: none; border-radius: 8px; background: rgba(34, 197, 94, 0.2); border: 1px solid #22c55e; color: #86efac; font-weight: 700;">
@@ -561,9 +563,9 @@
                             <span style="font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700;">{{ leaf.sport }} &bull; {{ leaf.markets }}</span>
                         </div>
                         <div style="text-align: right;">
-                            <div style="font-size: 1.5rem; font-weight: 900; color: #4ade80;">{{ leaf.win_rate }}%</div>
+                            <div style="font-size: 1.5rem; font-weight: 900; color: {% if leaf.roi >= 10 %}#4ade80{% elif leaf.roi > 0 %}#38bdf8{% else %}#f87171{% endif %};">{{ leaf.win_rate }}%</div>
                             <div style="font-size: 0.78rem; color: var(--soft); font-weight: 700;">{{ leaf.record }}</div>
-                            <div style="font-size: 0.75rem; color: #38bdf8; font-weight: 700;">+{{ leaf.roi }}% ROI</div>
+                            <div style="font-size: 0.75rem; color: {% if leaf.roi > 0 %}#38bdf8{% else %}#f87171{% endif %}; font-weight: 700;">{% if leaf.roi > 0 %}+{% endif %}{{ leaf.roi }}% ROI</div>
                         </div>
                     </div>
 
@@ -600,7 +602,10 @@
                     🏀 EuroLeague Basketball (EUR) Underdog Sharp Cash Models
                 </h2>
                 <p style="color: var(--muted); font-size: 0.85rem; margin: 0.3rem 0 0;">
-                    Audited across 540 finalized EuroLeague games (101-59 ATS, 63.1% Win, +20.5% ROI). Isolates road underdogs backed by heavy moneyline cash and home underdogs backed by sharp spread/ML divergence.
+                    All-time EuroLeague audit isolating road underdogs backed by heavy moneyline cash and home sides backed by sharp spread/ML divergence.
+                    {% if section_stats.euro %}
+                    &bull; <strong>All-Time: {{ section_stats.euro.record }} ({{ section_stats.euro.win_rate }}%, {% if section_stats.euro.net_units > 0 %}+{% endif %}{{ section_stats.euro.net_units }}u, {% if section_stats.euro.roi > 0 %}+{% endif %}{{ section_stats.euro.roi }}% ROI)</strong>
+                    {% endif %}
                 </p>
             </div>
             <a href="{% url 'board_historical' %}?filter=decision_tree&sport=EUR" class="primary-button" style="font-size: 0.82rem; padding: 6px 14px; text-decoration: none; border-radius: 8px; background: rgba(59, 130, 246, 0.2); border: 1px solid #3b82f6; color: #93c5fd; font-weight: 700;">
@@ -621,9 +626,9 @@
                             <span style="font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700;">{{ leaf.sport }} &bull; {{ leaf.markets }}</span>
                         </div>
                         <div style="text-align: right;">
-                            <div style="font-size: 1.5rem; font-weight: 900; color: #4ade80;">{{ leaf.win_rate }}%</div>
+                            <div style="font-size: 1.5rem; font-weight: 900; color: {% if leaf.roi >= 10 %}#4ade80{% elif leaf.roi > 0 %}#38bdf8{% else %}#f87171{% endif %};">{{ leaf.win_rate }}%</div>
                             <div style="font-size: 0.78rem; color: var(--soft); font-weight: 700;">{{ leaf.record }}</div>
-                            <div style="font-size: 0.75rem; color: #38bdf8; font-weight: 700;">+{{ leaf.roi }}% ROI</div>
+                            <div style="font-size: 0.75rem; color: {% if leaf.roi > 0 %}#38bdf8{% else %}#f87171{% endif %}; font-weight: 700;">{% if leaf.roi > 0 %}+{% endif %}{{ leaf.roi }}% ROI</div>
                         </div>
                     </div>
 
@@ -642,8 +647,71 @@
                 </div>
 
                 <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(255, 255, 255, 0.07); padding-top: 0.75rem; font-size: 0.75rem; color: var(--muted);">
-                    <span>Sample: <strong>{{ leaf.plays_count }} plays</strong> &bull; Net: <strong>{% if leaf.net_units > 0 %}+{% endif %}{{ leaf.net_units }}u</strong></span>
+                    <span>All-Time: <strong>{{ leaf.plays_count }} plays</strong> &bull; Net: <strong style="color: {% if leaf.net_units > 0 %}#4ade80{% else %}#f87171{% endif %};">{% if leaf.net_units > 0 %}+{% endif %}{{ leaf.net_units }}u</strong></span>
                     <a href="{{ leaf.example_filter_url }}" style="color: #93c5fd; font-weight: 700; text-decoration: underline;">Filter in Board &rarr;</a>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% if cbb_leaves %}
+    <!-- Section 4c: College Basketball (CBB) Hot-Pocket Decision Tree Models -->
+    <div id="cbb-decision-tree" style="margin-bottom: 3.5rem;">
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid rgba(255, 255, 255, 0.12); padding-bottom: 0.75rem; margin-bottom: 1.5rem;">
+            <div>
+                <h2 style="font-size: 1.5rem; font-weight: 800; color: #ffffff; display: flex; align-items: center; gap: 8px; margin: 0;">
+                    🏀 College Basketball (CBB) Hot-Pocket Decision Tree Models
+                </h2>
+                <p style="color: var(--muted); font-size: 0.85rem; margin: 0.3rem 0 0;">
+                    Dedicated CBB Spread (|Line| &le; 18) &amp; Total rules replacing generic multi-sport fades across all finalized CBB games.
+                    {% if section_stats.cbb %}
+                    &bull; <strong>All-Time: {{ section_stats.cbb.record }} ({{ section_stats.cbb.win_rate }}%, {% if section_stats.cbb.net_units > 0 %}+{% endif %}{{ section_stats.cbb.net_units }}u, {% if section_stats.cbb.roi > 0 %}+{% endif %}{{ section_stats.cbb.roi }}% ROI)</strong>
+                    {% endif %}
+                </p>
+            </div>
+            <a href="{% url 'board_historical' %}?filter=decision_tree&sport=CBB" class="primary-button" style="font-size: 0.82rem; padding: 6px 14px; text-decoration: none; border-radius: 8px; background: rgba(234, 179, 8, 0.2); border: 1px solid #eab308; color: #fde047; font-weight: 700;">
+                🏀 View CBB Matches on Board
+            </a>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 1.5rem;">
+            {% for leaf in cbb_leaves %}
+            <div class="glossary-card" style="background: var(--panel); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 14px; padding: 1.5rem; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 10px 30px rgba(0,0,0,0.3); transition: transform 0.2s ease, border-color 0.2s ease;">
+                <div>
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1rem;">
+                        <div>
+                            <span class="pill" style="font-weight: 800; font-size: 0.88rem; padding: 4px 10px; border-radius: 6px; background: rgba(234, 179, 8, 0.2); color: #fde047; border: 1px solid rgba(234, 179, 8, 0.4);">
+                                {{ leaf.badge }}
+                            </span>
+                            <h3 style="font-size: 1.18rem; font-weight: 800; color: #ffffff; margin: 0.5rem 0 0.2rem;">{{ leaf.title }}</h3>
+                            <span style="font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700;">{{ leaf.sport }} &bull; {{ leaf.markets }}</span>
+                        </div>
+                        <div style="text-align: right;">
+                            <div style="font-size: 1.5rem; font-weight: 900; color: {% if leaf.roi >= 10 %}#4ade80{% elif leaf.roi > 0 %}#38bdf8{% else %}#f87171{% endif %};">{{ leaf.win_rate }}%</div>
+                            <div style="font-size: 0.78rem; color: var(--soft); font-weight: 700;">{{ leaf.record }}</div>
+                            <div style="font-size: 0.75rem; color: {% if leaf.roi > 0 %}#38bdf8{% else %}#f87171{% endif %}; font-weight: 700;">{% if leaf.roi > 0 %}+{% endif %}{{ leaf.roi }}% ROI</div>
+                        </div>
+                    </div>
+
+                    <div style="background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 10px; padding: 0.75rem 0.9rem; margin-bottom: 1rem;">
+                        <div style="font-size: 0.72rem; font-weight: 700; color: #fde047; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.35rem;">Trigger Criteria:</div>
+                        <ul style="margin: 0; padding-left: 1.1rem; font-size: 0.8rem; color: #e2e8f0; line-height: 1.45;">
+                            {% for rule in leaf.rules %}
+                                <li style="margin-bottom: 0.2rem;"><code>{{ rule }}</code></li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+
+                    <p style="font-size: 0.82rem; color: var(--muted); line-height: 1.5; margin: 0 0 1.25rem;">
+                        {{ leaf.description }}
+                    </p>
+                </div>
+
+                <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(255, 255, 255, 0.07); padding-top: 0.75rem; font-size: 0.75rem; color: var(--muted);">
+                    <span>All-Time: <strong>{{ leaf.plays_count }} plays</strong> &bull; Net: <strong style="color: {% if leaf.net_units > 0 %}#4ade80{% else %}#f87171{% endif %};">{% if leaf.net_units > 0 %}+{% endif %}{{ leaf.net_units }}u</strong></span>
+                    <a href="{{ leaf.example_filter_url }}" style="color: #fde047; font-weight: 700; text-decoration: underline;">Filter in Board &rarr;</a>
                 </div>
             </div>
             {% endfor %}
@@ -660,7 +728,10 @@
                     🎯 {% if is_free or is_public_paid %}Recreational Public Book 2{% else %}PlayerProps{% endif %} 2x-Symmetrized Multi-Book Models (Spreads, Totals &amp; Tennis ML)
                 </h2>
                 <p style="color: var(--muted); font-size: 0.85rem; margin: 0.3rem 0 0;">
-                    Strictly symmetrized Decision Tree leaves validated by flipping road/home teams and Over/Under sides (2x dataset). Only rules that hold up profitably across both sides and both chronological halves are retained across Point Spreads, Game Totals, and Competitive Tennis Moneylines (-200 to +200).
+                    Strictly symmetrized Decision Tree leaves validated by flipping road/home teams and Over/Under sides (2x dataset).
+                    {% if section_stats.pp %}
+                    &bull; <strong>All-Time (All 9 Leaves): {{ section_stats.pp.record }} ({{ section_stats.pp.win_rate }}%, {% if section_stats.pp.net_units > 0 %}+{% endif %}{{ section_stats.pp.net_units }}u, {% if section_stats.pp.roi > 0 %}+{% endif %}{{ section_stats.pp.roi }}% ROI)</strong>
+                    {% endif %}
                 </p>
             </div>
             <a href="{% url 'board_historical' %}?filter=decision_tree&sport=ALL" class="primary-button" style="font-size: 0.82rem; padding: 6px 14px; text-decoration: none; border-radius: 8px; background: rgba(236, 72, 153, 0.2); border: 1px solid #ec4899; color: #f9a8d4; font-weight: 700;">
@@ -681,9 +752,9 @@
                             <span style="font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700;">{{ leaf.sport }} &bull; {{ leaf.markets }}</span>
                         </div>
                         <div style="text-align: right;">
-                            <div style="font-size: 1.5rem; font-weight: 900; color: #4ade80;">{{ leaf.win_rate }}%</div>
+                            <div style="font-size: 1.5rem; font-weight: 900; color: {% if leaf.roi >= 10 %}#4ade80{% elif leaf.roi > 0 %}#38bdf8{% else %}#f87171{% endif %};">{{ leaf.win_rate }}%</div>
                             <div style="font-size: 0.78rem; color: var(--soft); font-weight: 700;">{{ leaf.record }}</div>
-                            <div style="font-size: 0.75rem; color: #38bdf8; font-weight: 700;">+{{ leaf.roi }}% ROI</div>
+                            <div style="font-size: 0.75rem; color: {% if leaf.roi > 0 %}#38bdf8{% else %}#f87171{% endif %}; font-weight: 700;">{% if leaf.roi > 0 %}+{% endif %}{{ leaf.roi }}% ROI</div>
                         </div>
                     </div>
 
@@ -702,7 +773,7 @@
                 </div>
 
                 <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(255, 255, 255, 0.07); padding-top: 0.75rem; font-size: 0.75rem; color: var(--muted);">
-                    <span>Sample: <strong>{{ leaf.plays_count }} plays</strong> &bull; Net: <strong>{% if leaf.net_units > 0 %}+{% endif %}{{ leaf.net_units }}u</strong></span>
+                    <span>All-Time: <strong>{{ leaf.plays_count }} plays</strong> &bull; Net: <strong style="color: {% if leaf.net_units > 0 %}#4ade80{% else %}#f87171{% endif %};">{% if leaf.net_units > 0 %}+{% endif %}{{ leaf.net_units }}u</strong></span>
                     <a href="{{ leaf.example_filter_url }}" style="color: #f9a8d4; font-weight: 700; text-decoration: underline;">Filter in Board &rarr;</a>
                 </div>
             </div>
