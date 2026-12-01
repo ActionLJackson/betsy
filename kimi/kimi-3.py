@@ -172,12 +172,12 @@ def extract_prediction_json(text):
     return None
 
 def call_cli_fallback(input_text):
-    # Try agy CLI first (1st backup: gemini-4-argon-high, 2nd backup: gemini-3.8-flash-high)
+    # Try agy CLI first (1st backup: gemini-4-carbon-high, 2nd backup: gemini-3.8-flash-high)
     agy_bin = shutil.which("agy") or os.path.expanduser("~/.local/bin/agy")
     if os.path.exists(agy_bin):
-        raw_backup = (os.environ.get("KIMI_BACKUP_MODEL", "gemini-4-argon-high") or "").strip()
-        if raw_backup.lower() == "gemini-argon-4-high":
-            raw_backup = "gemini-4-argon-high"
+        raw_backup = (os.environ.get("KIMI_BACKUP_MODEL", "gemini-4-carbon-high") or "").strip()
+        if "argon" in raw_backup.lower():
+            raw_backup = "gemini-4-carbon-high"
         second_backup = (os.environ.get("KIMI_SECOND_BACKUP_MODEL", "gemini-3.8-flash-high") or "").strip()
         candidates = []
         for c in (raw_backup, second_backup):

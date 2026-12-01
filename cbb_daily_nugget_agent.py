@@ -16,7 +16,7 @@ Designed to run daily right after `morning_alert_summary.py` (or standalone via 
      Buy-Game 1H Spread -> 2H U8 Walk-On Cash-Out/Flip window).
    - 2026-27 Frontcourt Surge Teams (OREB% & Rim Defense jump) and Returning Injured Bigs.
 3. Audits this season's AI handicapped CBB predictions (`temp.picks` & `sports_gameanalysissnapshot`)
-   separately across Power-5 High-Volume (`gemini-4-carbon` regime) vs. Mid-Major Low-Volume
+   separately across Power-5 High-Volume (`gemini-4-neon-xhigh` regime) vs. Mid-Major Low-Volume
    (`gemini-4-hydrogen` regime) to steer AI prompts toward positive-r CBB drivers.
 4. Enforces strict zero-memory bias: NEVER reads back yesterday's generated nugget/suggestions.
 """
@@ -389,8 +389,8 @@ def build_daily_nugget_message(target_date: datetime.date) -> str:
     )
 
     lines.append(
-        "\n🧠 *AI CBB Capper Steering (`Carbon` Power-5 vs. `Hydrogen` Mid-Major Regime):*\n"
-        "  ◦ *Power-5 / High-Volume (`gemini-4-carbon-high`):* Fade public-inflated big-brand favorites pre-game (`47.2%` ATS), "
+        "\n🧠 *AI CBB Capper Steering (`Neon` Power-5 vs. `Hydrogen` Mid-Major Regime):*\n"
+        "  ◦ *Power-5 / High-Volume (`gemini-4-neon-xhigh`):* Fade public-inflated big-brand favorites pre-game (`47.2%` ATS), "
         "buy trailing P5 favorites `-4 to -12` at Halftime when `1H xPts >= 0` (`56.2%` 2H ATS), and penalize uncohesive transfer-portal rosters.\n"
         "  ◦ *Mid-Major / Low-Major (`gemini-4-hydrogen-high`):* Weight returning minutes continuity, `OREB% + FTA/FGA` interior physicality "
         "(`61.2%` 2H comeback rate when trailing 1–8 at HT with `+3 OREB` & `+4 FTA`), and 3-in-4d MTE fatigue (`70.6%` fade in 2H)."

@@ -1432,7 +1432,7 @@
                 <button type="button" data-model="gemini" onclick="selectGameConversationModel('gemini', false)"
                     class="game-model-target-pill"
                     style="background: rgba(15, 23, 42, 0.85); color: #cbd5e1; border: 1px solid #334155; border-radius: 999px; padding: 5px 12px; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
-                    🔷 Gemini 4 Carbon
+                    🔷 Gemini 4 Neon
                 </button>
                 <button type="button" data-model="openai" onclick="selectGameConversationModel('openai', false)"
                     class="game-model-target-pill"
@@ -1461,7 +1461,7 @@
                 style="background: {% if turn.role != 'user' %}rgba(30, 58, 138, 0.35){% else %}rgba(15, 23, 42, 0.85){% endif %}; border: 1px solid {% if turn.role != 'user' %}rgba(59, 130, 246, 0.4){% else %}rgba(255,255,255,0.08){% endif %}; border-radius: 8px; padding: 10px 14px;">
                 <div
                     style="font-size: 0.75rem; font-weight: 800; color: {% if turn.role != 'user' %}#93c5fd{% else %}#cbd5e1{% endif %}; margin-bottom: 4px;">
-                    {% if turn.role == 'gemini' %}🔷 {{ turn.author|default:"Gemini 4 Carbon" }}{% elif turn.role == 'openai' %}🟢 {{ turn.author|default:"OpenAI GPT-5.4" }}{% elif turn.role == 'claude' %}🟣 {{ turn.author|default:"Claude Opus" }}{% elif turn.role == 'gpt_oss' %}⭐ {{ turn.author|default:"GPT-OSS 120B" }}{% elif turn.role != 'user' %}🤖 {{ turn.author|default:"AI Model" }}{% else %}👤 {{ turn.author|default:"You" }}{% endif %}
+                    {% if turn.role == 'gemini' %}🔷 {{ turn.author|default:"Gemini 4 Neon" }}{% elif turn.role == 'openai' %}🟢 {{ turn.author|default:"OpenAI GPT-5.4" }}{% elif turn.role == 'claude' %}🟣 {{ turn.author|default:"Claude Opus" }}{% elif turn.role == 'gpt_oss' %}⭐ {{ turn.author|default:"GPT-OSS 120B" }}{% elif turn.role != 'user' %}🤖 {{ turn.author|default:"AI Model" }}{% else %}👤 {{ turn.author|default:"You" }}{% endif %}
                     <span style="color: #64748b; font-weight: 500; margin-left: 6px;">{{ turn.created_at }}</span>
                 </div>
                 <div style="font-size: 0.9rem; color: #f1f5f9; white-space: pre-wrap; line-height: 1.5;">{{ turn.text }}
@@ -1590,14 +1590,14 @@
 <script>
     const GAME_MODEL_LABELS = {
         all: 'All Models at Once',
-        gemini: 'Gemini 4 Carbon',
+        gemini: 'Gemini 4 Neon',
         openai: 'OpenAI GPT-5.4',
         claude: 'Claude Opus',
         gpt_oss: 'GPT-OSS 120B'
     };
 
     const GAME_MODEL_BADGES = {
-        gemini: { icon: '🔷', label: 'Gemini 4 Carbon', bg: 'rgba(30,58,138,0.35)', border: 'rgba(59,130,246,0.4)', color: '#93c5fd' },
+        gemini: { icon: '🔷', label: 'Gemini 4 Neon', bg: 'rgba(30,58,138,0.35)', border: 'rgba(59,130,246,0.4)', color: '#93c5fd' },
         openai: { icon: '🟢', label: 'OpenAI GPT-5.4', bg: 'rgba(6,78,59,0.35)', border: 'rgba(16,185,129,0.4)', color: '#6ee7b7' },
         claude: { icon: '🟣', label: 'Claude Opus', bg: 'rgba(88,28,135,0.35)', border: 'rgba(168,85,247,0.4)', color: '#d8b4fe' },
         gpt_oss: { icon: '⭐', label: 'GPT-OSS 120B', bg: 'rgba(120,53,15,0.35)', border: 'rgba(245,158,11,0.4)', color: '#fcd34d' }

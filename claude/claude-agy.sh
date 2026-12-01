@@ -125,20 +125,17 @@ fi
 
 normalize_agy_model() {
   case "$1" in
-    gemini-argon-4-high) echo "gemini-4-argon-high" ;;
-    gemini-argon-4-medium) echo "gemini-4-argon-medium" ;;
-    gemini-argon-4-low) echo "gemini-4-argon-low" ;;
-    gemini-argon-4) echo "gemini-4-argon" ;;
+    gemini-argon-4*|gemini-4-argon*) echo "gemini-4-carbon-high" ;;
     gemini-carbon-4-high) echo "gemini-4-carbon-high" ;;
     gemini-carbon-4-medium) echo "gemini-4-carbon-medium" ;;
     gemini-carbon-4-low) echo "gemini-4-carbon-low" ;;
-    gemini-carbon-4) echo "gemini-4-carbon" ;;
+    gemini-carbon-4) echo "gemini-4-carbon-high" ;;
     *) echo "$1" ;;
   esac
 }
 
 PRIMARY_MODEL="$(normalize_agy_model "${CLAUDE_MODEL:-claude-opus-5-5-medium}")"
-FALLBACK_MODEL="$(normalize_agy_model "${CLAUDE_FALLBACK_MODEL:-gemini-4-argon-high}")"
+FALLBACK_MODEL="$(normalize_agy_model "${CLAUDE_FALLBACK_MODEL:-gemini-4-carbon-high}")"
 SECOND_FALLBACK_MODEL="$(normalize_agy_model "${CLAUDE_SECOND_FALLBACK_MODEL:-claude-sonnet-5-5-medium}")"
 THIRD_FALLBACK_MODEL="$(normalize_agy_model "${CLAUDE_THIRD_FALLBACK_MODEL:-gemini-3.8-flash-high}")"
 

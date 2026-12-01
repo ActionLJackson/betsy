@@ -6,10 +6,10 @@ Monitors Dr. Chao's official plays (expert_name='DrChao' in temp.picks):
 1. Links any unlinked Dr. Chao picks to sports.data (via sicscore_picks.resolve_game_link)
    and backfills missing parent Slack thread timestamps (slack_message_id) from #sicscore.
 2. Automatically runs each linked pick through the AI pick pipeline (run_pick_pipeline.py)
-   to generate multi-model AI scores (including Gemini 4 Carbon) and summary nuggets (ai_summary).
+   to generate multi-model AI scores (including Gemini 4 Neon) and summary nuggets (ai_summary).
 3. Posts each pick's Block Kit alert card into #sicscore in the THREAD of Dr. Chao's picks post.
 4. At the end of all the alerts, ranks the picks from best to worst and notates:
-   - Gemini 4 Carbon's score (and overall AI consensus score) for each play,
+   - Gemini 4 Neon's score (and overall AI consensus score) for each play,
    - Whether it matches the sharp cash-tickets direction for most data sources (DK, Circa, Pikkit, SBD, PlayerProps),
    - Whether it shows any other positive signs like RLM (Reverse Line Movement) or LM (Line Movement) in that direction.
 5. Posts this ranked summary at the bottom of the Dr. Chao picks thread in #sicscore
@@ -693,7 +693,7 @@ def build_chao_pick_alert_message(pick_item: dict, alignment: dict, base_url: st
 
     model_breakdown = []
     if gem_score is not None:
-        model_breakdown.append(f"Gemini 4 Carbon: {float(gem_score):.1f}/10")
+        model_breakdown.append(f"Gemini 4 Neon: {float(gem_score):.1f}/10")
     if openai_score is not None:
         model_breakdown.append(f"OpenAI: {float(openai_score):.1f}/10")
     if claude_score is not None and pick_item.get("prop"):
@@ -748,7 +748,7 @@ def compute_rank_key(pick_item: dict) -> tuple:
     """
     Computes a composite sort key to rank Dr. Chao's picks from Best to Worst:
     - Props: 0.50 * OpenAI + 0.50 * Claude (eliminating GPT-OSS and heavy Gemini weight).
-    - Game sides/totals: Gemini 4 Carbon score + AI consensus average + star confidence + sharp market alignment.
+    - Game sides/totals: Gemini 4 Neon score + AI consensus average + star confidence + sharp market alignment.
     """
     gem = float(pick_item.get("score_gemini") or 0.0)
     avg = float(pick_item.get("average_score") or gem)
@@ -783,7 +783,7 @@ def compute_rank_key(pick_item: dict) -> tuple:
             align.get("primary_combined_gap", 0.0),
         )
 
-    # Composite rank score centered on Gemini 4 Carbon + AI consensus + Dr. Chao confidence (2★ vs 1★) + market confirmation
+    # Composite rank score centered on Gemini 4 Neon + AI consensus + Dr. Chao confidence (2★ vs 1★) + market confirmation
     composite = (
         gem * 0.50
         + avg * 0.25
@@ -813,7 +813,7 @@ def format_ranked_summary_message(
     Formats the ranked Best-to-Worst summary of Dr. Chao's plays, noting:
     1. Match start time for each play,
     2. Dr. Chao's confidence rating (2 Stars vs 1 Star),
-    3. Gemini 4 Carbon's score (and AI Consensus Avg / 50-50 Prop AI) for each play,
+    3. Gemini 4 Neon's score (and AI Consensus Avg / 50-50 Prop AI) for each play,
     4. Whether it matches the sharp cash-tickets direction for most data sources,
     5. Whether it shows positive RLM or LM in that direction,
     6. For player props with Pikkit slips, `Prop-ability of being Golden: X%` + Confidence Interval `CI:`.
@@ -826,12 +826,12 @@ def format_ranked_summary_message(
     if for_betsy_channel:
         lines.append(f"🏆 *Dr. Chao & Betsy's best bets of the day{batch_tag}, (subject to change if latest min info comes in)*")
         lines.append(
-            f"📅 _Slate Date: {date_label} | Ranked Best (#1) to Worst (#{len(ranked)}) by Gemini 4 Carbon + Dr. Chao Confidence (2★ vs 1★) + Sharp Market Splits & RLM/LM_"
+            f"📅 _Slate Date: {date_label} | Ranked Best (#1) to Worst (#{len(ranked)}) by Gemini 4 Neon + Dr. Chao Confidence (2★ vs 1★) + Sharp Market Splits & RLM/LM_"
         )
     else:
         lines.append(f"🏆 *Dr. Chao & Betsy's best bets of the day{batch_tag}, (subject to change if latest min info comes in)*")
         lines.append(
-            f"📅 _Ranked Summary (Best #1 to Worst #{len(ranked)}) for {date_label} — Factoring Gemini 4 Carbon, Dr. Chao Confidence (2★ vs 1★), Sharp Splits & RLM/LM_"
+            f"📅 _Ranked Summary (Best #1 to Worst #{len(ranked)}) for {date_label} — Factoring Gemini 4 Neon, Dr. Chao Confidence (2★ vs 1★), Sharp Splits & RLM/LM_"
         )
     lines.append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
 
@@ -894,7 +894,7 @@ def format_ranked_summary_message(
             short_lm = align.get("short_lm_rlm_summary") or align.get("lm_rlm_summary", "None")
 
             lines.append(f"{medal} *#{idx}: [{sport}] {pick_text}* _({away} @ {home} • 🕒 {start_time_lbl})_{live_res_tag}")
-            lines.append(f"   • 🏥 *Chao:* {short_chao_badge} | 🤖 *Carbon:* {gem_str} (Avg `{avg_str}`) | 📊 *Sharp Cash-Tix:* {short_sharp}")
+            lines.append(f"   • 🏥 *Chao:* {short_chao_badge} | 🤖 *Neon:* {gem_str} (Avg `{avg_str}`) | 📊 *Sharp Cash-Tix:* {short_sharp}")
             if golden_prop and golden_prop.get("slack_text"):
                 lines.append(f"   • 🪙 {golden_prop['slack_text']}")
             lines.append(f"   • 📈 *RLM/LM:* {short_lm}{read_more_str}")
@@ -905,7 +905,7 @@ def format_ranked_summary_message(
                 else align.get("sharp_dir_summary", "N/A")
             )
             lines.append(f"{medal} *#{idx}: [{sport}] {pick_text}* _({away} @ {home} • 🕒 {start_time_lbl})_{live_res_tag}")
-            lines.append(f"   • 🏥 *Dr. Chao Confidence:* {chao_conf_badge} | 🤖 *Gemini 4 Carbon:* {gem_str} | *AI Consensus Avg:* `{avg_str}`{others_str}")
+            lines.append(f"   • 🏥 *Dr. Chao Confidence:* {chao_conf_badge} | 🤖 *Gemini 4 Neon:* {gem_str} | *AI Consensus Avg:* `{avg_str}`{others_str}")
             lines.append(f"   • 📊 *Sharp Cash-Tickets Direction:* {sharp_line}")
             lines.append(f"   • 📈 *Positive RLM / LM Signs:* {align.get('lm_rlm_summary', 'None')}")
             if golden_prop and golden_prop.get("slack_text"):

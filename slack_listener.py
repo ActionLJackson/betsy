@@ -291,7 +291,7 @@ def normalize_machine_label(raw_machine: str) -> str:
 
 def load_gemini_chat_config() -> dict:
     default_cfg = {
-        "model": os.getenv("SLACK_GEMINI_MODEL") or os.getenv("AGY_MODEL") or "gemini-4-argon-high",
+        "model": resolve_agy_model_name(os.getenv("SLACK_GEMINI_MODEL") or os.getenv("AGY_MODEL") or "gemini-4-carbon-high"),
         "effort": os.getenv("SLACK_GEMINI_EFFORT") or os.getenv("AGY_EFFORT") or "high",
         "machine": normalize_machine_label(os.getenv("SLACK_GEMINI_MACHINE") or "Lightsail"),
         "openai_mode": os.getenv("SLACK_OPENAI_MODE") or "economical",
@@ -319,6 +319,8 @@ def load_gemini_chat_config() -> dict:
                 if "openai_machine" in saved:
                     saved["openai_machine"] = normalize_machine_label(saved["openai_machine"])
                 default_cfg.update({k: v for k, v in saved.items() if v is not None})
+                if "argon" in str(default_cfg.get("model") or "").lower():
+                    default_cfg["model"] = "gemini-4-carbon-high"
         except Exception:
             pass
     today_str = datetime.datetime.now().strftime("%Y-%m-%d")
@@ -339,13 +341,17 @@ def save_gemini_chat_config(cfg: dict) -> None:
 
 def resolve_agy_model_name(raw_name: str) -> str:
     clean = (raw_name or "").strip().lower()
-    return _MODEL_SHORTCUTS.get(clean, clean or "gemini-4-argon-high")
+    if clean in _MODEL_SHORTCUTS:
+        return _MODEL_SHORTCUTS[clean]
+    if "argon" in clean:
+        return "gemini-4-carbon-high"
+    return clean or "gemini-4-carbon-high"
 
 
 def resolve_agy_cli_model(model: str, effort: str) -> str:
     """
     Antigravity CLI (`agy`) model IDs already encode their effort tier suffix
-    (e.g. `gemini-4-argon-high`, `gpt-oss-120b-medium`), and passing a mismatched
+    (e.g. `gemini-4-carbon-high`, `gpt-oss-120b-medium`), and passing a mismatched
     `--effort` flag causes `agy` to exit with a conflict error. Resolve `(model, effort)`
     into a single valid `agy` `--model=<id>` slug.
     """
@@ -358,7 +364,6 @@ def resolve_agy_cli_model(model: str, effort: str) -> str:
     tiered_families = {
         "gemini-4-neon",
         "gemini-4-hydrogen",
-        "gemini-4-argon",
         "gemini-4-carbon",
         "gemini-3.8-flash",
         "claude-opus-5-5",
@@ -1646,7 +1651,7 @@ def handle_gemini_chat_request(channel: str, reply_thread_ts: str, user_msg_ts: 
                 f"• *Active Machine:* `{cfg['machine']}` (`Lightsail` or `Mac Studio`)\n"
                 f"• *Multi-Turn Thread:* Active — just reply in this thread without needing to re-tag `@Gemini`!\n\n"
                 f"*Commands you can send me:*\n"
-                f"• `@Gemini /model gemini-4-argon-high` (or shortcuts: `argon`, `carbon`, `neon`, `hydrogen`, `flash`, `opus`, `sonnet`, `gpt-oss`)\n"
+                f"• `@Gemini /model gemini-4-carbon-high` (or shortcuts: `carbon`, `neon`, `neon-xhigh`, `hydrogen`, `flash`, `opus`, `sonnet`, `gpt-oss`)\n"
                 f"• `@Gemini /effort high` (`low`, `medium`, `high`, `xhigh`, `max`)\n"
                 f"• `@Gemini /machine lightsail` (or `@Gemini /machine mac`)\n"
                 f"• `@Gemini [model=neon] [machine=mac] <question>` (one-off override for a single message)\n"

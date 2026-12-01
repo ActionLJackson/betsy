@@ -666,7 +666,9 @@ def ops_studio_node_api(request):
         except Exception:
             return JsonResponse({"ok": False, "error": "Invalid JSON"}, status=400)
         prompt = (body.get("prompt") or "").strip()
-        model = (body.get("model") or "gemini-4-argon-high").strip()
+        model = (body.get("model") or "gemini-4-carbon-high").strip()
+        if "argon" in model.lower():
+            model = "gemini-4-carbon-high"
         effort = (body.get("effort") or "high").strip()
         runner = (body.get("runner") or "agy").strip().lower()
         if not prompt:
@@ -784,7 +786,7 @@ def ops_studio_node_api(request):
         if not (cli_model.startswith("gpt-oss-") or cli_model.startswith("gemini-pro-orchestrator")):
             base_m = re.sub(r"-(?:low|medium|high|xhigh|max)$", "", cli_model)
             if base_m in {
-                "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-argon",
+                "gemini-4-neon", "gemini-4-hydrogen",
                 "gemini-4-carbon", "gemini-3.8-flash", "claude-opus-5-5", "claude-sonnet-5-5",
             }:
                 eff_norm = effort.lower() if effort else "high"

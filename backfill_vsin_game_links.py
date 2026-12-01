@@ -560,9 +560,9 @@ def match_picks(use_llm=True, days=1):
         raw_match_model = os.environ.get("AGY_MATCH_MODEL", "gemini-4-neon-medium").strip()
         match_effort = os.environ.get("AGY_MATCH_EFFORT", "medium").strip().lower()
         llm_model = f"gemini-4-neon-{match_effort}" if raw_match_model.lower() in ("neon", "gemini-4-neon") else raw_match_model
-        llm_backup_model = os.environ.get("AGY_MATCH_BACKUP_MODEL", "gemini-4-argon-medium")
-        if llm_backup_model.lower() == "gemini-argon-4-high":
-            llm_backup_model = "gemini-4-argon-high"
+        llm_backup_model = os.environ.get("AGY_MATCH_BACKUP_MODEL", "gemini-4-carbon-high")
+        if "argon" in llm_backup_model.lower():
+            llm_backup_model = "gemini-4-carbon-high"
 
         for pick in remaining_unlinked[:5]:  # limit batch size
             mid, vsingameid, sport, expert, pick_text, created_at, _ = pick
@@ -600,13 +600,15 @@ def match_picks(use_llm=True, days=1):
             llm_source = None
             mgid = None
 
-            # agy CLI method (low effort on gemini-4-carbon, with gemini-4-argon-high 1st backup)
+            # agy CLI method (gemini-4-neon-medium primary, with gemini-4-carbon-high 1st backup)
             if os.path.exists(agy_path):
                 for candidate_model in (llm_model, llm_backup_model):
                     if not candidate_model:
                         continue
                     try:
-                        cmd_args = [agy_path, "--print", prompt, "--model", candidate_model, "--effort", match_effort, "--dangerously-skip-permissions"]
+                        cmd_args = [agy_path, "--print", prompt, "--model", candidate_model, "--dangerously-skip-permissions"]
+                        if not any(candidate_model.lower().endswith(s) for s in ("-low", "-medium", "-high", "-xhigh", "-max")):
+                            cmd_args.extend(["--effort", match_effort])
                         res = subprocess.run(
                             cmd_args,
                             stdin=subprocess.DEVNULL,

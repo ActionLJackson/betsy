@@ -17,7 +17,7 @@ sicscore_picks.py + monitor_chao.py:
    - 2-unit SOG (shots on goal) parlays.
 2. Links each play to `sports.data` (`sport='NHL'`) and upserts into `temp.picks`
    (`expert_name='Jonathan Davis'`, `sport='NHL'`, `prop`, `sports_data_id`, `slack_message_id`).
-3. Assesses JD's picks with Gemini (Gemini 4 Carbon) + OpenAI (`run_pick_pipeline.py --providers openai,gemini`).
+3. Assesses JD's picks with Gemini (Gemini 4 Neon) + OpenAI (`run_pick_pipeline.py --providers openai,gemini`).
    If there is an injured or returning player mentioned in JD's game breakdown, passes that injury
    context into the AI prompt so the AI score decides how good the play is.
 4. Includes any other VSiN cappers who like another play in that same game (`sports_data_id`),
@@ -2144,7 +2144,7 @@ def run_pipeline_for_jd_pick(
     """
     Runs `run_pick_pipeline.py --providers openai,gemini` for a JD pick.
     If there is an injured or returning player noted in `extra_meta['injury_note']`,
-    includes it in the prompt context so Gemini 4 Carbon + OpenAI let the AI score decide
+    includes it in the prompt context so Gemini 4 Neon + OpenAI let the AI score decide
     how good the play is!
     """
     mid = pick_item["mid"]
@@ -2274,7 +2274,7 @@ def build_jd_pick_alert_message(
 
     model_breakdown = []
     if gem_score is not None:
-        model_breakdown.append(f"Gemini 4 Carbon: {float(gem_score):.1f}/10")
+        model_breakdown.append(f"Gemini 4 Neon: {float(gem_score):.1f}/10")
     if openai_score is not None:
         model_breakdown.append(f"OpenAI: {float(openai_score):.1f}/10")
 
@@ -2449,7 +2449,7 @@ def format_jd_ranked_summary_message(
     )
     lines = [
         "🏒 *Jonathan Davis (JD) & Betsy AI — Ranked NHL Best Bets (1u+ Plays, Props & SOG Parlays)*",
-        f"📅 _Slate Date: {date_label} | {unit_Mix} | Graded Live (Gemini 4 Carbon + OpenAI)_",
+        f"📅 _Slate Date: {date_label} | {unit_Mix} | Graded Live (Gemini 4 Neon + OpenAI)_",
     ]
     if rec_wins > 0 and rec_losses == 0:
         lines.append(
@@ -2512,7 +2512,7 @@ def format_jd_ranked_summary_message(
 
         lines.append(f"{medal} *#{idx}: {unit_callout}{pick_text}* _({matchup_lbl})_ — {status_badge}")
         lines.append(
-            f"   • 🤖 *Gemini 4 Carbon:* {gem_str} | *OpenAI:* `{oai_str}` | *Composite:* `{avg_str}`{inj_str}"
+            f"   • 🤖 *Gemini 4 Neon:* {gem_str} | *OpenAI:* `{oai_str}` | *Composite:* `{avg_str}`{inj_str}"
         )
         lines.append(
             f"   • 🔗 <{analysis_link}|💬 Read Analysis & Continue Talking to Models>  |  <{bovada_link}|🎰 Bet $250 on Bovada>  |  <{underdog_link}|🐶 Add to Underdog>{other_line}"
@@ -2660,7 +2660,7 @@ def build_jd_model_reviews_markdown(
     is_gemini = provider.lower() == "gemini"
     score_col = "score_gemini" if is_gemini else "score_openai"
     text_col = "prediction_gemini_text" if is_gemini else "prediction_openai_text"
-    model_title = "Gemini 4 Carbon" if is_gemini else "OpenAI"
+    model_title = "Gemini 4 Neon" if is_gemini else "OpenAI"
 
     def _sort_key(p: dict):
         sc = p.get(score_col)
@@ -2914,8 +2914,8 @@ def run_jd_monitor(
             extra_by_mid=extra_by_mid,
             sub_1u_favorites=sub_1u_favorites,
         )
-        gemini_title = f"♊ Gemini 4 Carbon Review — JD 1+ Unit NHL Picks ({target_date}).md"
-        print(f"\n📎 [monitor_jd] Uploading consolidated Gemini 4 Carbon review file in thread {valid_thread_ts} of #{channel}...")
+        gemini_title = f"♊ Gemini 4 Neon Review — JD 1+ Unit NHL Picks ({target_date}).md"
+        print(f"\n📎 [monitor_jd] Uploading consolidated Gemini 4 Neon review file in thread {valid_thread_ts} of #{channel}...")
         ok_gem, gem_ts = post_jd_slack_snippet(
             content=gemini_md,
             channel=channel,

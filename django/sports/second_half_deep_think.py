@@ -576,8 +576,8 @@ def summarize_with_agy(analysis_text, matchup):
         "Preserve exact lines and confidence ratings. Return only the bullets.\n\n" + analysis_text
     )
     for model_args in (
-        ["--model=gemini-4-carbon", "--effort=low"],
-        ["--model=gemini-4-argon-high"],
+        ["--model=gemini-4-neon-xhigh"],
+        ["--model=gemini-4-carbon-high"],
     ):
         try:
             result = subprocess.run(

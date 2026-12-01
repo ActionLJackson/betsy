@@ -13,14 +13,18 @@ _AGY_MODEL_ALIASES = {
     "gpt-oss 120b (medium)": "gpt-oss-120b-medium",
     "gpt-oss-120b": "gpt-oss-120b-medium",
     "gpt-oss": "gpt-oss-120b-medium",
-    "gemini-argon-4-high": "gemini-4-argon-high",
-    "gemini-argon-4-medium": "gemini-4-argon-medium",
-    "gemini-argon-4-low": "gemini-4-argon-low",
-    "gemini-argon-4": "gemini-4-argon",
+    "gemini-argon-4-high": "gemini-4-carbon-high",
+    "gemini-argon-4-medium": "gemini-4-carbon-high",
+    "gemini-argon-4-low": "gemini-4-carbon-high",
+    "gemini-argon-4": "gemini-4-carbon-high",
+    "gemini-4-argon-high": "gemini-4-carbon-high",
+    "gemini-4-argon-medium": "gemini-4-carbon-high",
+    "gemini-4-argon-low": "gemini-4-carbon-high",
+    "gemini-4-argon": "gemini-4-carbon-high",
     "gemini-carbon-4-high": "gemini-4-carbon-high",
     "gemini-carbon-4-medium": "gemini-4-carbon-medium",
     "gemini-carbon-4-low": "gemini-4-carbon-low",
-    "gemini-carbon-4": "gemini-4-carbon",
+    "gemini-carbon-4": "gemini-4-carbon-high",
 }
 
 

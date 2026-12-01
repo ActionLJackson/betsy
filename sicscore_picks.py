@@ -604,8 +604,8 @@ def extract_picks_with_agy(post: dict) -> list[dict]:
         return extract_picks_fallback(post)
 
     for model_args, label in (
-        (["--model", "gemini-4-neon-medium", "--effort", "medium"], "neon medium"),
-        (["--model", "gemini-4-argon-high"], "argon-4-high backup"),
+        (["--model", "gemini-4-neon-medium"], "neon medium"),
+        (["--model", "gemini-4-carbon-high"], "carbon-4-high backup"),
     ):
         try:
             res = subprocess.run(

@@ -10902,7 +10902,7 @@ def continue_vsin_pick_conversation(request, mid):
         "gpt_oss": getattr(pick, "prediction_gpt_oss_text", None),
     }
     model_catalog = {
-        "gemini": ("Gemini 4 Carbon", pick.score_gemini, pick.prediction_gemini_text or pick.ai_summary),
+        "gemini": ("Gemini 4 Neon", pick.score_gemini, pick.prediction_gemini_text or pick.ai_summary),
         "openai": ("OpenAI GPT-5.4", pick.score_openai, pick.prediction_openai_text or pick.ai_summary),
         "claude": ("Claude Opus", pick.score_claude, pick.prediction_claude_text or pick.ai_summary),
         "gpt_oss": ("GPT-OSS 120B", getattr(pick, "score_gpt_oss", None), getattr(pick, "prediction_gpt_oss_text", None) or pick.ai_summary),

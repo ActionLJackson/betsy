@@ -14,14 +14,14 @@ Includes:
 2. Multi-Threshold & Multi-Window Performance Table:
    - Rows: All Triggered, Sport Ch (>=7.11), AI Score > 7.2, AI Score > 7.4, AI Score > 7.6, AI Score > 7.8
    - Columns: Yest (1d), Last 7d, Last 14d, Last 30d, Last 60d, Last 90d
-3. Post-Facto Orthogonal Subset Review via `agy` (`gemini-4-carbon` with `--effort=high`):
+3. Post-Facto Orthogonal Subset Review via `agy` (`gemini-4-neon-xhigh`):
    - Evaluates orthogonal variables not part of the triggering decision tree:
      * Posted Average Gap / Market Combined Gap & Gap-per-Source
      * Single AI Model scores (OpenAI, Gemini (many flavors now), GPT-OSS 120B, Claude, Grok, DeepSeek AI, etc)
      * Betting Volume tiers ($30k-$100k vs $100k+)
      * Line Movement (Steam >= +2% / +5%) vs Reverse Line Movement (RLM / Line Move < 0%)
      * Market Type (Spread, Total, Moneyline, Team Total) & Trigger Type (Decision Tree vs Gap)
-   - Uses `agy` (`gemini-4-carbon --effort=high`, with `gemini-4-argon-high` as 1st backup) to synthesize actionabletakeaways. If the same takeaway is repeated for 3 days in a row it shall be highlited and suggested to be put in place.
+   - Uses `agy` (`gemini-4-neon-xhigh`, with `gemini-4-carbon-high` as 1st backup) to synthesize actionabletakeaways. If the same takeaway is repeated for 3 days in a row it shall be highlited and suggested to be put in place.
    This is very important for the long term betting strategy and should not be ignored.
    Please make sure that the takeaways are concise and actionable, with at most 100 words.
    When suggesting lowering a total gap threshold to a small swwet spot, it shoudl be well defined and possibly weighted by its distnace from 50 as mentioend in other docs.
@@ -963,8 +963,8 @@ def generate_agy_argon_review(
     soccer_category_text="",
 ):
     """
-    Calls `agy` CLI with `--model=gemini-4-carbon --effort=high` (`carbon-4-high`,
-    falling back to `gemini-4-argon-high` as 1st backup)
+    Calls `agy` CLI with `--model=gemini-4-neon-xhigh` (`neon-4-xhigh`,
+    falling back to `gemini-4-carbon-high` as 1st backup)
     to review the sport's alert performance, verify active rules, and discover
     high-performing orthogonal subsets (with N >= 10 guard against overfitting).
     """
@@ -1017,7 +1017,7 @@ Write a very short, punchy *TL;DR — Actionable Adjustments & Rule Check* for t
 
 STATELESS BLIND EVALUATION & ZERO-MEMORY DIRECTIVE (CRITICAL):
 - Do NOT read back, recall, search for, or anchor to what you suggested yesterday or in any previous session.
-- Leave this evaluation completely out of your short-term and long-term memory (especially in Argon/Carbon).
+- Leave this evaluation completely out of your short-term and long-term memory (especially in Neon/Carbon).
 - Formulate today's recommendation 100% independently from scratch using ONLY the raw numbers in this prompt. Under our 3-Day Blind Governance Rule, Gemini will only enact a rule/threshold change if your blind daily analysis independently recommends the exact same adjustment 3 days in a row.
 
 Do NOT overfit on tiny sample sizes (only cite slices with N>=10). Summarize in plain English:
@@ -1033,8 +1033,8 @@ Formatting rules:
 
     if AGY_BIN and os.path.exists(AGY_BIN):
         for model_args, label in (
-            (["--model=gemini-4-carbon", "--effort=high"], "carbon-4-high"),
-            (["--model=gemini-4-argon-high"], "argon-4-high backup"),
+            (["--model=gemini-4-neon-xhigh"], "neon-4-xhigh"),
+            (["--model=gemini-4-carbon-high"], "carbon-4-high backup"),
         ):
             try:
                 cmd = [
@@ -1171,7 +1171,7 @@ def build_sport_slack_payload(sport, target_date, sport_rows):
     )
 
     review_block_text = (
-        f"*💡 TL;DR — Actionable Adjustments (`agy carbon-4-high`):*\n"
+        f"*💡 TL;DR — Actionable Adjustments (`agy neon-4-xhigh`):*\n"
         f"{argon_review}"
     )
 
@@ -1433,7 +1433,7 @@ def build_chao_top_x_table(chao_rows, target_date):
         tiers.append((lbl, (lambda lim: (lambda r: r["daily_rank"] <= lim))(k)))
     if len(yest_rows) < 6:
         tiers.append((f"Top X (All Plays)", lambda r: True))
-    tiers.append(("Carbon>=6.4+Sharp", lambda r: (r.get("score_gemini") or 0) >= 6.4 and r.get("matches_most")))
+    tiers.append(("Neon>=6.4+Sharp", lambda r: (r.get("score_gemini") or 0) >= 6.4 and r.get("matches_most")))
 
     header_cols = " | ".join(f"{w_label:^23}" for w_label, _ in windows)
     header = f"{'Chao+Betsy Tier':<17} | {header_cols}"
@@ -1483,7 +1483,7 @@ def build_chao_slack_payload(target_date, chao_rows):
         lm_badge = "📈 RLM/LM" if r.get("has_positive_lm_rlm") else "➖ No RLM/LM"
         pick_lines.append(
             f"{icon} *#{idx} [{r['sport']}] {r['pick_text']}* _({r['away']} @ {r['home']})_ — "
-            f"*{r['outcome']}*{sc_str} (`{r['units']:+.2f}u`) | Carbon: *{gem_str}* (Avg `{avg_str}`) | {sharp_badge} | {lm_badge}"
+            f"*{r['outcome']}*{sc_str} (`{r['units']:+.2f}u`) | Neon: *{gem_str}* (Avg `{avg_str}`) | {sharp_badge} | {lm_badge}"
         )
 
     t3_p = f"-{top3_st['pushes']}P" if top3_st["pushes"] else ""
@@ -2736,7 +2736,7 @@ def build_goldmine_props_morning_payload(target_date):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Post morning alert performance & agy carbon-4-high post-mortem per sport.")
+    parser = argparse.ArgumentParser(description="Post morning alert performance & agy neon-4-xhigh post-mortem per sport.")
     parser.add_argument("--date", type=str, default=None, help="Target alert date YYYY-MM-DD (default: yesterday in US/Eastern).")
     parser.add_argument("--sport", type=str, default=None, help="Comma-separated sport codes (e.g. NFL,WNBA,SOC).")
     parser.add_argument("--all-sports", action="store_true", help="Run for all sports with historical alerts, even if 0 alerts yesterday.")

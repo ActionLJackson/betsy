@@ -24,14 +24,18 @@ REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AGY_BIN = os.environ.get("AGY_BIN") or shutil.which("agy") or os.path.expanduser("~/.local/bin/agy")
 
 _AGY_MODEL_ALIASES = {
-    "gemini-argon-4-high": "gemini-4-argon-high",
-    "gemini-argon-4-medium": "gemini-4-argon-medium",
-    "gemini-argon-4-low": "gemini-4-argon-low",
-    "gemini-argon-4": "gemini-4-argon",
+    "gemini-argon-4-high": "gemini-4-carbon-high",
+    "gemini-argon-4-medium": "gemini-4-carbon-high",
+    "gemini-argon-4-low": "gemini-4-carbon-high",
+    "gemini-argon-4": "gemini-4-carbon-high",
+    "gemini-4-argon-high": "gemini-4-carbon-high",
+    "gemini-4-argon-medium": "gemini-4-carbon-high",
+    "gemini-4-argon-low": "gemini-4-carbon-high",
+    "gemini-4-argon": "gemini-4-carbon-high",
     "gemini-carbon-4-high": "gemini-4-carbon-high",
     "gemini-carbon-4-medium": "gemini-4-carbon-medium",
     "gemini-carbon-4-low": "gemini-4-carbon-low",
-    "gemini-carbon-4": "gemini-4-carbon",
+    "gemini-carbon-4": "gemini-4-carbon-high",
 }
 
 
@@ -103,10 +107,10 @@ Synthesize these model analyses according to your instructions. Output only clea
 
     combined_input = f"{SYSTEM_PROMPT}\n\n{user_prompt}"
 
-    # 1. Try agy CLI first (Carbon primary, Argon High 1st backup)
+    # 1. Try agy CLI first (Neon XHigh primary, Carbon High 1st backup)
     if os.path.exists(AGY_BIN):
-        primary_candidate = _normalize_agy_model(os.environ.get("GEMINI_SUMMARY_MODEL", "gemini-4-carbon"))
-        backup_candidate = _normalize_agy_model(os.environ.get("GEMINI_SUMMARY_BACKUP_MODEL", "gemini-4-argon-high"))
+        primary_candidate = _normalize_agy_model(os.environ.get("GEMINI_SUMMARY_MODEL", "gemini-4-neon-xhigh"))
+        backup_candidate = _normalize_agy_model(os.environ.get("GEMINI_SUMMARY_BACKUP_MODEL", "gemini-4-carbon-high"))
         seen_candidates = []
         for c in (primary_candidate, backup_candidate):
             if c and c not in seen_candidates:
@@ -256,8 +260,8 @@ Synthesize all 5 models into a comprehensive 3-5 bullet point executive summary:
 Output ONLY bullet points starting with '• '. Do not include introductory or concluding remarks."""
 
     if os.path.exists(AGY_BIN):
-        model_candidate = _normalize_agy_model(os.environ.get("GEMINI_FULL_SUMMARY_MODEL", "gemini-4-carbon"))
-        backup_candidate = _normalize_agy_model(os.environ.get("GEMINI_FULL_SUMMARY_BACKUP_MODEL", "gemini-4-argon-high"))
+        model_candidate = _normalize_agy_model(os.environ.get("GEMINI_FULL_SUMMARY_MODEL", "gemini-4-neon-xhigh"))
+        backup_candidate = _normalize_agy_model(os.environ.get("GEMINI_FULL_SUMMARY_BACKUP_MODEL", "gemini-4-carbon-high"))
         second_backup = _normalize_agy_model(os.environ.get("GEMINI_FULL_SUMMARY_SECOND_BACKUP_MODEL", "gemini-3.8-flash-high"))
         candidates = []
         for c in (model_candidate, backup_candidate, second_backup):
@@ -274,7 +278,7 @@ Output ONLY bullet points starting with '• '. Do not include introductory or c
                     "--print-timeout", "3m0s",
                     "--dangerously-skip-permissions",
                 ]
-                if not any(s in candidate.lower() for s in ("-high", "-medium", "-low")):
+                if not any(s in candidate.lower() for s in ("-high", "-medium", "-low", "-xhigh", "-max")):
                     cmd.append("--effort=medium")
                 result = subprocess.run(
                     cmd,

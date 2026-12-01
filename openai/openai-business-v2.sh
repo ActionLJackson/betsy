@@ -243,10 +243,10 @@ if [ -z "$MODEL_USED" ] || [ ! -s answer_approval.html ]; then
   if ! command -v "$AGY_BIN" >/dev/null 2>&1 && [ -x "$HOME/.local/bin/agy" ]; then
     AGY_BIN="$HOME/.local/bin/agy"
   fi
-  OPENAI_BACKUP_MODEL="${OPENAI_BACKUP_MODEL:-gemini-4-argon-high}"
-  if [ "$OPENAI_BACKUP_MODEL" = "gemini-argon-4-high" ]; then
-    OPENAI_BACKUP_MODEL="gemini-4-argon-high"
-  fi
+  OPENAI_BACKUP_MODEL="${OPENAI_BACKUP_MODEL:-gemini-4-carbon-high}"
+  case "$OPENAI_BACKUP_MODEL" in
+    gemini-argon-4*|gemini-4-argon*) OPENAI_BACKUP_MODEL="gemini-4-carbon-high" ;;
+  esac
   if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
     echo "All OpenAI Codex candidates failed; falling back to agy backup '${OPENAI_BACKUP_MODEL}'..."
     rm -f answer_approval.html

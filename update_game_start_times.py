@@ -903,7 +903,7 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
             capture_output=True, text=True, timeout=60
         )
         if res.returncode != 0 or not (res.stdout or "").strip():
-            backup_model = "gemini-4-argon-high"
+            backup_model = "gemini-4-carbon-high"
             if (model or "").strip().lower() != backup_model:
                 res = subprocess.run(
                     [agy_path, "--print", prompt, f"--model={backup_model}", "--dangerously-skip-permissions"],

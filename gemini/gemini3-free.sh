@@ -46,7 +46,7 @@ GAME_ID=$2
 MESSAGE_ID=$3
 SPORT_MD=${4:-"MAJOR.md"}
 PIKKIT_FILE=${5:-}
-export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-gemini-4-carbon}"
+export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-gemini-4-neon-xhigh}"
 
 LOCAL_SPLITS_DIR="../todays_splits"
 LOCAL_FILES=()
@@ -143,14 +143,11 @@ if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
 
   normalize_agy_model() {
     case "$1" in
-      gemini-argon-4-high) echo "gemini-4-argon-high" ;;
-      gemini-argon-4-medium) echo "gemini-4-argon-medium" ;;
-      gemini-argon-4-low) echo "gemini-4-argon-low" ;;
-      gemini-argon-4) echo "gemini-4-argon" ;;
+      gemini-argon-4*|gemini-4-argon*) echo "gemini-4-carbon-high" ;;
       gemini-carbon-4-high) echo "gemini-4-carbon-high" ;;
       gemini-carbon-4-medium) echo "gemini-4-carbon-medium" ;;
       gemini-carbon-4-low) echo "gemini-4-carbon-low" ;;
-      gemini-carbon-4) echo "gemini-4-carbon" ;;
+      gemini-carbon-4) echo "gemini-4-carbon-high" ;;
       *) echo "$1" ;;
     esac
   }
@@ -167,16 +164,22 @@ if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
     fi
   }
 
-  AGY_MODEL="$(normalize_agy_model "${AGY_MODEL:-gemini-4-carbon}")"
-  AGY_EFFORT="${AGY_EFFORT:-medium}"
-  AGY_BACKUP_MODEL="$(normalize_agy_model "${AGY_BACKUP_MODEL:-gemini-4-argon-high}")"
-  AGY_SECOND_BACKUP_MODEL="$(normalize_agy_model "${AGY_SECOND_BACKUP_MODEL:-gemini-4-hydrogen-ultra}")"
+  AGY_MODEL="$(normalize_agy_model "${AGY_MODEL:-gemini-4-neon-xhigh}")"
+  AGY_EFFORT="${AGY_EFFORT:-xhigh}"
+  AGY_BACKUP_MODEL="$(normalize_agy_model "${AGY_BACKUP_MODEL:-gemini-4-carbon-high}")"
+  AGY_SECOND_BACKUP_MODEL="$(normalize_agy_model "${AGY_SECOND_BACKUP_MODEL:-gemini-4-hydrogen-high}")"
   AGY_PRIMARY_TIMEOUT="${AGY_PRIMARY_TIMEOUT:-420}"
   AGY_BACKUP_TIMEOUT="${AGY_BACKUP_TIMEOUT:-360}"
   USED_MODEL="$AGY_MODEL"
 
-  echo "Executing agy CLI runner with primary model '${AGY_MODEL}' (effort=${AGY_EFFORT}, timeout=${AGY_PRIMARY_TIMEOUT}s)..."
-  run_with_timeout $((AGY_PRIMARY_TIMEOUT + 15)) "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$AGY_MODEL" --effort="$AGY_EFFORT" --print-timeout="${AGY_PRIMARY_TIMEOUT}s" --dangerously-skip-permissions > answer_approval.html
+  PRIMARY_EFFORT_ARGS=()
+  case "$AGY_MODEL" in
+    *-low|*-medium|*-high|*-xhigh|*-max) ;;
+    *) PRIMARY_EFFORT_ARGS=(--effort="$AGY_EFFORT") ;;
+  esac
+
+  echo "Executing agy CLI runner with primary model '${AGY_MODEL}' (timeout=${AGY_PRIMARY_TIMEOUT}s)..."
+  run_with_timeout $((AGY_PRIMARY_TIMEOUT + 15)) "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$AGY_MODEL" "${PRIMARY_EFFORT_ARGS[@]}" --print-timeout="${AGY_PRIMARY_TIMEOUT}s" --dangerously-skip-permissions > answer_approval.html
   python_exit=$?
 
   if [ $python_exit -ne 0 ] || [ ! -s answer_approval.html ]; then

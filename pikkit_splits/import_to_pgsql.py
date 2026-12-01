@@ -118,12 +118,12 @@ def gemini_match_game(*args, **kwargs):
     txt = None
     llm_source = None
 
-    # 1) agy CLI method (gemini-4-carbon low effort, gemini-4-argon-high 1st backup)
+    # 1) agy CLI method (gemini-4-neon-xhigh primary, gemini-4-carbon-high 1st backup)
     agy_path = shutil.which("agy") or "/Users/joe/.local/bin/agy"
     if os.path.exists(agy_path):
         for model_args in (
-            ["--model=gemini-4-carbon", "--effort=low"],
-            ["--model=gemini-4-argon-high"],
+            ["--model=gemini-4-neon-xhigh"],
+            ["--model=gemini-4-carbon-high"],
         ):
             try:
                 res = subprocess.run(

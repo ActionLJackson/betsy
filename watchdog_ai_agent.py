@@ -4,7 +4,7 @@ watchdog_ai_agent.py
 
 Playbook-driven, Human-in-the-Loop AI triage & resolution subagent for `betsy_watchdog.py`.
 Powered by `agy --model=gemini-4-hydrogen-high` (with automatic fallback to
-`gemini-4-hydrogen-medium` / `gemini-4-carbon-medium`).
+`gemini-4-hydrogen-medium` / `gemini-4-neon-xhigh` / `gemini-4-carbon-high`).
 
 Key governance guarantees:
 1. **Ask Joe in `#betsy-watchfrog`**: When an actionable warning or anomaly is detected,
@@ -46,7 +46,7 @@ POST_SLACK_PY = REPO_DIR / "post_slack.py"
 
 EASTERN = ZoneInfo("America/New_York")
 PRIMARY_AI_MODEL = os.environ.get("WATCHDOG_AI_MODEL", "gemini-4-hydrogen-high")
-FALLBACK_AI_MODELS = ("gemini-4-hydrogen-medium", "gemini-4-carbon-medium")
+FALLBACK_AI_MODELS = ("gemini-4-hydrogen-medium", "gemini-4-neon-xhigh", "gemini-4-carbon-high")
 TRIAGE_COOLDOWN_SEC = int(os.environ.get("WATCHDOG_AI_COOLDOWN_SEC", "1800"))
 MAX_MEMORY_ENTRIES = 60
 
