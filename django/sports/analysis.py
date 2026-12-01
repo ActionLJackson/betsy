@@ -67,7 +67,7 @@ PROVIDERS = {
         "default_timeout": 1800,
     },
     "grok": {
-        "label": "Grok 4.6",
+        "label": "Grok 4.7",
         "directory": "grok",
         "script": "grok-4.5.sh",
         "timeout_env": "GROK_ANALYSIS_TIMEOUT",
@@ -110,7 +110,11 @@ def agy_execution_lock():
 def is_grok_disabled():
     if (REPO_DIR / ".grok_disabled").is_file():
         return True
-    return os.environ.get("ENABLE_GROK", "").strip().lower() not in ("1", "true", "yes")
+    if os.environ.get("DISABLE_GROK", "").strip().lower() in ("1", "true", "yes"):
+        return True
+    if os.environ.get("ENABLE_GROK", "").strip().lower() in ("0", "false", "no"):
+        return True
+    return False
 
 
 def set_grok_disabled(reason="429 / resources exhausted"):
@@ -1703,7 +1707,7 @@ def build_analysis_queue_model_correlation(days=30):
         'gemini': 'Gemini',
         'claude': 'Claude Opus 5.5',
         'gpt_oss': 'GPT-OSS 120B',
-        'grok': 'Grok 4.6',
+        'grok': 'Grok 4.7',
         'kimi': 'Kimi',
     }
 

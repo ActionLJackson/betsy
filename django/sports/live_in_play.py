@@ -49,7 +49,7 @@ MODEL_PROVIDERS = {
         "timeout": 900,
     },
     "grok_46": {
-        "label": "Grok 4.6",
+        "label": "Grok 4.7",
         "directory": "grok",
         "script": "grok-4.5.sh",
         "timeout": 1200,
@@ -411,7 +411,7 @@ def _execute_cli_model(provider, prompt, game_data=None):
         elif provider == "claude_fable":
             env["CLAUDE_MODEL"] = "claude-fable-5"
         elif provider == "grok_46":
-            env["GROK_MODEL"] = "grok-4.6"
+            env["GROK_MODEL"] = "grok-4.7"
 
         proc = subprocess.run(
             cmd,

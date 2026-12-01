@@ -203,7 +203,7 @@ class LiveInPlayAnalysis(models.Model):
         (PROVIDER_GEMINI_38, "Gemini 3.8"),
         (PROVIDER_GEMINI_4, "Gemini 4 (AGY)"),
         (PROVIDER_GPT_SOL_56, "GPT Sol 5.6"),
-        (PROVIDER_GROK_46, "Grok 4.6"),
+        (PROVIDER_GROK_46, "Grok 4.7"),
         (PROVIDER_GPT_OSS_120B, "GPT-OSS 120B"),
         (PROVIDER_DEEP_THINK, "Gemini Deep Think"),
     ]

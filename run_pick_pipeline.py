@@ -53,7 +53,7 @@ PROVIDER_LABELS = {
     "gemini": "Gemini",
     "gpt_oss": "GPT-OSS 120B",
     "claude": "Claude Opus 5.5",
-    "grok": "Grok 4.6",
+    "grok": "Grok 4.7",
     "kimi": "Kimi",
 }
 

@@ -9,7 +9,7 @@ import shutil
 
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
-DEFAULT_MODEL = "grok-4.6"
+DEFAULT_MODEL = "grok-4.7"
 
 PREDICTION_SCHEMA = {
     "type": "object",
@@ -149,19 +149,24 @@ def generate():
 
     full_input_prompt = system_prefix + input_text
 
-    DEFAULT_MODEL = "grok-4.6"
+    DEFAULT_MODEL = "grok-4.7"
     model = os.environ.get("GROK_MODEL", DEFAULT_MODEL)
 
-    cmd = [
-        grok_bin,
-        "-m", model,
-        "-p", full_input_prompt,
-        "--max-turns", "10",
-        "--permission-mode", "bypassPermissions",
-        "--always-approve",
-        "--output-format", "json",
-        "--no-memory"
-    ]
+    def _build_cmd(selected_model):
+        c = [grok_bin]
+        if selected_model:
+            c.extend(["-m", selected_model])
+        c.extend([
+            "-p", full_input_prompt,
+            "--max-turns", "10",
+            "--permission-mode", "bypassPermissions",
+            "--always-approve",
+            "--output-format", "json",
+            "--no-memory",
+        ])
+        return c
+
+    cmd = _build_cmd(model)
 
     print(f"[grok-fable] Sending request via Grok CLI to {model} (web search enabled, max turns 10)...", file=sys.stderr)
 
@@ -177,24 +182,46 @@ def generate():
         stderr = proc.stderr
     except subprocess.CalledProcessError as exc:
         err_combined = f"{exc.stdout or ''} {exc.stderr or ''} {exc}"
-        print(f"[grok-fable] ERROR: Grok CLI failed: {exc}", file=sys.stderr)
-        print(f"Stdout: {exc.stdout}", file=sys.stderr)
-        print(f"Stderr: {exc.stderr}", file=sys.stderr)
-        
-        # Check for 429 / resource exhaustion / credit exhaustion
         err_lower = err_combined.lower()
-        if any(marker in err_lower for marker in ("429", "resource_exhausted", "resourceexhausted", "rate limit", "credits", "quota", "balance", "too many requests")):
-            print("[grok-fable] Grok 429/Credits exhausted detected. Creating .grok_disabled marker file...", file=sys.stderr)
+        # If explicit model slug isn't recognized by the user's CLI proxy, retry once using CLI default model
+        if model and any(m in err_lower for m in ("unknown model", "model not found", "invalid model", "not available", "unsupported model")):
+            print(f"[grok-fable] Model '{model}' rejected by CLI; retrying with Grok CLI default model...", file=sys.stderr)
             try:
-                disabled_marker.write_text(
-                    f"Grok credits exhausted / 429 error occurred at {datetime.now().isoformat()}.\n"
-                    f"Error: {exc}\n\n"
-                    f"To re-enable Grok once credits are added, delete this file: rm .grok_disabled\n",
-                    encoding="utf-8"
+                proc = subprocess.run(
+                    _build_cmd(None),
+                    text=True,
+                    capture_output=True,
+                    timeout=1800,
+                    check=True,
                 )
-            except Exception as w_exc:
-                print(f"[grok-fable] Warning: Could not write .grok_disabled: {w_exc}", file=sys.stderr)
-        return 1
+                stdout = proc.stdout
+                stderr = proc.stderr
+            except subprocess.CalledProcessError as exc2:
+                exc = exc2
+                err_combined = f"{exc.stdout or ''} {exc.stderr or ''} {exc}"
+                err_lower = err_combined.lower()
+                stdout = None
+        else:
+            stdout = None
+
+        if stdout is None:
+            print(f"[grok-fable] ERROR: Grok CLI failed: {exc}", file=sys.stderr)
+            print(f"Stdout: {exc.stdout}", file=sys.stderr)
+            print(f"Stderr: {exc.stderr}", file=sys.stderr)
+
+            # Check for 429 / resource exhaustion / credit exhaustion
+            if any(marker in err_lower for marker in ("429", "resource_exhausted", "resourceexhausted", "rate limit", "credits", "quota", "balance", "too many requests")):
+                print("[grok-fable] Grok 429/Credits exhausted detected. Creating .grok_disabled marker file...", file=sys.stderr)
+                try:
+                    disabled_marker.write_text(
+                        f"Grok credits exhausted / 429 error occurred at {datetime.now().isoformat()}.\n"
+                        f"Error: {exc}\n\n"
+                        f"To re-enable Grok once credits are added, delete this file: rm .grok_disabled\n",
+                        encoding="utf-8"
+                    )
+                except Exception as w_exc:
+                    print(f"[grok-fable] Warning: Could not write .grok_disabled: {w_exc}", file=sys.stderr)
+            return 1
 
     final_text = ""
     try:

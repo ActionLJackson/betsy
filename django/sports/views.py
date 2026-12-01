@@ -3613,7 +3613,7 @@ def betsy_picks(request):
                     "text": txt,
                 })
 
-            for p_key, p_label in (("claude", "Claude Opus 5.5"), ("grok", "Grok 4.6")):
+            for p_key, p_label in (("claude", "Claude Opus 5.5"), ("grok", "Grok 4.7")):
                 att = attempts.get(p_key)
                 if att:
                     sc = att.score

@@ -67,3 +67,4 @@ openai/last_model_used.txt
 last_model_used.txt
 *.crx
 .playwright-mcp/
+.grok_disabled

@@ -167,7 +167,7 @@ Synthesize these model analyses according to your instructions. Output only clea
 
 def summarize_super_grok_fable(selection_text, model_data_list, average_score=None):
     """
-    Summarizes the handicap analyses from Grok 4.6 and Claude Fable 5.1
+    Summarizes the handicap analyses from Grok 4.7 and Claude Fable 5.1
     using Claude Fable with medium effort and no extra tools.
     """
     if not model_data_list:
@@ -190,7 +190,7 @@ def summarize_super_grok_fable(selection_text, model_data_list, average_score=No
 {avg_str}
 {chr(10).join(analyses_text)}
 
-You are Betsy AI Chief Sports Analyst. You are given the handicap analyses from Grok 4.6 and Claude Fable 5.1 for the pick above.
+You are Betsy AI Chief Sports Analyst. You are given the handicap analyses from Grok 4.7 and Claude Fable 5.1 for the pick above.
 Summarize the key insights, shared viewpoints, and sharp angles from these two models into 2-3 concise bullet points.
 Output ONLY bullet points starting with '• '. Do not include introductory or concluding remarks."""
 
@@ -248,7 +248,7 @@ def summarize_full_5_models(selection_text, model_data_list, average_score=None)
 {avg_str}
 {chr(10).join(analyses_text)}
 
-You are Betsy AI Chief Sports Analyst. You are given the handicap analyses from all 5 AI models (OpenAI, Gemini, GPT-OSS, Claude Fable 5.1, and Grok 4.6) for the pick above.
+You are Betsy AI Chief Sports Analyst. You are given the handicap analyses from all 5 AI models (OpenAI, Gemini, GPT-OSS, Claude Fable 5.1, and Grok 4.7) for the pick above.
 Synthesize all 5 models into a comprehensive 3-5 bullet point executive summary:
 - Pull out the highest-value insights, tactical matchup keys, and derivative value angles.
 - Highlight where the models are unanimous vs where key divergences occur.

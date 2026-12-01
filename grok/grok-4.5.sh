@@ -60,7 +60,7 @@ python3 grok-4.5.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 if [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)
-  perl -i -pe "print \"*== Grok 4.6: $GAME ===*\n\" if $. == 1" approval.md
+  perl -i -pe "print \"*== Grok 4.7: $GAME ===*\n\" if $. == 1" approval.md
   cp -f approval.md raw_response_${GAME_ID}.grok.txt
   mkdir -p ~/tmp/responses
   python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
