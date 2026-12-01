@@ -60,8 +60,8 @@ def set_betsy_picks_visible(visible: bool, persist: bool = True) -> bool:
 def user_role(request):
     """
     Exposes user role and permission flags to all Django templates.
-    Roles: FREE, VIP, ADMIN. Default: VIP for regular users.
-    User 'joe', staff, and superusers are ADMIN.
+    Roles: FREE, VIP, ADMIN.
+    Staff and superusers are ADMIN.
     """
     user = getattr(request, 'user', None)
     show_betsy_picks = is_betsy_picks_visible()
@@ -93,22 +93,21 @@ def user_role(request):
             'show_betsy_picks': show_betsy_picks,
         }
 
-    is_joe = user.username.lower() == 'joe'
-    default_role = 'ADMIN' if (user.is_superuser or user.is_staff or is_joe) else 'FREE'
+    default_role = 'ADMIN' if (user.is_superuser or user.is_staff) else 'FREE'
 
     try:
         profile, _ = UserProfile.objects.get_or_create(
             user=user,
             defaults={'role': default_role}
         )
-        if (is_joe or user.is_superuser or user.is_staff) and profile.role != 'ADMIN':
+        if (user.is_superuser or user.is_staff) and profile.role != 'ADMIN':
             profile.role = 'ADMIN'
             profile.save(update_fields=['role'])
         role_val = profile.role
     except Exception:
         role_val = default_role
 
-    raw_is_admin = user.is_superuser or user.is_staff or is_joe or role_val == 'ADMIN'
+    raw_is_admin = user.is_superuser or user.is_staff or role_val == 'ADMIN'
 
     # Support preview=vip, preview=free, preview=public_paid URL query parameter or path segments for admins
     preview = (request.GET.get('preview') or request.GET.get('view') or '').lower()

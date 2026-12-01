@@ -575,6 +575,5 @@ from django.dispatch import receiver
 @receiver(post_save, sender=settings.AUTH_USER_MODEL)
 def create_or_update_user_profile(sender, instance, created, **kwargs):
     if created:
-        is_joe = instance.username.lower() == 'joe'
-        role = 'ADMIN' if (instance.is_superuser or instance.is_staff or is_joe) else 'FREE'
+        role = 'ADMIN' if (instance.is_superuser or instance.is_staff) else 'FREE'
         UserProfile.objects.get_or_create(user=instance, defaults={'role': role})

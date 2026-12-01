@@ -135,16 +135,20 @@ def clamp_int(value, default, min_val=None, max_val=None):
 
 
 def signup(request):
+    from .middleware import is_reserved_username
     if request.user.is_authenticated:
         if is_public_paid_request(request):
             return redirect("betsy_picks")
         return redirect("board")
     if request.method == "POST":
         form = UserCreationForm(request.POST)
-        if form.is_valid():
+        raw_username = (request.POST.get("username") or "").strip()
+        if is_reserved_username(raw_username):
+            form.add_error("username", "This username is reserved and cannot be registered.")
+        elif form.is_valid():
             user = form.save()
             profile, _ = UserProfile.objects.get_or_create(user=user, defaults={'role': 'FREE'})
-            if profile.role != 'FREE' and not (user.is_superuser or user.is_staff or user.username.lower() == 'joe'):
+            if profile.role != 'FREE' and not (user.is_superuser or user.is_staff):
                 profile.role = 'FREE'
                 profile.save(update_fields=['role'])
             login(request, user, backend="django.contrib.auth.backends.ModelBackend")
@@ -245,9 +249,23 @@ def forgot_password(request):
                 | Q(profile__phone_number=identifier)
             ).first()
 
+            from .middleware import record_intelligent_login_failure
+            is_admin_acct = bool(
+                user and (
+                    user.is_superuser
+                    or user.is_staff
+                    or getattr(getattr(user, "profile", None), "role", None) == "ADMIN"
+                )
+            )
             if not user:
-                error = f"No account found matching '{identifier}'."
-            elif user.is_superuser or user.username.lower() == "joe":
+                request._betsy_guard_result = record_intelligent_login_failure(
+                    request, attempted_username=identifier, path=request.path
+                )
+                error = "If an eligible account matches that identifier, a verification code will be sent."
+            elif is_admin_acct:
+                request._betsy_guard_result = record_intelligent_login_failure(
+                    request, attempted_username=identifier, path=request.path
+                )
                 error = "Self-service password reset is disabled for administrator accounts."
             else:
                 prof = getattr(user, "profile", None)
@@ -323,7 +341,12 @@ def reset_password(request):
         return redirect("forgot_password")
 
     user = User.objects.filter(id=user_id).first()
-    if not user or user.is_superuser or user.username.lower() == "joe":
+    if (
+        not user
+        or user.is_superuser
+        or user.is_staff
+        or getattr(getattr(user, "profile", None), "role", None) == "ADMIN"
+    ):
         request.session.pop("reset_user_id", None)
         request.session.pop("reset_code_id", None)
         return redirect("forgot_password")
@@ -438,7 +461,7 @@ AI_THRESH_CHOICES = [
 def is_admin_user(user):
     if not user or not user.is_authenticated:
         return False
-    if user.is_superuser or user.is_staff or user.username.lower() == 'joe':
+    if user.is_superuser or user.is_staff:
         return True
     try:
         profile = UserProfile.objects.get(user=user)
@@ -475,7 +498,7 @@ def is_public_paid_request(request):
     user = getattr(request, 'user', None)
     raw_is_admin = False
     if user and user.is_authenticated:
-        raw_is_admin = user.is_superuser or user.is_staff or user.username.lower() == 'joe'
+        raw_is_admin = user.is_superuser or user.is_staff
     preview = (request.GET.get('preview') or request.GET.get('view') or '').lower()
     if raw_is_admin and (preview in ('public', 'public_paid', 'public-paid', 'free_paid', 'free-paid', 'freepaid') or '/public' in getattr(request, 'path', '')):
         return True
@@ -500,7 +523,7 @@ def is_free_user(user, request=None):
         preview = (request.GET.get('preview') or request.GET.get('view') or '').lower()
         if preview == 'free' or '/free' in request.path:
             return True
-    if user.is_superuser or user.is_staff or user.username.lower() == 'joe':
+    if user.is_superuser or user.is_staff:
         return False
     try:
         profile = getattr(user, 'profile', None)
@@ -524,7 +547,7 @@ def is_vip_user(user, request=None):
             return False
         if preview == 'vip' or '/vip' in request.path:
             return True
-    if user.is_superuser or user.is_staff or user.username.lower() == 'joe':
+    if user.is_superuser or user.is_staff:
         return True
     try:
         profile = getattr(user, 'profile', None)
@@ -1617,7 +1640,7 @@ def vsin_picks(request):
 
     limit = clamp_int(request.GET.get("limit", 200), 25, 500)
     selected_tab = (request.GET.get("tab") or "active").lower()
-    is_admin = request.user.is_superuser or request.user.is_staff or request.user.username.lower() == 'joe'
+    is_admin = request.user.is_superuser or request.user.is_staff
     if not is_admin:
         try:
             profile = UserProfile.objects.get(user=request.user)
@@ -9274,9 +9297,8 @@ def consensus_counts(sports_data_id, market):
 @login_required
 def user_management(request):
     user = request.user
-    is_joe = user.username.lower() == 'joe'
     profile = getattr(user, 'profile', None)
-    is_admin_user = user.is_superuser or user.is_staff or is_joe or (profile and profile.role == 'ADMIN')
+    is_admin_user = user.is_superuser or user.is_staff or (profile and profile.role == 'ADMIN')
 
     if not is_admin_user:
         messages.error(request, "Access denied. Admin privileges required.")
@@ -9287,7 +9309,7 @@ def user_management(request):
         target_user_id = request.POST.get("user_id")
         target_user = get_object_or_404(User, id=target_user_id)
 
-        is_target_protected = target_user.username.lower() == 'joe' or target_user.is_superuser
+        is_target_protected = target_user.is_superuser
 
         if action == "change_role":
             new_role = request.POST.get("role")
@@ -9364,7 +9386,7 @@ def user_management(request):
 
     for u in User.objects.all():
         p = all_profiles.get(u.id)
-        r = p.role if p else ('ADMIN' if (u.is_superuser or u.is_staff or u.username.lower() == 'joe') else 'FREE')
+        r = p.role if p else ('ADMIN' if (u.is_superuser or u.is_staff) else 'FREE')
         if r == 'ADMIN':
             admin_count += 1
         elif r == 'VIP':
@@ -9378,7 +9400,7 @@ def user_management(request):
     for u in users:
         p = all_profiles.get(u.id)
         if not p:
-            default_r = 'ADMIN' if (u.is_superuser or u.is_staff or u.username.lower() == 'joe') else 'FREE'
+            default_r = 'ADMIN' if (u.is_superuser or u.is_staff) else 'FREE'
             p, _ = UserProfile.objects.get_or_create(user=u, defaults={'role': default_r})
         u.role_val = p.role
         u.phone_number_val = p.phone_number or ''
