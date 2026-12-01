@@ -2751,8 +2751,8 @@ def update_live_scores(
     sync_all=False,
     no_agy=False,
     include_tomorrow=False,
-    agy_model="gemini-4-neon-medium",
-    agy_effort="medium",
+    agy_model="gemini-4-hydrogen-low",
+    agy_effort="low",
     check_yesterday=True,
 ):
     """
@@ -3606,8 +3606,8 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Perform search without saving changes to DB.")
     parser.add_argument("--pikkit", action="store_true", help="Fetch fresh Pikkit scores using stored pk_id values (no disk cache); skip other APIs and rows without IDs.")
     parser.add_argument("--no-agy", action="store_true", help="Disable agy CLI fallback.")
-    parser.add_argument("--agy-model", default="gemini-4-neon-medium", help="Model for agy CLI fallback (default: gemini-4-neon-medium).")
-    parser.add_argument("--agy-effort", default="medium", help="Effort for agy CLI fallback (default: medium).")
+    parser.add_argument("--agy-model", default="gemini-4-hydrogen-low", help="Model for agy CLI fallback (default: gemini-4-hydrogen-low).")
+    parser.add_argument("--agy-effort", default="low", help="Effort for agy CLI fallback (default: low).")
     args = parser.parse_args()
 
     now_est = datetime.datetime.now(ZoneInfo('America/New_York'))

@@ -853,21 +853,23 @@ def find_codex_binary():
 
 
 def search_codex_web_fallback(home, away, sport, target_date, conn=None, translations=None):
-    # Disabled: using agy CLI with gemini-4-carbon (low effort) exclusively
+    # Disabled: using agy CLI with gemini-4-hydrogen-low exclusively
     return None
 
 
 def _normalize_agy_model_and_effort(model: str, effort: str) -> tuple[str, str]:
-    eff = (effort or "medium").strip().lower()
-    raw = (model or "gemini-4-neon-medium").strip().lower()
+    eff = (effort or "low").strip().lower()
+    raw = (model or "gemini-4-hydrogen-low").strip().lower()
+    if raw in ("hydrogen", "gemini-4-hydrogen"):
+        return f"gemini-4-hydrogen-{eff}", eff
     if raw in ("neon", "gemini-4-neon"):
         return f"gemini-4-neon-{eff}", eff
-    return model or "gemini-4-neon-medium", eff
+    return model or "gemini-4-hydrogen-low", eff
 
 
-def search_agy_fallback(home, away, sport, target_date, conn=None, translations=None, model="gemini-4-neon-medium", effort="medium"):
+def search_agy_fallback(home, away, sport, target_date, conn=None, translations=None, model="gemini-4-hydrogen-low", effort="low"):
     """
-    Fallback using agy CLI (--model gemini-4-neon-medium --effort medium) to search the web ONLY
+    Fallback using agy CLI (--model gemini-4-hydrogen-low) to search the web ONLY
     for match association, canonical team names, and exact start time.
     Strictly forbidden from determining live scores. Runs ONE TIME per unassociated match.
     """
@@ -897,7 +899,9 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
         return None
 
     try:
-        cmd_primary = [agy_path, "--print", prompt, "--model", eff_model, "--effort", eff_effort, "--dangerously-skip-permissions"]
+        cmd_primary = [agy_path, "--print", prompt, "--model", eff_model, "--dangerously-skip-permissions"]
+        if not any(eff_model.lower().endswith(s) for s in ("-low", "-medium", "-high", "-xhigh", "-max")):
+            cmd_primary.extend(["--effort", eff_effort])
         res = subprocess.run(
             cmd_primary,
             capture_output=True, text=True, timeout=60
@@ -1346,8 +1350,8 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Preview matches without modifying database")
     parser.add_argument("--force", action="store_true", help="Update games even if time is not 00:00:00")
     parser.add_argument("--no-agy", action="store_true", help="Disable agy CLI fallback")
-    parser.add_argument("--agy-model", type=str, default="gemini-4-neon-medium", help="Model for agy CLI fallback (default: gemini-4-neon-medium)")
-    parser.add_argument("--agy-effort", type=str, default="medium", help="Reasoning effort for agy CLI fallback (default: medium)")
+    parser.add_argument("--agy-model", type=str, default="gemini-4-hydrogen-low", help="Model for agy CLI fallback (default: gemini-4-hydrogen-low)")
+    parser.add_argument("--agy-effort", type=str, default="low", help="Reasoning effort for agy CLI fallback (default: low)")
     args = parser.parse_args()
 
     load_dotenv('.env.local')

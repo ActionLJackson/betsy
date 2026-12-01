@@ -264,11 +264,11 @@ class PikkitScoresTests(unittest.TestCase):
             queried_sports = [c.args[3] for c in sofa_mock.call_args_list]
             self.assertEqual(queried_sports, ['TEN', 'SOC'])
 
-    def test_default_agy_model_is_neon_medium(self):
+    def test_default_agy_model_is_hydrogen_low(self):
         import inspect
         sig = inspect.signature(updater.update_live_scores)
-        self.assertEqual(sig.parameters['agy_model'].default, 'gemini-4-neon-medium')
-        self.assertEqual(sig.parameters['agy_effort'].default, 'medium')
+        self.assertEqual(sig.parameters['agy_model'].default, 'gemini-4-hydrogen-low')
+        self.assertEqual(sig.parameters['agy_effort'].default, 'low')
 
 
 if __name__ == '__main__':

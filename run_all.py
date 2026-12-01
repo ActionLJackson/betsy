@@ -674,9 +674,9 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         "--sync-all",
         "--today",
         "--agy-model",
-        "gemini-4-neon-medium",
+        "gemini-4-hydrogen-low",
         "--agy-effort",
-        "medium",
+        "low",
     ]
     if dry_run:
         sync_cmd.append("--dry-run")

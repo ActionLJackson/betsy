@@ -118,11 +118,11 @@ def gemini_match_game(*args, **kwargs):
     txt = None
     llm_source = None
 
-    # 1) agy CLI method (gemini-4-neon-xhigh primary, gemini-4-carbon-high 1st backup)
+    # 1) agy CLI method (gemini-4-hydrogen-low primary, gemini-4-carbon-high 1st backup)
     agy_path = shutil.which("agy") or "/Users/joe/.local/bin/agy"
     if os.path.exists(agy_path):
         for model_args in (
-            ["--model=gemini-4-neon-xhigh"],
+            ["--model=gemini-4-hydrogen-low"],
             ["--model=gemini-4-carbon-high"],
         ):
             try:

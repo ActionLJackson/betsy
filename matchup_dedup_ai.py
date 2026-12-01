@@ -329,7 +329,7 @@ def find_existing_matchup_interchangeable(
             mark_row_neutral_site(cur, r[0], sp)
             return row_to_dict(r), True
 
-    # 2. AI (`ayy` / `agy --model gemini-4-neon-medium --effort medium`) option disambiguation
+    # 2. AI (`ayy` / `agy --model gemini-4-hydrogen-low`) option disambiguation
     if not allow_ai or _AGY_CALLS_THIS_PROCESS >= _AGY_MAX_PER_PROCESS:
         return None, False
 
@@ -389,9 +389,7 @@ def find_existing_matchup_interchangeable(
             [
                 agy_bin,
                 "--model",
-                "gemini-4-neon-medium",
-                "--effort",
-                "medium",
+                "gemini-4-hydrogen-low",
                 "-p",
                 prompt,
                 "--dangerously-skip-permissions",

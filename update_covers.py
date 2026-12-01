@@ -770,7 +770,7 @@ def _disambiguate_covers_matchup_with_agy(
     candidates: List[Any],
 ) -> Tuple[Optional[Dict[str, Any]], bool]:
     """
-    Uses `agy --model gemini-4-neon-medium --effort medium` once per unique unmatched
+    Uses `agy --model gemini-4-hydrogen-low` once per unique unmatched
     Covers matchup to resolve confusing team/school names against unlinked `sports.data` rows,
     persisting learned aliases into `sports.team_translations` (`source='agy'`).
     """
@@ -829,9 +829,7 @@ def _disambiguate_covers_matchup_with_agy(
                 "--print",
                 prompt,
                 "--model",
-                "gemini-4-neon-medium",
-                "--effort",
-                "medium",
+                "gemini-4-hydrogen-low",
                 "--dangerously-skip-permissions",
             ],
             capture_output=True,
@@ -871,7 +869,7 @@ def _disambiguate_covers_matchup_with_agy(
                             pass
                 resolver._load_state()
                 print(
-                    f"  🤖 [Covers agy neon-medium] Linked '{raw_away} @ {raw_home}' -> "
+                    f"  🤖 [Covers agy hydrogen-low] Linked '{raw_away} @ {raw_home}' -> "
                     f"#{r[0]} '{db_away} @ {db_home}' (inverted={is_inv})"
                 )
                 return {

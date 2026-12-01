@@ -551,15 +551,17 @@ def match_picks(use_llm=True, days=1):
     llm_matched_count = 0
     today_str = str(datetime.now().date())
     if use_llm and remaining_unlinked:
-        print(f"\nStep 4: Running intelligent LLM matching via agy CLI (gemini-4-neon-medium, medium effort) on {len(remaining_unlinked)} unmatched past/current picks...")
+        print(f"\nStep 4: Running intelligent LLM matching via agy CLI (gemini-4-hydrogen-low) on {len(remaining_unlinked)} unmatched past/current picks...")
         proc_env = os.environ.copy()
         extra_paths = [os.path.expanduser("~/.local/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
         proc_env["PATH"] = ":".join(extra_paths) + ":" + proc_env.get("PATH", "")
 
         agy_path = shutil.which("agy", path=proc_env["PATH"]) or os.path.expanduser("~/.local/bin/agy")
-        raw_match_model = os.environ.get("AGY_MATCH_MODEL", "gemini-4-neon-medium").strip()
-        match_effort = os.environ.get("AGY_MATCH_EFFORT", "medium").strip().lower()
-        llm_model = f"gemini-4-neon-{match_effort}" if raw_match_model.lower() in ("neon", "gemini-4-neon") else raw_match_model
+        raw_match_model = os.environ.get("AGY_MATCH_MODEL", "gemini-4-hydrogen-low").strip()
+        match_effort = os.environ.get("AGY_MATCH_EFFORT", "low").strip().lower()
+        llm_model = f"gemini-4-hydrogen-{match_effort}" if raw_match_model.lower() in ("hydrogen", "gemini-4-hydrogen") else (
+            f"gemini-4-neon-{match_effort}" if raw_match_model.lower() in ("neon", "gemini-4-neon") else raw_match_model
+        )
         llm_backup_model = os.environ.get("AGY_MATCH_BACKUP_MODEL", "gemini-4-carbon-high")
         if "argon" in llm_backup_model.lower():
             llm_backup_model = "gemini-4-carbon-high"
@@ -600,7 +602,7 @@ def match_picks(use_llm=True, days=1):
             llm_source = None
             mgid = None
 
-            # agy CLI method (gemini-4-neon-medium primary, with gemini-4-carbon-high 1st backup)
+            # agy CLI method (gemini-4-hydrogen-low primary, with gemini-4-carbon-high 1st backup)
             if os.path.exists(agy_path):
                 for candidate_model in (llm_model, llm_backup_model):
                     if not candidate_model:
