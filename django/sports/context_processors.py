@@ -63,13 +63,19 @@ def user_role(request):
     Roles: FREE, VIP, ADMIN.
     Staff and superusers are ADMIN.
     """
+    from sports.middleware import extract_request_hostname, resolve_canonical_base_url
+
     user = getattr(request, 'user', None)
     show_betsy_picks = is_betsy_picks_visible()
     is_public_host = False
+    is_beta_host = False
+    site_base_url = resolve_canonical_base_url(request)
     try:
-        host = request.get_host().lower()
-        if host.startswith("public."):
+        host = extract_request_hostname(request)
+        if host.startswith("public"):
             is_public_host = True
+        elif host.startswith("beta"):
+            is_beta_host = True
     except Exception:
         pass
 
@@ -85,6 +91,8 @@ def user_role(request):
             'scrub_books': True,
             'header_search_query': header_search_query,
             'is_public_host': is_public_host,
+            'is_beta_host': is_beta_host,
+            'site_base_url': site_base_url,
             'is_vip_preview': False,
             'is_free_preview': False,
             'is_public_paid_preview': False,
@@ -175,6 +183,8 @@ def user_role(request):
         'scrub_books': bool((not is_vip) or is_public_paid or is_free),
         'header_search_query': header_search_query,
         'is_public_host': is_public_host,
+        'is_beta_host': is_beta_host,
+        'site_base_url': site_base_url,
         'is_vip_preview': is_vip_preview,
         'is_free_preview': is_free_preview,
         'is_public_paid_preview': is_public_paid_preview,

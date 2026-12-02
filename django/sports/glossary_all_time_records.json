@@ -121,7 +121,7 @@
       "wins": 128
     }
   },
-  "date_max": "2026-11-30",
+  "date_max": "2026-12-01",
   "date_min": "2021-01-01",
   "leaves": {
     "CBB_CompetitiveDog_Sharp": {
@@ -248,70 +248,18 @@
       "win_rate": 54.3,
       "wins": 246
     },
-    "CBB_EarlySeason_Inflated_Under": {
-      "by_market": {
-        "total": [
-          74,
-          68,
-          1
-        ]
-      },
-      "by_side": {
-        "under": [
-          74,
-          68,
-          1
-        ]
-      },
-      "losses": 68,
-      "mean_odds": "-110.0",
-      "net_units": -0.73,
-      "plays_count": 142,
-      "pushes": 1,
-      "record": "74W - 68L (1P)",
-      "roi": -0.5,
-      "short_record": "74\u201368",
-      "win_rate": 52.1,
-      "wins": 74
-    },
-    "CBB_Fade_PublicOver_Under": {
-      "by_market": {
-        "total": [
-          138,
-          131,
-          11
-        ]
-      },
-      "by_side": {
-        "under": [
-          138,
-          131,
-          11
-        ]
-      },
-      "losses": 131,
-      "mean_odds": "-110.0",
-      "net_units": -5.55,
-      "plays_count": 269,
-      "pushes": 11,
-      "record": "138W - 131L (11P)",
-      "roi": -2.1,
-      "short_record": "138\u2013131",
-      "win_rate": 51.3,
-      "wins": 138
-    },
     "CBB_MLSpillover_Spread": {
       "by_market": {
         "spread": [
           245,
-          205,
+          206,
           9
         ]
       },
       "by_side": {
         "away": [
           174,
-          145,
+          146,
           7
         ],
         "home": [
@@ -320,47 +268,16 @@
           2
         ]
       },
-      "losses": 205,
+      "losses": 206,
       "mean_odds": "-110.0",
-      "net_units": 17.73,
-      "plays_count": 450,
+      "net_units": 16.73,
+      "plays_count": 451,
       "pushes": 9,
-      "record": "245W - 205L (9P)",
-      "roi": 3.9,
-      "short_record": "245\u2013205",
-      "win_rate": 54.4,
+      "record": "245W - 206L (9P)",
+      "roi": 3.7,
+      "short_record": "245\u2013206",
+      "win_rate": 54.3,
       "wins": 245
-    },
-    "Dog": {
-      "by_market": {
-        "spread": [
-          53,
-          52,
-          18
-        ]
-      },
-      "by_side": {
-        "away": [
-          34,
-          36,
-          10
-        ],
-        "home": [
-          19,
-          16,
-          8
-        ]
-      },
-      "losses": 52,
-      "mean_odds": "-110.0",
-      "net_units": -3.82,
-      "plays_count": 105,
-      "pushes": 18,
-      "record": "53W - 52L (18P)",
-      "roi": -3.6,
-      "short_record": "53\u201352",
-      "win_rate": 50.5,
-      "wins": 53
     },
     "EUR_HomeDog_PublicFadeML": {
       "by_market": {
@@ -465,99 +382,6 @@
       "short_record": "54\u201329",
       "win_rate": 65.1,
       "wins": 54
-    },
-    "H10": {
-      "by_market": {
-        "spread": [
-          213,
-          206,
-          22
-        ]
-      },
-      "by_side": {
-        "away": [
-          103,
-          96,
-          13
-        ],
-        "home": [
-          110,
-          110,
-          9
-        ]
-      },
-      "losses": 206,
-      "mean_odds": "-110.0",
-      "net_units": -12.36,
-      "plays_count": 419,
-      "pushes": 22,
-      "record": "213W - 206L (22P)",
-      "roi": -3.0,
-      "short_record": "213\u2013206",
-      "win_rate": 50.8,
-      "wins": 213
-    },
-    "NbaFadeHealthFav": {
-      "by_market": {
-        "spread": [
-          94,
-          89,
-          1
-        ]
-      },
-      "by_side": {
-        "away": [
-          49,
-          48,
-          1
-        ],
-        "home": [
-          45,
-          41,
-          0
-        ]
-      },
-      "losses": 89,
-      "mean_odds": "-110.0",
-      "net_units": -3.55,
-      "plays_count": 183,
-      "pushes": 1,
-      "record": "94W - 89L (1P)",
-      "roi": -1.9,
-      "short_record": "94\u201389",
-      "win_rate": 51.4,
-      "wins": 94
-    },
-    "NbaHealthDog": {
-      "by_market": {
-        "spread": [
-          39,
-          42,
-          2
-        ]
-      },
-      "by_side": {
-        "away": [
-          23,
-          25,
-          0
-        ],
-        "home": [
-          16,
-          17,
-          2
-        ]
-      },
-      "losses": 42,
-      "mean_odds": "-110.0",
-      "net_units": -6.55,
-      "plays_count": 81,
-      "pushes": 2,
-      "record": "39W - 42L (2P)",
-      "roi": -8.1,
-      "short_record": "39\u201342",
-      "win_rate": 48.1,
-      "wins": 39
     },
     "NbaPreseasonGapLM": {
       "by_market": {
@@ -826,37 +650,6 @@
       "short_record": "60\u201333",
       "win_rate": 64.5,
       "wins": 60
-    },
-    "PP_Spread_DKConfirm": {
-      "by_market": {
-        "spread": [
-          23,
-          29,
-          1
-        ]
-      },
-      "by_side": {
-        "away": [
-          12,
-          19,
-          1
-        ],
-        "home": [
-          11,
-          10,
-          0
-        ]
-      },
-      "losses": 29,
-      "mean_odds": "-110.0",
-      "net_units": -8.09,
-      "plays_count": 52,
-      "pushes": 1,
-      "record": "23W - 29L (1P)",
-      "roi": -15.6,
-      "short_record": "23\u201329",
-      "win_rate": 44.2,
-      "wins": 23
     },
     "PP_Spread_FadeSteam": {
       "by_market": {
@@ -1220,57 +1013,6 @@
       "win_rate": 61.8,
       "wins": 68
     },
-    "public_fade": {
-      "by_market": {
-        "moneyline": [
-          363,
-          552,
-          3
-        ],
-        "spread": [
-          472,
-          494,
-          13
-        ],
-        "total": [
-          256,
-          232,
-          7
-        ]
-      },
-      "by_side": {
-        "away": [
-          510,
-          615,
-          9
-        ],
-        "home": [
-          325,
-          431,
-          7
-        ],
-        "over": [
-          80,
-          73,
-          4
-        ],
-        "under": [
-          176,
-          159,
-          3
-        ]
-      },
-      "losses": 1278,
-      "mean_odds": "+63.5",
-      "net_units": -18.33,
-      "plays_count": 2369,
-      "pushes": 23,
-      "record": "1091W - 1278L (23P)",
-      "roi": -0.8,
-      "short_record": "1091\u20131278",
-      "win_rate": 46.1,
-      "wins": 1091
-    },
     "sharp_steam": {
       "by_market": {
         "moneyline": [
@@ -1320,16 +1062,16 @@
   },
   "sections": {
     "cbb": {
-      "losses": 665,
+      "losses": 467,
       "mean_odds": "-110.0",
-      "net_units": 55.91,
-      "plays_count": 1458,
-      "pushes": 37,
-      "record": "793W - 665L (37P)",
-      "roi": 3.8,
-      "short_record": "793\u2013665",
-      "win_rate": 54.4,
-      "wins": 793
+      "net_units": 61.19,
+      "plays_count": 1048,
+      "pushes": 25,
+      "record": "581W - 467L (25P)",
+      "roi": 5.8,
+      "short_record": "581\u2013467",
+      "win_rate": 55.4,
+      "wins": 581
     },
     "euro": {
       "losses": 66,
@@ -1344,28 +1086,28 @@
       "wins": 107
     },
     "health": {
-      "losses": 566,
+      "losses": 177,
       "mean_odds": "-110.0",
-      "net_units": -6.01,
-      "plays_count": 1182,
-      "pushes": 59,
-      "record": "616W - 566L (59P)",
-      "roi": -0.5,
-      "short_record": "616\u2013566",
-      "win_rate": 52.1,
-      "wins": 616
+      "net_units": 20.27,
+      "plays_count": 394,
+      "pushes": 16,
+      "record": "217W - 177L (16P)",
+      "roi": 5.1,
+      "short_record": "217\u2013177",
+      "win_rate": 55.1,
+      "wins": 217
     },
     "multi_sport": {
-      "losses": 1331,
+      "losses": 53,
       "mean_odds": "-110.0",
-      "net_units": 1.8,
-      "plays_count": 2515,
-      "pushes": 24,
-      "record": "1184W - 1331L (24P)",
-      "roi": 0.1,
-      "short_record": "1184\u20131331",
-      "win_rate": 47.1,
-      "wins": 1184
+      "net_units": 20.13,
+      "plays_count": 146,
+      "pushes": 1,
+      "record": "93W - 53L (1P)",
+      "roi": 13.8,
+      "short_record": "93\u201353",
+      "win_rate": 63.7,
+      "wins": 93
     },
     "nba_pre": {
       "losses": 30,
@@ -1380,16 +1122,16 @@
       "wins": 55
     },
     "pp": {
-      "losses": 492,
+      "losses": 463,
       "mean_odds": "-110.0",
-      "net_units": 191.64,
-      "plays_count": 1244,
-      "pushes": 24,
-      "record": "752W - 492L (24P)",
-      "roi": 15.4,
-      "short_record": "752\u2013492",
-      "win_rate": 60.5,
-      "wins": 752
+      "net_units": 199.73,
+      "plays_count": 1192,
+      "pushes": 23,
+      "record": "729W - 463L (23P)",
+      "roi": 16.8,
+      "short_record": "729\u2013463",
+      "win_rate": 61.2,
+      "wins": 729
     },
     "tennis": {
       "losses": 424,
@@ -1404,8 +1146,8 @@
       "wins": 744
     }
   },
-  "total_games_audited": 85377,
-  "total_us_markets_audited": 97377,
-  "updated_at": "2026-12-01 12:08:43 EST",
+  "total_games_audited": 85378,
+  "total_us_markets_audited": 97380,
+  "updated_at": "2026-12-01 13:28:51 EST",
   "updated_date_label": "Dec 1, 2026"
 }

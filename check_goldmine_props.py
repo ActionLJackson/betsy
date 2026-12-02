@@ -538,7 +538,7 @@ def scan_live_goldmine_props(
                     if cand.get("ai_summary"):
                         msg_lines.append(f"   • *AI Synthesis*: {cand['ai_summary']}")
 
-                msg_lines.append(f"• *Board Link*: https://betsy.gpt-bet.com/betsy/games/{gid}/")
+                msg_lines.append(f"• *Board Link*: https://gpt-bet.com/betsy/games/{gid}/")
                 msg = "\n".join(msg_lines)
 
                 print(msg)

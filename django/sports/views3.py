@@ -216,7 +216,7 @@ def send_sms_code(phone_number, code_str, carrier="google_voice"):
         send_mail(
             subject="",
             message=f"Your Betsy Board verification code is: {code_str}",
-            from_email="noreply@betsy.gpt-bet.com",
+            from_email="noreply@gpt-bet.com",
             recipient_list=[gateway_email],
             fail_silently=True,
         )
@@ -302,7 +302,7 @@ def forgot_password(request):
                             send_mail(
                                 subject="Betsy Board Password Reset Code",
                                 message=f"Hello {user.username},\n\nYour 6-digit password reset verification code is: {code_str}\n\nThis code will expire in 15 minutes.",
-                                from_email="noreply@betsy.gpt-bet.com",
+                                from_email="noreply@gpt-bet.com",
                                 recipient_list=[saved_email],
                                 fail_silently=True,
                             )
@@ -8960,8 +8960,9 @@ def post_analysis_to_slack(request, snapshot_id):
         except Exception:
             pass
 
+    from .middleware import resolve_canonical_base_url
     username = request.user.get_username() if request.user and request.user.is_authenticated else "user"
-    base_url = request.build_absolute_uri("/").rstrip("/")
+    base_url = resolve_canonical_base_url(request)
 
     try:
         post_manual_analysis_to_slack(
@@ -9007,8 +9008,9 @@ def post_live_in_play_to_slack(request, analysis_id):
         except Exception:
             pass
 
+    from .middleware import resolve_canonical_base_url
     username = request.user.get_username() if request.user and request.user.is_authenticated else "user"
-    base_url = request.build_absolute_uri("/").rstrip("/")
+    base_url = resolve_canonical_base_url(request)
 
     try:
         post_live_analysis_to_slack(

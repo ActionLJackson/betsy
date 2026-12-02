@@ -143,31 +143,41 @@ def slack_escape(value):
     return "".join(parts)
 
 
+def normalize_gpt_bet_links(value):
+    """
+    Rewrites legacy `http(s)://betsy.gpt-bet.com` hyperlinks to `https://gpt-bet.com`,
+    while leaving `public*` and `beta*` `.gpt-bet.com` subdomain URLs untouched.
+    """
+    if not value or not isinstance(value, str):
+        return value
+    return re.sub(r"https?://betsy\.gpt-bet\.com\b", "https://gpt-bet.com", value, flags=re.I)
+
+
 def format_threshold_link(threshold_val):
     if not threshold_val:
         return ""
-    val = str(threshold_val).strip()
+    val = normalize_gpt_bet_links(str(threshold_val).strip())
     if "<http" in val:
         return val
     m_nhl_dt = re.search(r"\bNHL[-_\s]*(?:Live[-_\s]*)?DT[-_\s]*(\d+)\b", val, re.I)
     if m_nhl_dt:
         dt_num = m_nhl_dt.group(1)
-        link = f"<https://betsy.gpt-bet.com/betsy/live-shot-quality/glossary/#nhl-dt-{dt_num}|NHL-DT-{dt_num}>"
+        link = f"<https://gpt-bet.com/betsy/live-shot-quality/glossary/#nhl-dt-{dt_num}|NHL-DT-{dt_num}>"
         return (val[:m_nhl_dt.start()] + link + val[m_nhl_dt.end():]).strip()
     m_nba_sq = re.search(r"\b(?:NBA\s+Shot\s+Quality(?:\s+&\s+Starter\s+Rotation)?(?:\s+Model)?|Shot\s+Quality\s+&\s+Starter\s+Rotation\s+Model)\b", val, re.I)
     if m_nba_sq:
         label = m_nba_sq.group(0)
-        link = f"<https://betsy.gpt-bet.com/betsy/live-shot-quality/glossary/#nba-shot-quality-live|{label}>"
+        link = f"<https://gpt-bet.com/betsy/live-shot-quality/glossary/#nba-shot-quality-live|{label}>"
         return (val[:m_nba_sq.start()] + link + val[m_nba_sq.end():]).strip()
     m_leaf = re.search(r"(?:Decision Tree\s*\(\s*Leaf\s*(\d+)\s*\)|Decision Tree\s*Leaf\s*(\d+)|Leaf\s*(\d+))", val, re.I)
     if m_leaf:
         leaf_num = m_leaf.group(1) or m_leaf.group(2) or m_leaf.group(3)
-        link = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#decision-trees|Decision Tree (Leaf {leaf_num})>"
+        link = f"<https://gpt-bet.com/betsy/decision-tree/glossary#decision-trees|Decision Tree (Leaf {leaf_num})>"
         return (val[:m_leaf.start()] + link + val[m_leaf.end():]).strip()
     m_tennis = re.search(r"(?:Tennis\s*(?:Decision Tree\s*)?(?:Rule|DT)\s*(\d+)|Tennis\s*Rule\s*(\d+)|Rule\s*(\d+))", val, re.I)
     if m_tennis:
         rule_num = m_tennis.group(1) or m_tennis.group(2) or m_tennis.group(3)
-        link = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#tennis-decision-tree|Tennis Decision Tree (Rule {rule_num})>"
+        link = f"<https://gpt-bet.com/betsy/decision-tree/glossary#tennis-decision-tree|Tennis Decision Tree (Rule {rule_num})>"
         return (val[:m_tennis.start()] + link + val[m_tennis.end():]).strip()
     return val
 
@@ -1339,15 +1349,15 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
     )
 
     if is_in_vsin_ai_sorted or pick.get("underdog_url"):
-        raw_url = pick.get("url") or "https://betsy.gpt-bet.com/betsy/vsin/"
+        raw_url = normalize_gpt_bet_links(pick.get("url") or "https://gpt-bet.com/betsy/vsin/")
         base_no_hash = raw_url.split("#", 1)[0]
         argon_url = raw_url if "#" in raw_url else f"{base_no_hash}#handicap-conversation-section"
 
-        underdog_url = pick.get("underdog_url")
+        underdog_url = normalize_gpt_bet_links(pick.get("underdog_url"))
         if not underdog_url:
             m_vsin = re.search(r"/vsin/(\d+)/analysis", base_no_hash)
             if m_vsin:
-                underdog_url = f"https://betsy.gpt-bet.com/betsy/underdog-bet/{m_vsin.group(1)}/"
+                underdog_url = f"https://gpt-bet.com/betsy/underdog-bet/{m_vsin.group(1)}/"
             else:
                 underdog_url = get_underdog_sport_fallback_url(pick.get("sport"))
 
@@ -1371,7 +1381,7 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
             "action_id": f"open_underdog_{mid}",
         })
     elif is_live_in_play or is_live_betting_opportunity or is_in_betsy_live or pick.get("original_url"):
-        raw_url = pick.get("url") or "https://betsy.gpt-bet.com/betsy/"
+        raw_url = normalize_gpt_bet_links(pick.get("url") or "https://gpt-bet.com/betsy/")
         live_url = raw_url if "#" in raw_url else f"{raw_url}#live-in-play-section"
 
         elements.append({
@@ -1388,7 +1398,8 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
             "action_id": f"open_covers_{mid}",
         })
         if pick.get("original_url"):
-            orig_clean = re.sub(r"([?&])autorun=live(&?)", lambda m: m.group(1) if m.group(2) else "", pick["original_url"])
+            orig_clean = normalize_gpt_bet_links(pick["original_url"])
+            orig_clean = re.sub(r"([?&])autorun=live(&?)", lambda m: m.group(1) if m.group(2) else "", orig_clean)
             orig_clean = orig_clean.replace("?&", "?").rstrip("?&")
             elements.append({
                 "type": "button",
@@ -1401,7 +1412,7 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
             elements.append({
                 "type": "button",
                 "text": {"type": "plain_text", "text": "💬 Open Model Analysis", "emoji": True},
-                "url": pick["url"],
+                "url": normalize_gpt_bet_links(pick["url"]),
                 "action_id": f"view_analysis_{mid}",
                 "style": "primary",
             })
@@ -1777,8 +1788,8 @@ def build_alert_blocks(message, channel_name=None):
                     "elements": [
                         mrkdwn(
                             ":live: *LIVE INTERMISSION / HALFTIME PLAY* • "
-                            "<https://betsy.gpt-bet.com/betsy/live-shot-quality/glossary/#shot-quality-methodology|🎯 How Shot Quality (xG_adj & xFG) Works & Data Provenance> • "
-                            "<https://betsy.gpt-bet.com/betsy/live-shot-quality/glossary/#nhl-intermission-decision-trees|🔒 Pro+ Live D-Tree & KNN Glossary> :live:"
+                            "<https://gpt-bet.com/betsy/live-shot-quality/glossary/#shot-quality-methodology|🎯 How Shot Quality (xG_adj & xFG) Works & Data Provenance> • "
+                            "<https://gpt-bet.com/betsy/live-shot-quality/glossary/#nhl-intermission-decision-trees|🔒 Pro+ Live D-Tree & KNN Glossary> :live:"
                         )
                     ],
                 })

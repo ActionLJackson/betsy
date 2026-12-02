@@ -738,6 +738,13 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sicscore_gametime.py")],
             "log": "update_sicscore_gametime.log",
         },
+        {
+            "name": "Slack Alert Check/X Result Reaction Sync",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "morning_alert_summary.py"), "--react-only"]
+            + (["--dry-run"] if dry_run else []),
+            "log": "morning_alert_summary.log",
+            "timeout": 90,
+        },
     ])
 
     # Local Mac Studio-only non-replicated research tracker (2h -> T-0, all volumes + sharp books).

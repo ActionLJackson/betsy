@@ -791,7 +791,7 @@ def scan_live_propawinnabaego(
                         f"   • *Matchup / Pace / Motivation*: {q['ai_rationale']}"
                     )
 
-                msg_lines.append(f"• *Board Link*: https://betsy.gpt-bet.com/betsy/games/{gid}/")
+                msg_lines.append(f"• *Board Link*: https://gpt-bet.com/betsy/games/{gid}/")
                 msg = "\n".join(msg_lines)
                 print(msg)
 

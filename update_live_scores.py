@@ -2189,7 +2189,7 @@ def _fmt_spread(line_val, juice_val=None):
     return f"{s_str} ({j_str})" if j_str else s_str
 
 
-def build_live_opportunity_slack_message(opp, live_odds=None, gid=None, rot=None, game_date=None, base_url="https://betsy.gpt-bet.com"):
+def build_live_opportunity_slack_message(opp, live_odds=None, gid=None, rot=None, game_date=None, base_url="https://gpt-bet.com"):
     """
     Builds the Slack alert message string for #betsy-live compatible with post_slack.py --alert.
     """

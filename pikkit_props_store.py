@@ -1406,7 +1406,7 @@ def upsert_qualifying_prop_to_temp_picks(
     return canon_mid
 
 
-GOLDEN_PROP_CI_GLOSSARY_URL = "https://betsy.gpt-bet.com/betsy/decision-tree/glossary/#prop-ability-ci"
+GOLDEN_PROP_CI_GLOSSARY_URL = "https://gpt-bet.com/betsy/decision-tree/glossary/#prop-ability-ci"
 
 
 def refresh_pikkit_props_for_games(conn, sports_data_ids: List[int], sync_days: int = 7) -> Dict[str, Any]:

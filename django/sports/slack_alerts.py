@@ -219,7 +219,7 @@ def build_second_half_alert_blocks(snapshot, game):
     error_msg = getattr(snapshot, "second_half_deep_think_error", "")
     detail_root = os.environ.get(
         "BETSY_ANALYSIS_BASE_URL",
-        "https://betsy.gpt-bet.com/betsy/analysis",
+        "https://gpt-bet.com/betsy/analysis",
     ).rstrip("/")
     detail_url = f"{detail_root}/{snapshot.pk}"
 

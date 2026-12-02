@@ -486,7 +486,7 @@ def _collect_lightsail_or_local_services() -> list[dict]:
     items = []
     if shutil.which("systemctl"):
         for unit, desc in (
-            ("betsy-web", "Lightsail Gunicorn WSGI (betsy.gpt-bet.com)"),
+            ("betsy-web", "Lightsail Gunicorn WSGI (gpt-bet.com)"),
             ("betsy-tunnel", "Cloudflare Tunnel (betsy-app)"),
             ("postgresql", "PostgreSQL 16 Logical Replica"),
             ("cron", "Lightsail Cron Daemon (5m Watchdog)"),

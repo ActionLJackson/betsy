@@ -17,7 +17,7 @@ while true; do
     -o StrictHostKeyChecking=no \
     -o "ProxyCommand=/opt/homebrew/bin/cloudflared access ssh --hostname %h" \
     -i "$HOME/.ssh/id_rsa" \
-    ubuntu@ssh.gpt-bet.com \
+    ubuntu@betsy-ssh.gpt-bet.com \
     "sudo fuser -k ${TUNNEL_PORT}/tcp ${OPS_TUNNEL_PORT}/tcp 2>/dev/null || true" >/dev/null 2>&1 || true
   sleep 1
 
@@ -33,7 +33,7 @@ while true; do
     -i "$HOME/.ssh/id_rsa" \
     -R "127.0.0.1:${TUNNEL_PORT}:127.0.0.1:5432" \
     -R "127.0.0.1:${OPS_TUNNEL_PORT}:127.0.0.1:8001" \
-    ubuntu@ssh.gpt-bet.com >> "$LOG_FILE" 2>&1
+    ubuntu@betsy-ssh.gpt-bet.com >> "$LOG_FILE" 2>&1
 
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] Tunnel exited; reconnecting in 3s..." >> "$LOG_FILE"
   sleep 3

@@ -283,52 +283,75 @@ def evaluate_row_active_rules(r):
     if mkt in ("team_total", "tt") and sp != "NFL":
         return False, "Non-NFL Team Total cut (Rule A2)"
 
+    relax_keys = set()
+    eff_ai_floor = 7.11
+    try:
+        from sport_auto_rules import check_sport_override_gates
+        ov_dec, ov_reason, ov_cfg = check_sport_override_gates(
+            sport=sp,
+            market=mkt,
+            avg_score=avg_sc,
+            openai_sc=oai,
+            gemini_sc=gem,
+            m_gap=m_gap,
+            avg_gap_per_src=avg_gap_src,
+            oriented_lm=lm,
+            vol=r.get("vol"),
+        )
+        if ov_dec is False:
+            return False, ov_reason
+        relax_keys = set(ov_cfg.get("relax_keys") or [])
+        if ov_cfg.get("ai_floor") is not None:
+            eff_ai_floor = float(ov_cfg["ai_floor"])
+    except Exception:
+        pass
+
     # B1: Soccer (#world-cup) -> Side Gap < 35 and LM < +2.0% (bypasses AI gate)
     if sp == "SOC":
-        if mkt in ("spread", "moneyline") and m_gap >= 35.0:
+        if "soc_gap_35" not in relax_keys and mkt in ("spread", "moneyline") and m_gap >= 35.0:
             return False, f"SOC {mkt} gap {m_gap:.1f} >= 35 (Rule B1)"
-        if lm >= 2.0:
+        if "soc_steam_2" not in relax_keys and lm >= 2.0:
             return False, f"SOC steam LM {lm:+.1f}% >= +2% (Rule B1)"
         return True, "Kept (SOC sweet-spot)"
 
     # Global A1: GPT-OSS Solo-Carry Guard (require Avg(OpenAI, Gemini) >= 7.0 when both present)
     og_avg = ((float(oai) + float(gem)) / 2.0) if (oai is not None and gem is not None) else None
-    if og_avg is not None and og_avg < 7.0:
+    if "og_avg_70" not in relax_keys and og_avg is not None and og_avg < 7.0:
         return False, f"OAI+Gem avg {og_avg:.2f} < 7.00 (Rule A1 GPT-OSS solo-carry)"
 
     if sp == "NHL":
-        if mkt not in ("moneyline", "total"):
+        if "nhl_spread" not in relax_keys and mkt not in ("moneyline", "total"):
             return False, f"NHL {mkt} cut (Rule B2 ML/Total only)"
-        if avg_sc is not None and avg_sc >= 7.11:
+        if avg_sc is not None and avg_sc >= eff_ai_floor:
             return True, "Kept (NHL ML/Total)"
-        return False, f"NHL AI {avg_sc} < 7.11"
+        return False, f"NHL AI {avg_sc} < {eff_ai_floor:.2f}"
 
     if sp == "NFL":
-        if mkt == "moneyline":
+        if "nfl_moneyline" not in relax_keys and mkt == "moneyline":
             return False, "NFL Moneyline cut (Rule B3 Spread/Total/TT)"
-        if (avg_sc is not None and avg_sc >= 7.11) or (avg_gap_src >= 20.0 and og_avg is not None and og_avg >= 7.0):
+        if (avg_sc is not None and avg_sc >= eff_ai_floor) or (avg_gap_src >= 20.0 and og_avg is not None and og_avg >= 7.0):
             return True, "Kept (NFL Spread/Total/TT)"
-        return False, f"NFL AI {avg_sc} < 7.11 & AvgGap/Src {avg_gap_src:.1f} < 20"
+        return False, f"NFL AI {avg_sc} < {eff_ai_floor:.2f} & AvgGap/Src {avg_gap_src:.1f} < 20"
 
     if sp == "CFB":
         if mkt not in ("spread", "total"):
             return False, f"CFB {mkt} cut (Rule B4)"
-        if lm < 0.0:
+        if "cfb_neg_rlm" not in relax_keys and lm < 0.0:
             return False, f"CFB RLM {lm:+.1f}% < 0% cut (Rule B4)"
-        if avg_sc is not None and avg_sc >= 7.11:
+        if avg_sc is not None and avg_sc >= eff_ai_floor:
             return True, "Kept (CFB Spread/Total + LM >= 0%)"
-        return False, f"CFB AI {avg_sc} < 7.11"
+        return False, f"CFB AI {avg_sc} < {eff_ai_floor:.2f}"
 
     if sp == "NBA":
-        if avg_sc is None or avg_sc < 7.11:
-            return False, f"NBA AI {avg_sc} < 7.11"
-        if (gem is not None and float(gem) >= 7.5) or avg_gap_src >= 20.0 or gem is None:
+        if avg_sc is None or avg_sc < eff_ai_floor:
+            return False, f"NBA AI {avg_sc} < {eff_ai_floor:.2f}"
+        if "nba_gem_75" in relax_keys or (gem is not None and float(gem) >= 7.5) or avg_gap_src >= 20.0 or gem is None:
             return True, "Kept (NBA Gem>=7.5 or AvgGap/Src>=20)"
         return False, f"NBA low-gap ({avg_gap_src:.1f}) & Gem {gem} < 7.5 (Rule B4)"
 
-    if avg_sc is not None and avg_sc >= 7.11:
-        return True, f"Kept ({sp} AI >= 7.11)"
-    return False, f"{sp} AI {avg_sc} < 7.11"
+    if avg_sc is not None and avg_sc >= eff_ai_floor:
+        return True, f"Kept ({sp} AI >= {eff_ai_floor:.2f})"
+    return False, f"{sp} AI {avg_sc} < {eff_ai_floor:.2f}"
 
 
 def load_summary_state():
@@ -609,6 +632,7 @@ def fetch_historical_alert_records(lookback_days=95):
 
         rec_item = {
             "gid": gid,
+            "snap_id": str(snap.id) if getattr(snap, "id", None) else None,
             "sport": sport,
             "soc_category": soc_cat,
             "date": g_date,
@@ -642,14 +666,7 @@ def fetch_historical_alert_records(lookback_days=95):
         passes_active, active_reason = evaluate_row_active_rules(rec_item)
         rec_item["passes_active_rules"] = passes_active
         rec_item["active_rule_reason"] = active_reason
-        rec_item["in_sport_channel"] = (
-            passes_active
-            if sport == "SOC"
-            else (
-                any("H10" in str(t) for t in trigs)
-                or (avg_score is not None and avg_score >= 7.11)
-            )
-        )
+        rec_item["in_sport_channel"] = passes_active
         records.append(rec_item)
 
     return records
@@ -866,7 +883,7 @@ def build_soccer_category_breakdown(sport_rows, target_date):
     return "\n".join(bullet_lines), "\n".join(t_lines)
 
 
-def compute_orthogonal_subsets(sport_rows, target_date, lookback_days=90):
+def compute_orthogonal_subsets(sport_rows, target_date, lookback_days=45):
     """
     Evaluates post-facto subsets on variables NOT part of the initial decision tree trigger
     (posted average gap, single model scores, volume, line movement / RLM, market type).
@@ -1094,164 +1111,147 @@ Formatting rules:
     return "\n".join(fallback_bullets) if fallback_bullets else "• Historical subset review completed."
 
 
-def build_sport_slack_payload(sport, target_date, sport_rows):
+def _fmt_compact_units(u: float) -> str:
+    if abs(u - round(u)) < 0.02:
+        return f"{int(round(u)):+d}u"
+    return f"{u:+.2f}u"
+
+
+def build_sport_slack_payload(
+    sport,
+    target_date,
+    sport_rows,
+    dry_run=False,
+    overrides_path=None,
+    streak_path=None,
+):
     """
-    Constructs the Slack text and Block Kit blocks for a sport's morning summary.
+    Constructs a concise, table-free morning summary for a sport channel:
+    - Reports strictly on the plays posted to the sport channel (no confusing Triggered vs Channel split).
+    - Does not re-list individual games (the bot reacts ✅ / ❌ directly on each alert card).
+    - If 0 channel alerts yesterday, returns empty text UNLESS ignoring a blocked criteria X again
+      cost the channel a >= +5.0u night.
+    - Evaluates general trends on a 45-day sliding window; repeating the same suggested rule change
+      3x in a row automatically incorporates it into `sport_rule_overrides.json`.
     """
-    yest_rows = [r for r in sport_rows if r["date"] == target_date]
-    yest_ch_rows = [r for r in yest_rows if _row_passes_active(r)]
-
-    yest_all_stats = compute_stats(yest_rows)
-    yest_ch_stats = compute_stats(yest_ch_rows)
-
-    table_str, _ = build_threshold_table(sport_rows, target_date)
-    rule_verif_text, _ = build_active_rule_verification_summary(sport, sport_rows, target_date)
-
-    soc_cat_bullets, soc_cat_table = ("", "")
-    if sport == "SOC":
-        soc_cat_bullets, soc_cat_table = build_soccer_category_breakdown(sport_rows, target_date)
-
-    baseline_90, ch_baseline_90, ortho_results = compute_orthogonal_subsets(sport_rows, target_date, lookback_days=90)
-    argon_review = generate_agy_argon_review(
-        sport,
-        yest_rows,
-        table_str,
-        baseline_90,
-        ch_baseline_90,
-        ortho_results,
-        rule_verification_text=rule_verif_text,
-        soccer_category_text=f"{soc_cat_bullets}\n\n{soc_cat_table}" if sport == "SOC" else "",
+    from sport_auto_rules import (
+        DEFAULT_OVERRIDES_FILE,
+        DEFAULT_STREAK_FILE,
+        SLIDING_WINDOW_DAYS,
+        detect_missed_5u_night,
+        evaluate_45d_suggestions_and_streak,
     )
 
-    date_str = target_date.strftime("%b %d, %Y")
     channel_name = sport_channel_for(sport)
-
-    # Yesterday's individual pick lines with explicit LM% / RLM% and rule status
-    pick_lines = []
-    for r in yest_rows:
-        icon = "✅" if r["outcome"] == "WIN" else ("❌" if r["outcome"] == "LOSS" else ("➖" if r["outcome"] == "PUSH" else "⏳"))
-        sc_str = f" ({r['result_score']})" if r["result_score"] else ""
-        ai_str = f"{r['avg_score']:.2f}" if r["avg_score"] is not None else "N/A"
-        passes = _row_passes_active(r)
-        ch_badge = f"#{channel_name}" if passes else f"#betsy-knn ({r.get('active_rule_reason', 'Gated')})"
-        lm_badge = format_lm_rlm_badge(r["oriented_lm"])
-        cat_badge_str = f"`[{SOCCER_CATEGORY_BADGES.get(r.get('soc_category'), '🌍 EURO')}]` " if sport == "SOC" else ""
-        pick_lines.append(
-            f"{icon} {cat_badge_str}*{r['away']} @ {r['home']}* — `{r['market'].upper()} {r['pick'].upper()}` "
-            f"*{r['outcome']}*{sc_str} (`{r['units']:+.2f}u`) | AI: *{ai_str}* "
-            f"(OAI:{r['openai'] or '-'} Gem:{r['gemini'] or '-'} OSS:{r['gpt_oss'] or '-'}) | "
-            f"Gap: `{r['m_gap']:.1f}` (`{r['avg_gap_per_src']:.1f}/src`) | Vol: `${r['vol']:,.0f}` | {lm_badge} [{ch_badge}]"
-        )
-
-    header_title = f"🌅 {sport} Morning Alert Recap & Post-Mortem ({date_str})"
-    recap_summary = (
-        f"*Yesterday's #{channel_name} Channel Alerts (Active Rules):* *{yest_ch_stats['wins']}W-{yest_ch_stats['losses']}L* "
-        f"(*{yest_ch_stats['win_pct']:.1f}%*, *{yest_ch_stats['units']:+.2f}u*)  |  "
-        f"*All Triggered {sport} Alerts:* *{yest_all_stats['wins']}W-{yest_all_stats['losses']}L* "
-        f"(*{yest_all_stats['win_pct']:.1f}%*, *{yest_all_stats['units']:+.2f}u*)\n"
-        + "\n".join(pick_lines)
-    )
-
-    rule_verif_block_text = (
-        f"*🛡️ Active Rule & Filter Verification (Yest / 14d / 90d):*\n"
-        f"{rule_verif_text}"
-    )
-
-    soc_cat_block_text = ""
-    if sport == "SOC":
-        soc_cat_block_text = (
-            f"*⚽ #world-cup Breakdown by League / Tournament (MLS vs EURO Non-US vs World Tournaments):*\n"
-            f"{soc_cat_bullets}\n"
-            f"```{soc_cat_table}```"
-        )
-
-    table_block_text = (
-        f"*📊 {sport} Alert Performance by AI Score Threshold & Active Rules (1d / 7d / 14d / 30d / 60d / 90d):*\n"
-        f"```{table_str}```"
-    )
-
-    review_block_text = (
-        f"*💡 TL;DR — Actionable Adjustments (`agy neon-4-xhigh`):*\n"
-        f"{argon_review}"
-    )
-
-    text_parts = [f"*{header_title}*", recap_summary, rule_verif_block_text]
-    if soc_cat_block_text:
-        text_parts.append(soc_cat_block_text)
-    live_opp_block_text = ""
-    if sport == "NBA":
-        try:
-            live_opp_rows = fetch_historical_live_opportunity_records(lookback_days=90)
-            live_opp_block_text = build_live_opportunities_sport_section(sport, live_opp_rows, target_date)
-        except Exception as live_exc:
-            print(f"Warning building {sport} live opportunity section: {live_exc}")
-    if live_opp_block_text:
-        text_parts.append(live_opp_block_text)
-    text_parts.extend([table_block_text, review_block_text])
-    full_text = "\n\n".join(text_parts)
-
-    blocks = [
-        {
-            "type": "header",
-            "text": {
-                "type": "plain_text",
-                "text": header_title[:150],
-                "emoji": True,
-            },
-        },
-        {
-            "type": "section",
-            "text": {
-                "type": "mrkdwn",
-                "text": recap_summary[:3000],
-            },
-        },
-        {
-            "type": "section",
-            "text": {
-                "type": "mrkdwn",
-                "text": rule_verif_block_text[:3000],
-            },
-        },
+    yest_ch_rows = [
+        r for r in sport_rows
+        if r["date"] == target_date
+        and _row_passes_active(r)
+        and r["outcome"] in ("WIN", "LOSS", "PUSH")
     ]
-    if soc_cat_block_text:
-        blocks.append(
+
+    missed_5u = detect_missed_5u_night(
+        sport,
+        sport_rows,
+        target_date,
+        _row_passes_active,
+        min_missed_units=5.0,
+        window_days=SLIDING_WINDOW_DAYS,
+    )
+
+    ov_file = overrides_path or DEFAULT_OVERRIDES_FILE
+    st_file = streak_path or DEFAULT_STREAK_FILE
+    short_dt = target_date.strftime("%b %-d")
+
+    if not yest_ch_rows:
+        if missed_5u is None:
+            return channel_name, "", []
+
+        suggestion = evaluate_45d_suggestions_and_streak(
+            sport,
+            sport_rows,
+            target_date,
+            _row_passes_active,
+            missed_5u=missed_5u,
+            dry_run=dry_run,
+            window_days=SLIDING_WINDOW_DAYS,
+            overrides_path=ov_file,
+            streak_path=st_file,
+        )
+        st_m = missed_5u["yest_stats"]
+        st_m45 = missed_5u["w45_stats"]
+        p_sfx = f"-{st_m['pushes']}" if st_m["pushes"] else ""
+        lines = [
+            f"⚠️ *#{channel_name} ({short_dt})* — No alerts posted yesterday, "
+            f"but ignoring *{missed_5u['criteria_label']}* again missed "
+            f"*{st_m['wins']}-{st_m['losses']}{p_sfx} ({st_m['units']:+.2f}u)* last night "
+            f"(45d: *{st_m45['wins']}-{st_m45['losses']}*, *{st_m45['win_pct']:.1f}%*, *{st_m45['units']:+.2f}u*)."
+        ]
+        if suggestion.get("text"):
+            lines.append(suggestion["text"])
+        full_text = "\n".join(lines)
+        blocks = [
             {
                 "type": "section",
-                "text": {
-                    "type": "mrkdwn",
-                    "text": soc_cat_block_text[:3000],
-                },
+                "text": {"type": "mrkdwn", "text": full_text[:3000]},
             }
-        )
-    if live_opp_block_text:
-        blocks.append(
-            {
-                "type": "section",
-                "text": {
-                    "type": "mrkdwn",
-                    "text": live_opp_block_text[:3000],
-                },
-            }
-        )
-    blocks.extend([
-        {
-            "type": "section",
-            "text": {
-                "type": "mrkdwn",
-                "text": table_block_text[:3000],
-            },
-        },
-        {"type": "divider"},
-        {
-            "type": "section",
-            "text": {
-                "type": "mrkdwn",
-                "text": review_block_text[:3000],
-            },
-        },
+        ]
+        return channel_name, full_text, blocks
+
+    st_1d = compute_stats(yest_ch_rows)
+    st_7d = compute_stats([
+        r for r in sport_rows
+        if (target_date - timedelta(days=6)) <= r["date"] <= target_date
+        and _row_passes_active(r)
+    ])
+    st_45d = compute_stats([
+        r for r in sport_rows
+        if (target_date - timedelta(days=SLIDING_WINDOW_DAYS - 1)) <= r["date"] <= target_date
+        and _row_passes_active(r)
     ])
 
+    suggestion = evaluate_45d_suggestions_and_streak(
+        sport,
+        sport_rows,
+        target_date,
+        _row_passes_active,
+        missed_5u=missed_5u,
+        dry_run=dry_run,
+        window_days=SLIDING_WINDOW_DAYS,
+        overrides_path=ov_file,
+        streak_path=st_file,
+    )
+
+    p1 = f"-{st_1d['pushes']}" if st_1d["pushes"] else ""
+    p7 = f"-{st_7d['pushes']}" if st_7d["pushes"] else ""
+    p45 = f"-{st_45d['pushes']}" if st_45d["pushes"] else ""
+
+    lines = [
+        f"📊 *#{channel_name} Record Summary ({short_dt})*",
+        (
+            f"• *Yesterday:* *{st_1d['wins']}-{st_1d['losses']}{p1}* (*{st_1d['units']:+.2f}u*)  |  "
+            f"*7d:* *{st_7d['wins']}-{st_7d['losses']}{p7}* (*{st_7d['win_pct']:.1f}%*, *{st_7d['units']:+.2f}u*)  |  "
+            f"*45d:* *{st_45d['wins']}-{st_45d['losses']}{p45}* (*{st_45d['win_pct']:.1f}%*, *{st_45d['units']:+.2f}u*, ROI *{st_45d['roi']:+.1f}%*)"
+        ),
+    ]
+    if missed_5u is not None:
+        st_m = missed_5u["yest_stats"]
+        st_m45 = missed_5u["w45_stats"]
+        lines.append(
+            f"• ⚠️ *Missed +5u Slice:* Ignoring *{missed_5u['criteria_label']}* again missed "
+            f"*{st_m['wins']}-{st_m['losses']} ({st_m['units']:+.2f}u)* last night "
+            f"(45d: *{st_m45['wins']}-{st_m45['losses']}*, *{st_m45['units']:+.2f}u*)."
+        )
+    if suggestion.get("text"):
+        lines.append(suggestion["text"])
+
+    full_text = "\n".join(lines)
+    blocks = [
+        {
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": full_text[:3000]},
+        }
+    ]
     return channel_name, full_text, blocks
 
 
@@ -1455,110 +1455,207 @@ def build_chao_top_x_table(chao_rows, target_date):
     return "\n".join(lines)
 
 
-def build_chao_slack_payload(target_date, chao_rows):
+def fetch_today_unstarted_chao_picks(today_date=None, now_est=None):
     """
-    Constructs the Slack text and Block Kit blocks for the morning Chao+Betsy
-    look-back recap, broken down by Top Play Only (Top 1), Top 2, 3, 4, 5, ..., Top X.
+    Fetches unstarted Dr. Chao ('DrChao') plays already booked for today/upcoming
+    so the morning #sicsports reminder only lists what's left in current order.
     """
-    yest_rows = sorted(
-        [r for r in chao_rows if r["date"] == target_date],
-        key=lambda x: x["daily_rank"],
+    import psycopg2
+    from monitor_chao import (
+        DB_DSN,
+        STATE_FILE as CHAO_STATE_FILE,
+        compute_rank_key,
+        evaluate_market_alignment,
+        has_pick_game_started,
     )
-    date_str = target_date.strftime("%b %d, %Y")
-    total_x = len(yest_rows)
-    yest_all_st = compute_stats(yest_rows)
-    top3_st = compute_stats([r for r in yest_rows if r["daily_rank"] <= 3])
-    top5_st = compute_stats([r for r in yest_rows if r["daily_rank"] <= 5])
+    from splits_helper import CONTEXT_COLUMNS, row_to_context
 
-    header_title = f"🏥🏆 Chao+Betsy Morning Look-Back & Top-X Breakdown ({date_str})"
+    ref_now = now_est or datetime.now(ZoneInfo("America/New_York"))
+    ref_today = today_date or ref_now.date()
 
-    pick_lines = []
-    for r in yest_rows:
-        idx = r["daily_rank"]
-        icon = "✅" if r["outcome"] == "WIN" else ("❌" if r["outcome"] == "LOSS" else ("➖" if r["outcome"] == "PUSH" else "⏳"))
-        sc_str = f" ({r['result_score']})" if r["result_score"] else ""
-        gem_str = f"{float(r['score_gemini']):.1f}" if r.get("score_gemini") is not None else "N/A"
-        avg_str = f"{float(r['average_score']):.2f}" if r.get("average_score") is not None else "N/A"
-        sharp_badge = "✅ Sharp Match" if r.get("matches_most") else "❌ Opposes/Mixed"
-        lm_badge = "📈 RLM/LM" if r.get("has_positive_lm_rlm") else "➖ No RLM/LM"
-        pick_lines.append(
-            f"{icon} *#{idx} [{r['sport']}] {r['pick_text']}* _({r['away']} @ {r['home']})_ — "
-            f"*{r['outcome']}*{sc_str} (`{r['units']:+.2f}u`) | Neon: *{gem_str}* (Avg `{avg_str}`) | {sharp_badge} | {lm_badge}"
+    conn = psycopg2.connect(DB_DSN)
+    conn.autocommit = True
+    cur = conn.cursor()
+    cur.execute(
+        """
+        SELECT p.mid, p.sport, p.pick_text, p.prop, p.sports_data_id,
+               p.score_openai, p.score_gemini, p.score_gpt_oss, p.score_claude,
+               p.average_score
+        FROM temp.picks p
+        JOIN sports.data d ON p.sports_data_id = d.id
+        WHERE p.expert_name = 'DrChao'
+          AND p.sports_data_id IS NOT NULL
+          AND p.sports_data_id > 0
+          AND p.result IS NULL
+          AND COALESCE(d.is_final, FALSE) IS FALSE
+          AND (d.date AT TIME ZONE 'America/New_York')::date >= %s
+        ORDER BY d.date ASC, p.mid ASC
+        """,
+        (ref_today.isoformat(),),
+    )
+    rows = cur.fetchall()
+    if not rows:
+        conn.close()
+        return []
+
+    q_cols = ", ".join(CONTEXT_COLUMNS)
+    items = []
+    for (
+        mid,
+        sport,
+        pick_text,
+        is_prop,
+        sd_id,
+        sc_oai,
+        sc_gem,
+        sc_oss,
+        sc_cla,
+        avg_sc,
+    ) in rows:
+        cur.execute(f"SELECT {q_cols} FROM sports.data WHERE id = %s", (sd_id,))
+        g_row = cur.fetchone()
+        game_ctx = row_to_context(g_row) if g_row else {}
+
+        cur.execute(
+            """
+            SELECT rlm_force_sp, rlm_force_ml, rlm_force_tot, is_steam_move_sp
+            FROM sports.splits_features
+            WHERE game_id = %s
+            """,
+            (sd_id,),
+        )
+        sf_row = cur.fetchone()
+        sf_ctx = (
+            {
+                "rlm_force_sp": sf_row[0],
+                "rlm_force_ml": sf_row[1],
+                "rlm_force_tot": sf_row[2],
+                "is_steam_move_sp": sf_row[3],
+            }
+            if sf_row
+            else {}
         )
 
-    t3_p = f"-{top3_st['pushes']}P" if top3_st["pushes"] else ""
-    t5_p = f"-{top5_st['pushes']}P" if top5_st["pushes"] else ""
-    all_p = f"-{yest_all_st['pushes']}P" if yest_all_st["pushes"] else ""
+        item = {
+            "mid": int(mid),
+            "sport": (sport or game_ctx.get("sport") or "NBA").upper(),
+            "pick_text": pick_text,
+            "prop": bool(is_prop),
+            "sports_data_id": sd_id,
+            "score_openai": sc_oai,
+            "score_gemini": sc_gem,
+            "score_gpt_oss": sc_oss,
+            "score_claude": sc_cla,
+            "average_score": avg_sc,
+            "game": game_ctx,
+            "splits_features": sf_ctx,
+        }
+        item["alignment"] = evaluate_market_alignment(item)
+        if not has_pick_game_started(item, ref_now):
+            items.append(item)
 
-    recap_summary = (
-        f"*Yesterday's Chao+Betsy Ranked Slate ({total_x} Plays):* "
-        f"*Top 3:* *{top3_st['wins']}W-{top3_st['losses']}L{t3_p}* (*{top3_st['win_pct']:.1f}%*, `{top3_st['units']:+.2f}u`)  |  "
-        f"*Top 5:* *{top5_st['wins']}W-{top5_st['losses']}L{t5_p}* (*{top5_st['win_pct']:.1f}%*, `{top5_st['units']:+.2f}u`)  |  "
-        f"*All (Top {total_x}):* *{yest_all_st['wins']}W-{yest_all_st['losses']}L{all_p}* (*{yest_all_st['win_pct']:.1f}%*, `{yest_all_st['units']:+.2f}u`)\n"
-        + "\n".join(pick_lines)
+    conn.close()
+    if not items:
+        return []
+
+    # Preserve current batch ordering from `sent_chao_pick_alerts.json` if already ranked
+    locked_order_mids = []
+    if os.path.isfile(CHAO_STATE_FILE):
+        try:
+            with open(CHAO_STATE_FILE, "r", encoding="utf-8") as f:
+                chao_st = json.load(f)
+            day_batches = (chao_st.get("ordering_batches") or {}).get(ref_today.isoformat()) or []
+            for b in day_batches:
+                for m in (b.get("mids") or []):
+                    if int(m) not in locked_order_mids:
+                        locked_order_mids.append(int(m))
+        except Exception:
+            pass
+
+    by_mid = {int(it["mid"]): it for it in items}
+    ordered = [by_mid[m] for m in locked_order_mids if m in by_mid]
+    seen_mids = {int(it["mid"]) for it in ordered}
+    rem = sorted(
+        [it for it in items if int(it["mid"]) not in seen_mids],
+        key=compute_rank_key,
+        reverse=True,
     )
+    return ordered + rem
 
-    top_x_bullets = []
-    for k in range(1, total_x + 1):
-        sub_k = [r for r in yest_rows if r["daily_rank"] <= k]
-        st_k = compute_stats(sub_k)
-        push_sfx = f"-{st_k['pushes']}P (DNP/Void)" if st_k["pushes"] else ""
-        if k == 1:
-            lbl = "🥇 *Top Play Only (Top 1):*"
-        elif k == total_x:
-            lbl = f"📋 *Top {k} (All {total_x} Plays):*"
-        else:
-            lbl = f"• *Top {k} Plays:*"
-        top_x_bullets.append(
-            f"{lbl} *{st_k['wins']}-{st_k['losses']}{push_sfx}* "
-            f"(*{st_k['win_pct']:.1f}%*, `{st_k['units']:+.2f}u`, ROI `{st_k['roi']:+.1f}%`)"
+
+def build_chao_slack_payload(target_date, chao_rows, today_unstarted=None):
+    """
+    Constructs the morning #sicsports-only post:
+      - Concise yesterday record (e.g. '5-2 +3u yesterday')
+      - Followed ONLY by what's left (unstarted plays already booked for today) in current order:
+        '*5-2 +3u yesterday*, plays already booked for today as a reminder:'
+      - No ASCII tables and never posted to #betsy.
+    """
+    from monitor_chao import extract_stars_label, format_match_start_time
+
+    yest_rows = [
+        r for r in chao_rows
+        if r["date"] == target_date and r.get("outcome") in ("WIN", "LOSS", "PUSH")
+    ]
+    st_y = compute_stats(yest_rows)
+    has_yest = (st_y["wins"] + st_y["losses"] + st_y["pushes"]) > 0
+
+    rem_picks = list(today_unstarted) if today_unstarted is not None else []
+
+    if not has_yest and not rem_picks:
+        return "", []
+
+    p_sfx = f"-{st_y['pushes']}" if st_y["pushes"] else ""
+    yest_phrase = f"{st_y['wins']}-{st_y['losses']}{p_sfx} {_fmt_compact_units(st_y['units'])} yesterday"
+
+    play_lines = []
+    for idx, p in enumerate(rem_picks, start=1):
+        game = p.get("game") or {}
+        sport = (p.get("sport") or game.get("sport") or "").upper()
+        raw_pick = (p.get("pick_text") or "").strip()
+        stars_num, _ = extract_stars_label(raw_pick)
+        clean_play = re.sub(r"\s*\[\s*\d+\s*Stars?\s*\]\s*$", "", raw_pick, flags=re.IGNORECASE).strip()
+        star_badge = "★" * max(1, stars_num)
+
+        gem_sc = p.get("score_gemini")
+        avg_sc = p.get("average_score")
+        eff_sc = float(avg_sc) if avg_sc is not None else (float(gem_sc) if gem_sc is not None else None)
+        ai_lbl = f"`{eff_sc:.1f}`" if eff_sc is not None else "`-`"
+
+        align = p.get("alignment") or {}
+        tags = [f"AI {ai_lbl}"]
+        if align.get("matches_most"):
+            tags.append("Sharp ✓")
+        if align.get("has_positive_lm_rlm"):
+            tags.append("RLM")
+        if eff_sc is not None and eff_sc < 4.0:
+            tags.append("Fade <4.0")
+
+        start_lbl = format_match_start_time(game) if game else (p.get("start_time_label") or "")
+        time_sfx = f" _({start_lbl})_" if start_lbl else ""
+        play_lines.append(
+            f"{idx}. ⏳ *[{sport}] {clean_play}* [{star_badge}]{time_sfx} — {' • '.join(tags)}"
         )
 
-    top_x_block_text = (
-        f"*🎯 Yesterday's Cumulative Record by Rank Cutoff (Top 1, 2, 3, 4, 5 .. Top {total_x}):*\n"
-        + "\n".join(top_x_bullets)
-    )
-
-    table_str = build_chao_top_x_table(chao_rows, target_date)
-    table_block_text = (
-        f"*📊 Chao+Betsy Historical Performance by Rank Cutoff (Yest / 7d / 14d / 30d):*\n"
-        f"```{table_str}```"
-    )
-
-    full_text = f"*{header_title}*\n\n{recap_summary}\n\n{top_x_block_text}\n\n{table_block_text}"
+    if has_yest and play_lines:
+        full_text = (
+            f"*{yest_phrase}*, plays already booked for today as a reminder:\n"
+            + "\n".join(play_lines)
+        )
+    elif has_yest:
+        full_text = f"*{yest_phrase}*"
+    else:
+        full_text = (
+            "Plays already booked for today as a reminder:\n"
+            + "\n".join(play_lines)
+        )
 
     blocks = [
         {
-            "type": "header",
-            "text": {
-                "type": "plain_text",
-                "text": header_title[:150],
-                "emoji": True,
-            },
-        },
-        {
             "type": "section",
-            "text": {
-                "type": "mrkdwn",
-                "text": recap_summary[:3000],
-            },
-        },
-        {
-            "type": "section",
-            "text": {
-                "type": "mrkdwn",
-                "text": top_x_block_text[:3000],
-            },
-        },
-        {
-            "type": "section",
-            "text": {
-                "type": "mrkdwn",
-                "text": table_block_text[:3000],
-            },
-        },
+            "text": {"type": "mrkdwn", "text": full_text[:3000]},
+        }
     ]
-
     return full_text, blocks
 
 
@@ -1856,6 +1953,7 @@ def fetch_historical_live_opportunity_records(lookback_days=90):
             alert_date = (dt_est - timedelta(hours=3)).date() if dt_est.hour < 4 else dt_est.date()
             parsed = _parse_live_alert_details(m.get("text", ""), alert_date)
             if parsed:
+                parsed["slack_ts"] = m.get("ts")
                 dedup_id = parsed["gid"] or f"{parsed['date']}_{parsed['away']}_{parsed['home']}"
                 raw_items[(parsed["alert_type"], dedup_id)] = parsed
     except Exception as slack_exc:
@@ -2237,106 +2335,53 @@ def build_live_opportunities_tennis_table(live_rows, target_date):
 
 def build_live_opportunities_sport_section(sport, live_rows, target_date):
     """
-    Builds the embedded Live Opportunities section for #nba or #tennis morning recap.
+    Concise table-free Live Opportunities summary (45d sliding window).
     """
     if sport == "NBA":
-        nba_yest = [r for r in live_rows if r["sport"] == "NBA" and r["alert_type"] == "NBA_SHOT_QUALITY" and r["date"] == target_date]
-        sq_all = [r for r in live_rows if r["sport"] == "NBA" and r["alert_type"] == "NBA_SHOT_QUALITY"]
-        sq_st = _compute_custom_stats(sq_all, "outcome", "units")
-        sq_ml_st = _compute_custom_stats(sq_all, "ml_outcome", "ml_units")
-        yest_lines = []
-        for r in nba_yest:
-            icon = "✅" if r["outcome"] == "WIN" else "❌"
-            badge = "🎯 Shot Quality"
-            ml_tag = f" | Outright ML: *{r['ml_outcome']}* (`{r['ml_units']:+.2f}u`)" if r["ml_outcome"] == "WIN" else ""
-            luck_tag = f" | Luck: `+{r['net_luck_swing']:.1f} pts` ({r['starters_on_court']}/5 starters)" if r.get("net_luck_swing") is not None else ""
-            yest_lines.append(
-                f"• {icon} `[{badge}]` *{r['fav_team']}* _({r['away']} @ {r['home']}, down {r['deficit']} in {r['clock_str'] or 'Live'})_ — "
-                f"Live Spread `{r['effective_live_spread']:+g}`: *{r['outcome']}* ({r['result_score']}, `{r['units']:+.2f}u`){ml_tag}{luck_tag}"
-            )
-        yest_str = "\n".join(yest_lines) if yest_lines else "• _No NBA Shot Quality live alerts yesterday._"
-        tbl = build_live_opportunities_nba_table(live_rows, target_date)
+        nba_yest = [
+            r for r in live_rows
+            if r["sport"] == "NBA" and r["alert_type"] == "NBA_SHOT_QUALITY" and r["date"] == target_date
+        ]
+        if not nba_yest:
+            return ""
+        st_1d = _compute_custom_stats(nba_yest, "outcome", "units")
+        st_7d = _compute_custom_stats([
+            r for r in live_rows
+            if r["sport"] == "NBA"
+            and r["alert_type"] == "NBA_SHOT_QUALITY"
+            and (target_date - timedelta(days=6)) <= r["date"] <= target_date
+        ], "outcome", "units")
+        st_45d = _compute_custom_stats([
+            r for r in live_rows
+            if r["sport"] == "NBA"
+            and r["alert_type"] == "NBA_SHOT_QUALITY"
+            and (target_date - timedelta(days=44)) <= r["date"] <= target_date
+        ], "outcome", "units")
         return (
-            f"*🎯⚡ #betsy-live NBA In-Play Opportunities (Shot Quality & Starter Rotation Live Edge):*\n"
-            f"• *All-Time Shot Quality Live Spread:* *{sq_st['wins']}-{sq_st['losses']}* (*{sq_st['win_pct']:.1f}%*, `{sq_st['units']:+.2f}u`) | "
-            f"*Outright Comeback ML:* *{sq_ml_st['wins']}-{sq_ml_st['losses']}* (*{sq_ml_st['win_pct']:.1f}%*, `{sq_ml_st['units']:+.2f}u`)\n"
-            f"{yest_str}\n"
-            f"```{tbl}```"
-        )
-    elif sport == "TEN":
-        ten_yest = [r for r in live_rows if r["sport"] == "TEN" and r["date"] == target_date]
-        atp_hf = [r for r in live_rows if r["sport"] == "TEN" and r.get("tour") == "ATP" and (r.get("fav_pre_ml") or 0) <= -220]
-        atp_hf_st = _compute_custom_stats(atp_hf, "set2_outcome", "set2_units")
-        all_m_st = _compute_custom_stats([r for r in live_rows if r["sport"] == "TEN"], "outcome", "units")
-        yest_lines = []
-        for r in ten_yest:
-            m_icon = "✅" if r["outcome"] == "WIN" else "❌"
-            s2_icon = "✅" if r["set2_outcome"] == "WIN" else "❌"
-            tour_tag = r.get("tour") or "TEN"
-            yest_lines.append(
-                f"• `[{tour_tag}]` *{r['fav_team']}* (Pre `{r['fav_pre_ml']:+d}`, {r['set_breakdown']}) vs {r['opp_team']} — "
-                f"2nd Set ML: {s2_icon} *{r['set2_outcome']}* (`{r['set2_units']:+.2f}u`) | "
-                f"Match ML (`{r['fav_live_ml'] or 115:+d}`): {m_icon} *{r['outcome']}* ({r['result_score']}, `{r['units']:+.2f}u`)"
-            )
-        yest_str = "\n".join(yest_lines) if yest_lines else "• _No Tennis live opportunity alerts yesterday._"
-        tbl = build_live_opportunities_tennis_table(live_rows, target_date)
-        return (
-            f"*🎾⚡ #betsy-live Tennis In-Play Opportunities (2nd Set Bounce-Back vs Match ML):*\n"
-            f"• *30d ATP Heavy Fav (<= -220 ML) 2nd Set ML:* *{atp_hf_st['wins']}-{atp_hf_st['losses']}* (*{atp_hf_st['win_pct']:.1f}%*, `{atp_hf_st['units']:+.2f}u`) vs "
-            f"*Unfiltered Match ML (All 0-1 Deficits):* *{all_m_st['wins']}-{all_m_st['losses']}* (*{all_m_st['win_pct']:.1f}%*, `{all_m_st['units']:+.2f}u`)\n"
-            f"{yest_str}\n"
-            f"```{tbl}```"
+            f"• *Yesterday:* *{st_1d['wins']}-{st_1d['losses']}* (*{st_1d['units']:+.2f}u*)  |  "
+            f"*7d:* *{st_7d['wins']}-{st_7d['losses']}* (*{st_7d['win_pct']:.1f}%*, *{st_7d['units']:+.2f}u*)  |  "
+            f"*45d:* *{st_45d['wins']}-{st_45d['losses']}* (*{st_45d['win_pct']:.1f}%*, *{st_45d['units']:+.2f}u*)"
         )
     return ""
 
 
 def build_live_opportunities_slack_payload(target_date, live_rows):
     """
-    Constructs the dedicated morning Live Betting Opportunities recap Slack message & Block Kit blocks
-    for NBA Shot Quality & Starter Rotation Live Edge (no Tennis or random score-deficit filler).
+    Constructs a concise, table-free morning record summary for #betsy-live.
+    Returns empty strings if there were 0 #betsy-live alerts yesterday.
     """
-    date_str = target_date.strftime("%b %d, %Y")
-    header_title = f"⚡🎯 Live Betting Opportunities Morning Look-Back — NBA Shot Quality & Rotation ({date_str})"
-
     nba_sec = build_live_opportunities_sport_section("NBA", live_rows, target_date)
-    sq_all = [r for r in live_rows if r["sport"] == "NBA" and r["alert_type"] == "NBA_SHOT_QUALITY"]
-    sq_st = _compute_custom_stats(sq_all, "outcome", "units")
-    sq_ml_st = _compute_custom_stats(sq_all, "ml_outcome", "ml_units")
+    if not nba_sec:
+        return "", []
 
-    takeaways = (
-        "*💡 Live In-Play Key Takeaways & Active Gate Status:*\n"
-        f"• *🏀 NBA Shot Quality & Rotation Live Edge (`#betsy-live`):* Since switching to Shot Quality Luck (`+8.0+ pts` unsustainable 3PT/FT shooting variance) and Starter Rotation filters (trailing 14–24 pts between Q1 and Mid-Q3 4:00+ cutoff), NBA live alerts are *{sq_st['wins']}-{sq_st['losses']} ({sq_st['win_pct']:.1f}%, `{sq_st['units']:+.2f}u`)* on live in-play spread and *{sq_ml_st['wins']}-{sq_ml_st['losses']} (`{sq_ml_st['units']:+.2f}u`)* on outright moneyline comebacks.\n"
-        "• *🛡️ Uninformed Raw Deficit Alerts Disabled:* Random score-deficit alerts (`⚡ LIVE BETTING OPPORTUNITY!:`) are completely disabled; `#betsy-live` exclusively tracks NBA Shot Quality & Starter Rotation Live Edges (`betsy_nba_live_scanner.py`)."
-    )
-
-    full_text = f"*{header_title}*\n\n{nba_sec}\n\n{takeaways}"
-
+    short_dt = target_date.strftime("%b %-d")
+    full_text = f"⚡📊 *#betsy-live Record Summary ({short_dt})*\n{nba_sec}"
     blocks = [
         {
-            "type": "header",
-            "text": {
-                "type": "plain_text",
-                "text": header_title[:150],
-                "emoji": True,
-            },
-        },
-        {
             "type": "section",
-            "text": {
-                "type": "mrkdwn",
-                "text": nba_sec[:3000],
-            },
-        },
-        {"type": "divider"},
-        {
-            "type": "section",
-            "text": {
-                "type": "mrkdwn",
-                "text": takeaways[:3000],
-            },
-        },
+            "text": {"type": "mrkdwn", "text": full_text[:3000]},
+        }
     ]
-
     return full_text, blocks
 
 
@@ -2451,7 +2496,7 @@ def _fmt_goldmine_oneliner(label: str, st: dict) -> str:
     )
 
 
-def build_goldmine_props_morning_payload(target_date):
+def build_goldmine_props_morning_payload(target_date, dry_run=False):
     """
     Grades ALL `sports.goldmine_props_alerts` (`PROP_` rows strictly for `#goldmine-props`),
     running ESPN boxscore grading on the Primary RW DB first, and builds concise 1-liner
@@ -2635,10 +2680,13 @@ def build_goldmine_props_morning_payload(target_date):
 
             units = _american_profit_units(outcome, odds_am)
             rec = {
+                "alert_key": akey,
                 "date": gdate,
                 "sport": sp or "NBA",
                 "matchup": f"{away_t} @ {home_t}" if (away_t and home_t) else "",
                 "pick_text": ptxt,
+                "player": info.get("player") or "",
+                "line": info.get("line"),
                 "direction": p_dir,
                 "actual_stat": act_stat,
                 "is_dnp": is_dnp,
@@ -2652,25 +2700,48 @@ def build_goldmine_props_morning_payload(target_date):
             if gdate == target_date:
                 yest_items.append(rec)
 
-    if not yest_items and not all_items:
+    # Sync ✅ / ❌ reactions on recent #goldmine-props messages
+    try:
+        from slack_alert_reactions import sync_reactions_for_custom_items
+        recent_cut = target_date - timedelta(days=3)
+        rx_items = []
+        for it in all_items:
+            if it["date"] >= recent_cut:
+                toks = []
+                if it.get("player"):
+                    toks.append(it["player"])
+                elif it.get("pick_text"):
+                    toks.append(it["pick_text"][:22])
+                if it.get("line") is not None:
+                    toks.append(f"{it['line']:g}")
+                rx_items.append({
+                    "key": it["alert_key"],
+                    "outcome": it["outcome"],
+                    "match_tokens": toks,
+                })
+        sync_reactions_for_custom_items("goldmine-props", rx_items, dry_run=dry_run)
+    except Exception:
+        pass
+
+    # Silent when 0 #goldmine-props alerts settled yesterday
+    if not yest_items:
         return None, None
 
-    cut_30 = target_date - timedelta(days=29)
+    cut_45 = target_date - timedelta(days=44)
     cut_7 = target_date - timedelta(days=6)
     st_all = _summarize_goldmine_records(all_items)
-    st_30 = _summarize_goldmine_records([x for x in all_items if x["date"] >= cut_30])
+    st_45 = _summarize_goldmine_records([x for x in all_items if x["date"] >= cut_45])
     st_7 = _summarize_goldmine_records([x for x in all_items if x["date"] >= cut_7])
     st_yest = _summarize_goldmine_records(yest_items)
 
     # Check if AI <= 3.5 vs >= 6.5 breakdown has sufficient sample & improves ROI or lowers variance
-    ai_scored = [x for x in all_items if x.get("ai_score") is not None]
+    ai_scored = [x for x in all_items if x.get("ai_score") is not None and x["date"] >= cut_45]
     ai_hi = [x for x in ai_scored if float(x["ai_score"]) >= 6.5]
     ai_lo = [x for x in ai_scored if float(x["ai_score"]) <= 3.5]
     ai_lines = []
-    if len(ai_scored) >= 20 and (len(ai_hi) >= 5 or len(ai_lo) >= 5):
+    if len(ai_scored) >= 15 and (len(ai_hi) >= 5 or len(ai_lo) >= 5):
         st_hi = _summarize_goldmine_records(ai_hi)
         st_lo_raw = _summarize_goldmine_records(ai_lo)
-        # Compare faded <= 3.5 as well
         ai_lo_fade = [
             {
                 **x,
@@ -2684,46 +2755,26 @@ def build_goldmine_props_morning_payload(target_date):
         ]
         st_lo_fade = _summarize_goldmine_records(ai_lo_fade)
         improves = (
-            (st_hi["dec"] >= 5 and (st_hi["roi"] > st_all["roi"] or st_hi["std"] < st_all["std"]))
-            or (st_lo_fade["dec"] >= 5 and (st_lo_fade["roi"] > st_all["roi"] or st_lo_fade["std"] < st_all["std"]))
+            (st_hi["dec"] >= 5 and (st_hi["roi"] > st_45["roi"] or st_hi["std"] < st_45["std"]))
+            or (st_lo_fade["dec"] >= 5 and (st_lo_fade["roi"] > st_45["roi"] or st_lo_fade["std"] < st_45["std"]))
         )
         if improves:
-            ai_lines.append(_fmt_goldmine_oneliner("AI ≥ 6.5 (All-Time)", st_hi))
+            ai_lines.append(_fmt_goldmine_oneliner("AI ≥ 6.5 (45d)", st_hi))
             if st_lo_fade["units"] > st_lo_raw["units"]:
-                ai_lines.append(_fmt_goldmine_oneliner("AI ≤ 3.5 Faded (All-Time)", st_lo_fade))
+                ai_lines.append(_fmt_goldmine_oneliner("AI ≤ 3.5 Faded (45d)", st_lo_fade))
             else:
-                ai_lines.append(_fmt_goldmine_oneliner("AI ≤ 3.5 Raw (All-Time)", st_lo_raw))
+                ai_lines.append(_fmt_goldmine_oneliner("AI ≤ 3.5 Raw (45d)", st_lo_raw))
 
-    yest_lines = []
-    for r in yest_items:
-        icon = "✅" if r["outcome"] == "WIN" else ("➖" if r["outcome"] == "PUSH" else "❌")
-        if r["is_dnp"]:
-            detail = "DNP/Void, `0.00u`"
-        elif r["actual_stat"] is not None:
-            detail = f"Actual `{r['actual_stat']:g}`, `{r['units']:+.2f}u`"
-        else:
-            detail = f"`{r['units']:+.2f}u`"
-        yest_lines.append(
-            f"• {icon} *[{r['sport']}] {r['pick_text']}* — *{r['outcome']}* ({detail})"
-        )
-
-    date_str = target_date.strftime("%b %d, %Y")
-    short_date = target_date.strftime("%b %d")
+    short_date = target_date.strftime("%b %-d")
     lines = [
-        f"⛏️📊 *`#goldmine-props` Daily Record Update (through {date_str})*",
-        _fmt_goldmine_oneliner("All-Time", st_all),
-        _fmt_goldmine_oneliner("Last 30 Days", st_30),
-        _fmt_goldmine_oneliner("Last 7 Days", st_7),
+        f"⛏️📊 *`#goldmine-props` Record Summary ({short_date})*",
         _fmt_goldmine_oneliner(f"Yesterday ({short_date})", st_yest),
+        _fmt_goldmine_oneliner("Last 7 Days", st_7),
+        _fmt_goldmine_oneliner("Last 45 Days", st_45),
+        _fmt_goldmine_oneliner("All-Time", st_all),
     ]
     if ai_lines:
         lines.extend(ai_lines)
-    if yest_lines:
-        lines.append("")
-        lines.append(f"*Settled Plays ({short_date}):*")
-        lines.extend(yest_lines)
-    else:
-        lines.append(f"• _No completed `#goldmine-props` plays settled on {short_date}._")
 
     text = "\n".join(lines)
     blocks = [
@@ -2735,14 +2786,30 @@ def build_goldmine_props_morning_payload(target_date):
     return text, blocks
 
 
+def _sync_live_opportunity_reactions(live_records, dry_run=False, lookback_days=4):
+    from slack_alert_reactions import sync_reactions_for_custom_items
+    cutoff_dt = (datetime.now(ZoneInfo("America/New_York")) - timedelta(days=lookback_days)).date()
+    rx_items = []
+    for r in live_records:
+        if r.get("date") and r["date"] >= cutoff_dt and r.get("outcome") in ("WIN", "LOSS", "PUSH"):
+            rx_items.append({
+                "key": f"{r.get('alert_type')}_{r.get('gid') or r.get('date')}_{r.get('fav_team')}",
+                "outcome": r["outcome"],
+                "slack_ts": r.get("slack_ts"),
+                "match_tokens": [r.get("fav_team") or "", r.get("away") or "", r.get("home") or ""],
+            })
+    return sync_reactions_for_custom_items("betsy-live", rx_items, dry_run=dry_run, lookback_days=lookback_days)
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Post morning alert performance & agy neon-4-xhigh post-mortem per sport.")
+    parser = argparse.ArgumentParser(description="Post concise table-free morning alert record summaries & 45d rule checks.")
     parser.add_argument("--date", type=str, default=None, help="Target alert date YYYY-MM-DD (default: yesterday in US/Eastern).")
     parser.add_argument("--sport", type=str, default=None, help="Comma-separated sport codes (e.g. NFL,WNBA,SOC).")
-    parser.add_argument("--all-sports", action="store_true", help="Run for all sports with historical alerts, even if 0 alerts yesterday.")
-    parser.add_argument("--chao-only", action="store_true", help="Only run and post the Chao+Betsy Top-X morning look-back.")
-    parser.add_argument("--live-only", action="store_true", help="Only run and post the Live Betting Opportunities (NBA Shot Quality & Tennis) morning look-back.")
+    parser.add_argument("--all-sports", action="store_true", help="Run for all sports with historical alerts.")
+    parser.add_argument("--chao-only", action="store_true", help="Only run and post the #sicsports daily reminder.")
+    parser.add_argument("--live-only", action="store_true", help="Only run and post the #betsy-live record summary.")
     parser.add_argument("--goldmine-only", action="store_true", help="Only run and post the #goldmine-props daily record update.")
+    parser.add_argument("--react-only", action="store_true", help="Only add ✅/❌ Slack reactions onto settled game alert cards.")
     parser.add_argument("--dry-run", action="store_true", help="Print summaries without posting to Slack.")
     parser.add_argument("--force", action="store_true", help="Bypass daily deduplication state file.")
     args = parser.parse_args()
@@ -2753,11 +2820,28 @@ def main():
     else:
         target_date = (now_est - timedelta(days=1)).date()
 
+    from slack_alert_reactions import sync_reactions_for_alert_records
+
+    if args.react_only:
+        records = fetch_historical_alert_records(lookback_days=5)
+        n_sp = sync_reactions_for_alert_records(records, sport_channel_for, dry_run=args.dry_run)
+        try:
+            live_recs = fetch_historical_live_opportunity_records(lookback_days=5)
+            n_lv = _sync_live_opportunity_reactions(live_recs, dry_run=args.dry_run)
+        except Exception:
+            n_lv = 0
+        try:
+            build_goldmine_props_morning_payload(target_date, dry_run=args.dry_run)
+        except Exception:
+            pass
+        print(f"[morning_alert_summary] Reaction sync complete (sport={n_sp}, live={n_lv}).")
+        return
+
     state = load_summary_state()
     state_changed = False
     is_web_replica = os.environ.get("DISABLE_VSIN_BACKGROUND_CRON", "").strip() == "1"
 
-    # Run #goldmine-props Daily Record Update FIRST (fast, deterministic, never blocked by LLM timeouts)
+    # 1. #goldmine-props Daily Record Update (silent if 0 settled plays yesterday)
     if args.goldmine_only or (not args.sport and not args.chao_only and not args.live_only):
         gm_dedup_key = f"{target_date.isoformat()}_GOLDMINE_PROPS"
         if is_web_replica and not args.force and not args.dry_run:
@@ -2765,7 +2849,7 @@ def main():
         elif not args.force and not args.dry_run and gm_dedup_key in state:
             print(f"Skipping #goldmine-props summary for {target_date.isoformat()} (already posted at {state[gm_dedup_key]}).")
         else:
-            gm_text, gm_blocks = build_goldmine_props_morning_payload(target_date)
+            gm_text, gm_blocks = build_goldmine_props_morning_payload(target_date, dry_run=args.dry_run)
             if gm_text:
                 ok_gm = post_summary_to_slack("goldmine-props", gm_text, gm_blocks, dry_run=args.dry_run)
                 if ok_gm and not args.dry_run:
@@ -2775,27 +2859,24 @@ def main():
     if args.goldmine_only:
         return
 
+    # 2. Sport Channels: react ✅ / ❌ on settled alert cards, then post concise Record Summary + 45d Suggestions
     if not args.chao_only and not args.live_only:
-        records = fetch_historical_alert_records(lookback_days=95)
+        records = fetch_historical_alert_records(lookback_days=55)
+        sync_reactions_for_alert_records(records, sport_channel_for, dry_run=args.dry_run)
+
         by_sport = defaultdict(list)
         for r in records:
             by_sport[r["sport"]].append(r)
 
         if args.sport:
             target_sports = [normalize_sport_code(s) for s in args.sport.split(",") if s.strip()]
-        elif args.all_sports:
-            target_sports = sorted(by_sport.keys())
         else:
-            # Sports that had at least 1 alert on target_date (yesterday)
-            target_sports = sorted([
-                sp for sp, rows in by_sport.items()
-                if any(r["date"] == target_date for r in rows)
-            ])
+            # Evaluate every sport with historical rows so even 0-alert sports are checked for missed 5+u nights
+            target_sports = sorted(by_sport.keys())
 
         if not target_sports:
-            print(f"No sports had graded alerts on {target_date.isoformat()}.")
+            print(f"No sports found for {target_date.isoformat()}.")
         else:
-            print(f"Target Date: {target_date.isoformat()} | Sports to summarize: {', '.join(target_sports)}")
             for sp in target_sports:
                 dedup_key = f"{target_date.isoformat()}_{sp}"
                 if not args.force and not args.dry_run and dedup_key in state:
@@ -2806,49 +2887,59 @@ def main():
                 if not sp_rows:
                     continue
 
-                channel_name, text, blocks = build_sport_slack_payload(sp, target_date, sp_rows)
+                channel_name, text, blocks = build_sport_slack_payload(
+                    sp, target_date, sp_rows, dry_run=args.dry_run
+                )
+                if not text or not text.strip():
+                    continue
+
                 ok = post_summary_to_slack(channel_name, text, blocks, dry_run=args.dry_run)
                 if ok and not args.dry_run:
                     state[dedup_key] = now_est.isoformat()
                     state_changed = True
                     save_summary_state(state)
 
-    # Run Chao+Betsy Morning Look-Back & Top-X Breakdown
+    # 3. #sicsports ONLY: "5-2 +3u yesterday, plays already booked for today as a reminder:" + what's left
     if (args.chao_only or not args.sport) and not args.live_only:
-        chao_dedup_key = f"{target_date.isoformat()}_CHAO_BETSY"
+        chao_dedup_key = f"{target_date.isoformat()}_SICSPORTS"
         if not args.force and not args.dry_run and chao_dedup_key in state:
-            print(f"Skipping Chao+Betsy summary for {target_date.isoformat()} (already posted at {state[chao_dedup_key]}).")
+            print(f"Skipping #sicsports reminder for {target_date.isoformat()} (already posted at {state[chao_dedup_key]}).")
         else:
-            chao_records = fetch_historical_chao_records(lookback_days=35)
-            yest_chao = [r for r in chao_records if r["date"] == target_date and r["outcome"] in ("WIN", "LOSS", "PUSH")]
-            if yest_chao:
-                chao_text, chao_blocks = build_chao_slack_payload(target_date, chao_records)
-                ok_betsy = post_summary_to_slack("betsy", chao_text, chao_blocks, dry_run=args.dry_run)
-                ok_sic = post_summary_to_slack("sicscore", chao_text, chao_blocks, dry_run=args.dry_run)
-                if (ok_betsy or ok_sic) and not args.dry_run:
+            chao_records = fetch_historical_chao_records(lookback_days=45)
+            today_booked = fetch_today_unstarted_chao_picks(
+                today_date=target_date + timedelta(days=1),
+                now_est=now_est,
+            )
+            chao_text, chao_blocks = build_chao_slack_payload(
+                target_date,
+                chao_records,
+                today_unstarted=today_booked,
+            )
+            if chao_text and chao_text.strip():
+                ok_sic = post_summary_to_slack("sicsports", chao_text, chao_blocks, dry_run=args.dry_run)
+                if ok_sic and not args.dry_run:
                     state[chao_dedup_key] = now_est.isoformat()
                     state_changed = True
                     save_summary_state(state)
             else:
-                print(f"No graded Chao+Betsy plays found on {target_date.isoformat()}.")
+                print(f"No settled yesterday or booked today #sicsports plays for {target_date.isoformat()}.")
 
-    # Run Live Betting Opportunities Morning Look-Back (NBA Shot Quality)
+    # 4. #betsy-live ONLY (silent if 0 live alerts yesterday; never cross-posted to #betsy)
     if (args.live_only or not args.sport) and not args.chao_only:
         live_dedup_key = f"{target_date.isoformat()}_LIVE_OPPORTUNITIES"
         if not args.force and not args.dry_run and live_dedup_key in state:
-            print(f"Skipping Live Opportunities summary for {target_date.isoformat()} (already posted at {state[live_dedup_key]}).")
+            print(f"Skipping #betsy-live summary for {target_date.isoformat()} (already posted at {state[live_dedup_key]}).")
         else:
-            live_records = fetch_historical_live_opportunity_records(lookback_days=90)
+            live_records = fetch_historical_live_opportunity_records(lookback_days=50)
             if live_records:
+                _sync_live_opportunity_reactions(live_records, dry_run=args.dry_run)
                 live_text, live_blocks = build_live_opportunities_slack_payload(target_date, live_records)
-                ok_live = post_summary_to_slack("betsy-live", live_text, live_blocks, dry_run=args.dry_run)
-                ok_betsy_live = post_summary_to_slack("betsy", live_text, live_blocks, dry_run=args.dry_run)
-                if (ok_live or ok_betsy_live) and not args.dry_run:
-                    state[live_dedup_key] = now_est.isoformat()
-                    state_changed = True
-                    save_summary_state(state)
-            else:
-                print(f"No graded Live Opportunity alerts found for look-back ending {target_date.isoformat()}.")
+                if live_text and live_text.strip():
+                    ok_live = post_summary_to_slack("betsy-live", live_text, live_blocks, dry_run=args.dry_run)
+                    if ok_live and not args.dry_run:
+                        state[live_dedup_key] = now_est.isoformat()
+                        state_changed = True
+                        save_summary_state(state)
 
     if state_changed and not args.dry_run:
         save_summary_state(state)

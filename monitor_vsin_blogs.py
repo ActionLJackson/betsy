@@ -66,7 +66,7 @@ os.environ["RUN_ALL_CRON"] = "0"
 
 DB_DSN = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
 STATE_FILE = REPO_DIR / "sent_vsin_blogs_state.json"
-BASE_WEB_URL = os.environ.get("BETSY_BASE_URL", "https://betsy.gpt-bet.com").rstrip("/")
+BASE_WEB_URL = os.environ.get("BETSY_BASE_URL", "https://gpt-bet.com").rstrip("/")
 
 DEFAULT_ZACH_CHANNEL = os.environ.get("ZACH_NBA_SLACK_CHANNEL", "ai-service-plays")
 DEFAULT_SOCCER_CHANNEL = os.environ.get("NIGEL_SOCCER_SLACK_CHANNEL", "ai-service-plays")

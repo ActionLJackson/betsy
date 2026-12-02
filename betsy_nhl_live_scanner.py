@@ -34,7 +34,7 @@ DB_DSN = os.getenv(
     "dbname='sports' user='postgres' host='localhost' port='5432'",
 )
 STATE_FILE = os.path.join(REPO_DIR, "logs", "nhl_live_scanner_state.json")
-GLOSSARY_BASE_URL = "https://betsy.gpt-bet.com/betsy/live-shot-quality/glossary/"
+GLOSSARY_BASE_URL = "https://gpt-bet.com/betsy/live-shot-quality/glossary/"
 
 NHL_SCORE_NOW_URL = "https://api-web.nhle.com/v1/score/now"
 NHL_SCORE_DATE_URL = "https://api-web.nhle.com/v1/score/{date_str}"
@@ -1195,7 +1195,7 @@ def evaluate_nhl_intermission_decision_trees(
 
 def format_nhl_live_alert_message(
     a: Dict[str, Any],
-    base_url: str = "https://betsy.gpt-bet.com",
+    base_url: str = "https://gpt-bet.com",
 ) -> str:
     """
     Formats an NHL Intermission Live Edge alert for `post_slack.py --alert`

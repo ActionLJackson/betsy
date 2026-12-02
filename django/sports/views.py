@@ -216,7 +216,7 @@ def send_sms_code(phone_number, code_str, carrier="google_voice"):
         send_mail(
             subject="",
             message=f"Your Betsy Board verification code is: {code_str}",
-            from_email="noreply@betsy.gpt-bet.com",
+            from_email="noreply@gpt-bet.com",
             recipient_list=[gateway_email],
             fail_silently=True,
         )
@@ -302,7 +302,7 @@ def forgot_password(request):
                             send_mail(
                                 subject="Betsy Board Password Reset Code",
                                 message=f"Hello {user.username},\n\nYour 6-digit password reset verification code is: {code_str}\n\nThis code will expire in 15 minutes.",
-                                from_email="noreply@betsy.gpt-bet.com",
+                                from_email="noreply@gpt-bet.com",
                                 recipient_list=[saved_email],
                                 fail_silently=True,
                             )
@@ -5998,7 +5998,8 @@ def gpt_plays_fades(request):
     """
     Betsy GPT Plays & Fades (/betsy/gpt-plays-fades/):
     1. Specialist AI Confidence Booster summary across Today, Today+Yesterday (after 5pm Sat/Sun
-       or 9pm weekdays), 3d, 7d, 14d, and 30d with % ROI & Net Units Won.
+       or 9pm weekdays), 3d, 7d, 14d, 21d, and 30d with % ROI & Net Units Won, plus side-by-side
+       7d / 14d / 21d / 30d rolling lookback cards.
     2. Active & Next Qualified Plays + T-30m Upcoming Queue ("what are the next ones gonna be").
     3. Ledger sortable by Date, Directional Composite `[B]`, or AI / Fade Conviction.
     """
@@ -6023,11 +6024,14 @@ def gpt_plays_fades(request):
         ("3", "Last 3 Days"),
         ("7", "Last 7 Days"),
         ("14", "Last 14 Days"),
+        ("21", "Last 21 Days"),
         ("30", "Last 30 Days"),
     ])
 
     raw_days = (request.GET.get("days") or "7").strip().lower()
-    valid_days = {"today", "today_yesterday", "3", "7", "14", "30"}
+    if raw_days.endswith("d") and raw_days[:-1].isdigit():
+        raw_days = raw_days[:-1]
+    valid_days = {"today", "today_yesterday", "3", "7", "14", "21", "30"}
     selected_days = raw_days if raw_days in valid_days else "7"
     if selected_days == "today_yesterday" and not show_today_yesterday and ("today_yesterday", "Today + Yesterday") not in days_choices:
         # Keep active pill visible if explicitly linked via URL query string
@@ -6065,6 +6069,8 @@ def gpt_plays_fades(request):
 
     confidence_booster = compute_specialist_confidence_booster()
 
+    # Fetch at least 30 days in a single pass so 7d / 14d / 21d / 30d lookback cards are always populated
+    query_fetch_days = max(sql_lookback_days, 30)
     raw_rows = []
     db_error = ""
     try:
@@ -6080,7 +6086,12 @@ def gpt_plays_fades(request):
                     d.away_reg_score, d.home_reg_score,
                     d.status, d.is_final, d.is_overtime, d.live_clock,
                     p.prediction_openai_text, p.prediction_gemini_text, p.prediction_claude_text,
-                    p.prediction_gpt_oss_text, p.prediction_grok_text, p.prediction_kimi_text
+                    p.prediction_gpt_oss_text, p.prediction_grok_text, p.prediction_kimi_text,
+                    (COALESCE(d.date, p.created_at) >= NOW() - INTERVAL '3 days') AS in_3d,
+                    (COALESCE(d.date, p.created_at) >= NOW() - INTERVAL '7 days') AS in_7d,
+                    (COALESCE(d.date, p.created_at) >= NOW() - INTERVAL '14 days') AS in_14d,
+                    (COALESCE(d.date, p.created_at) >= NOW() - INTERVAL '21 days') AS in_21d,
+                    (COALESCE(d.date, p.created_at) >= NOW() - INTERVAL '30 days') AS in_30d
                 FROM temp.picks p
                 LEFT JOIN sports.data d ON p.sports_data_id = d.id
                 WHERE (
@@ -6089,7 +6100,7 @@ def gpt_plays_fades(request):
                 )
                 ORDER BY COALESCE(d.date, p.created_at) DESC, p.mid DESC
                 """,
-                (str(sql_lookback_days),),
+                (str(query_fetch_days),),
             )
             raw_rows = cur.fetchall()
     except Exception as exc:
@@ -6144,6 +6155,13 @@ def gpt_plays_fades(request):
     window_facepalm_pivots = 0
     window_flip_wins = 0
     window_flip_losses = 0
+    lookback_rollups = {
+        k: {
+            "rec_w": 0, "rec_l": 0, "rec_u": 0.0, "rec_risk": 0.0,
+            "fade_w": 0, "fade_l": 0, "fade_u": 0.0, "fade_risk": 0.0,
+        }
+        for k in ("7", "14", "21", "30")
+    }
 
     for r in raw_rows:
         (
@@ -6154,7 +6172,8 @@ def gpt_plays_fades(request):
             away_team, home_team, game_dt, away_sc, home_sc,
             away_reg_sc, home_reg_sc,
             g_status, is_final, is_ot, live_clock,
-            tx_oai, tx_gem, tx_cld, tx_oss, tx_grk, tx_kim
+            tx_oai, tx_gem, tx_cld, tx_oss, tx_grk, tx_kim,
+            in_3d, in_7d, in_14d, in_21d, in_30d
         ) = r
 
         sport_code = _normalize_booster_sport(sp_raw, pick_text or "")
@@ -6366,13 +6385,26 @@ def gpt_plays_fades(request):
         if eff_score is None or ((fade_lo <= eff_score < play_hi) and not is_jd_multi_lock):
             continue
 
-        # Enforce exact Eastern calendar date bounds when `Today` or `Today + Yesterday` is selected
+        # Determine whether this graded row belongs to the active `selected_days` window
         if selected_days == "today":
-            if g_dt_naive is None or g_dt_naive.date() != today_et_date:
-                continue
+            in_selected_window = bool(in_3d and g_dt_naive is not None and g_dt_naive.date() == today_et_date)
         elif selected_days == "today_yesterday":
-            if g_dt_naive is None or not (yesterday_et_date <= g_dt_naive.date() <= today_et_date):
-                continue
+            in_selected_window = bool(
+                in_3d and g_dt_naive is not None and (yesterday_et_date <= g_dt_naive.date() <= today_et_date)
+            )
+        elif selected_days == "3":
+            in_selected_window = bool(in_3d)
+        elif selected_days == "7":
+            in_selected_window = bool(in_7d)
+        elif selected_days == "14":
+            in_selected_window = bool(in_14d)
+        elif selected_days == "21":
+            in_selected_window = bool(in_21d)
+        else:
+            in_selected_window = bool(in_30d)
+
+        if not (in_selected_window or in_30d):
+            continue
 
         no_reverse_10plus = bool(is_10plus_grade_diff and eff_score < fade_lo)
         no_reverse_jd_multi = bool(is_jd_multi_lock and eff_score < play_hi)
@@ -6396,15 +6428,14 @@ def gpt_plays_fades(request):
             pick_text or "", bool(is_prop), providers, eff_score, is_rec,
             away_team, home_team, db_matches, away_sc, home_sc, away_reg_sc, home_reg_sc, True,
             mid=mid, sport=sport_code, matchup_label=matchup_label, base_action_label=base_exact_spread,
-            decisions_map=pivot_decisions_map, pending_out=pending_neon_candidates,
+            decisions_map=pivot_decisions_map,
+            pending_out=pending_neon_candidates if in_selected_window else None,
             is_overtime=bool(is_ot),
         )
 
         has_deriv = bool(deriv_info)
         magic_turnaround = False
         facepalm_turnaround = False
-        if has_deriv:
-            window_pivot_total += 1
 
         # If a Derivative Pivot was graded against the box score, use the Derivative outcome & score!
         if has_deriv and deriv_info["deriv_won"] is not None:
@@ -6412,13 +6443,45 @@ def gpt_plays_fades(request):
             effective_units = _net_units_for_outcome(effective_won, -110, stake_units=stake_u)
             if (not base_action_won) and effective_won:
                 magic_turnaround = True
-                window_magic_saves += 1
             elif base_action_won and (not effective_won):
                 facepalm_turnaround = True
-                window_facepalm_pivots += 1
         else:
             effective_won = base_action_won
             effective_units = base_units
+
+        play_type_key = "rec" if is_rec else "fade"
+        matches_lookback_scope = (
+            (selected_sport == "ALL" or sport_code == selected_sport)
+            and (selected_cohort == "ALL" or cohort == selected_cohort)
+            and (
+                selected_type == "all"
+                or (selected_type == "pivot" and has_deriv)
+                or play_type_key == selected_type
+            )
+        )
+        if matches_lookback_scope:
+            for lb_key, lb_in in (("7", in_7d), ("14", in_14d), ("21", in_21d), ("30", in_30d)):
+                if not lb_in:
+                    continue
+                lb_bucket = lookback_rollups[lb_key]
+                if is_rec:
+                    lb_bucket["rec_w" if effective_won else "rec_l"] += 1
+                    lb_bucket["rec_u"] += effective_units
+                    lb_bucket["rec_risk"] += stake_u
+                else:
+                    lb_bucket["fade_w" if effective_won else "fade_l"] += 1
+                    lb_bucket["fade_u"] += effective_units
+                    lb_bucket["fade_risk"] += stake_u
+
+        if not in_selected_window:
+            continue
+
+        if has_deriv:
+            window_pivot_total += 1
+        if magic_turnaround:
+            window_magic_saves += 1
+        elif facepalm_turnaround:
+            window_facepalm_pivots += 1
 
         if is_rec:
             if effective_won:
@@ -6427,7 +6490,6 @@ def gpt_plays_fades(request):
                 window_rec_l += 1
             window_rec_u += effective_units
             window_rec_risk_u += stake_u
-            play_type_key = "rec"
             if no_reverse_10plus:
                 type_label = f"🩺🔒 10+ LOCK (Δ{grade_diff_val:.1f})"
             elif no_reverse_jd_multi:
@@ -6441,7 +6503,6 @@ def gpt_plays_fades(request):
                 window_fade_l += 1
             window_fade_u += effective_units
             window_fade_risk_u += stake_u
-            play_type_key = "fade"
             type_label = f"🔴 FADE (<{fade_lo:.1f})"
 
         cohort_stats.setdefault(cohort, {"w": 0, "l": 0, "u": 0.0, "risk_u": 0.0, "active": 0})
@@ -6715,9 +6776,56 @@ def gpt_plays_fades(request):
     for sp_code, cnt in sorted(sport_counts.items(), key=lambda kv: (-kv[1], kv[0])):
         sport_pills.append({"code": sp_code, "label": sp_code, "count": cnt, "is_active": selected_sport == sp_code})
 
+    lookback_meta = (
+        ("7", "7d", "7-Day Lookback (7d)", "#7dd3fc"),
+        ("14", "14d", "14-Day Lookback (14d)", "#93c5fd"),
+        ("21", "21d", "21-Day Lookback (21d)", "#fcd34d"),
+        ("30", "30d", "30-Day Lookback (30d)", "#86efac"),
+    )
+    lookback_windows = []
+    for lb_days, lb_short, lb_title, lb_accent in lookback_meta:
+        lb = lookback_rollups[lb_days]
+        lb_w = lb["rec_w"] + lb["fade_w"]
+        lb_l = lb["rec_l"] + lb["fade_l"]
+        lb_tot = lb_w + lb_l
+        lb_u = lb["rec_u"] + lb["fade_u"]
+        lb_risk = lb["rec_risk"] + lb["fade_risk"]
+        lb_roi = (lb_u / lb_risk * 100.0) if lb_risk > 0 else 0.0
+        lookback_windows.append({
+            "days": lb_days,
+            "short_label": lb_short,
+            "title": lb_title,
+            "accent": lb_accent,
+            "record": f"{lb_w}-{lb_l}",
+            "win_pct": f"{(lb_w / lb_tot * 100.0):.1f}%" if lb_tot else "0.0%",
+            "total": lb_tot,
+            "units": _format_signed_units(lb_u),
+            "risk_units": f"{lb_risk:.1f}u" if lb_risk % 1 else f"{int(lb_risk)}u",
+            "roi": f"{lb_roi:+.1f}%",
+            "units_pos": lb_u >= 0,
+            "rec_record": f"{lb['rec_w']}-{lb['rec_l']}",
+            "fade_record": f"{lb['fade_w']}-{lb['fade_l']}",
+            "is_active": selected_days == lb_days,
+        })
+
+    scope_parts = []
+    if selected_cohort != "ALL":
+        scope_parts.append(selected_cohort)
+    if selected_sport != "ALL":
+        scope_parts.append(selected_sport)
+    if selected_type == "rec":
+        scope_parts.append("Plays Only")
+    elif selected_type == "fade":
+        scope_parts.append("Fades Only")
+    elif selected_type == "pivot":
+        scope_parts.append("Derivative Pivots")
+    lookback_scope_label = " · ".join(scope_parts) if scope_parts else "All Selective Specialists"
+
     context = {
         "confidence_booster": confidence_booster,
         "window_summary": window_summary,
+        "lookback_windows": lookback_windows,
+        "lookback_scope_label": lookback_scope_label,
         "cohort_cards": cohort_cards,
         "dr_chao_card": dr_chao_card,
         "chao_10plus_edges": chao_10plus_edges,
@@ -9013,8 +9121,9 @@ def post_analysis_to_slack(request, snapshot_id):
         except Exception:
             pass
 
+    from .middleware import resolve_canonical_base_url
     username = request.user.get_username() if request.user and request.user.is_authenticated else "user"
-    base_url = request.build_absolute_uri("/").rstrip("/")
+    base_url = resolve_canonical_base_url(request)
 
     try:
         post_manual_analysis_to_slack(
@@ -9060,8 +9169,9 @@ def post_live_in_play_to_slack(request, analysis_id):
         except Exception:
             pass
 
+    from .middleware import resolve_canonical_base_url
     username = request.user.get_username() if request.user and request.user.is_authenticated else "user"
-    base_url = request.build_absolute_uri("/").rstrip("/")
+    base_url = resolve_canonical_base_url(request)
 
     try:
         post_live_analysis_to_slack(
@@ -9590,28 +9700,6 @@ def _build_pp_decision_tree_leaves(sanitize_for_public=False):
             "description": "Textbook Reverse Line Movement (RLM) against PlayerProps retail bettors: 65%+ of PlayerProps tickets are on the opponent, yet the spread steams 2%+ toward the sharp side backed by +15% multi-book handle divergence.",
             "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=ALL",
         },
-        {
-            "leaf_id": "PP_Spread_DKConfirm",
-            "badge": "🌳 🎯 PP Fade + DK Sharp",
-            "title": "PlayerProps Fade + DK Sharp",
-            "type": "fade",
-            "sport": "Point Spreads (NBA, CFB, CBB, WNBA, NFL)",
-            "markets": "Spread (ATS)",
-            "win_rate": 63.4,
-            "record": "59W - 34L",
-            "plays_count": 93,
-            "net_units": 19.64,
-            "roi": 21.1,
-            "mean_odds": "-110.0",
-            "rules": [
-                "Point Spread Sports (NBA, CFB, CBB, WNBA, NFL)",
-                "PlayerProps Tickets <= 35.0% (Retail >= 65% on Opponent)",
-                "DraftKings Sharp Gap >= +10.0% (DK Cash % - DK Ticket % >= 10%)",
-                "Line Movement >= -0.1% — Away 63.3% (31W-18L) | Home 63.6% (28W-16L)",
-            ],
-            "description": "Fades lopsided 65%+ recreational public ticket action on PlayerProps when DraftKings handle shows a 10%+ sharp money gap on the contrarian side without adverse line decay.",
-            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=ALL",
-        },
     ]
 
     pp_total_leaves = [
@@ -9780,28 +9868,6 @@ def decision_tree_glossary(request):
             "description": "Triggered when massive volume and line movement align with heavy multi-source cash divergence. Sharp money and heavy tickets converge, indicating overwhelming market steam that books cannot balance.",
             "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=ALL",
         },
-        {
-            "leaf_id": "public_fade",
-            "badge": "🌳 🍃 Public Fade",
-            "title": "Contrarian Public Fade",
-            "type": "fade",
-            "sport": "Multi-Sport (MLB, NBA, NFL, NHL, etc.)",
-            "markets": "Spread, Moneyline, Total",
-            "win_rate": 89.2,
-            "record": "58W - 7L",
-            "plays_count": 65,
-            "net_units": 46.22,
-            "roi": 71.1,
-            "mean_odds": "-108.3",
-            "rules": [
-                "Minimum Sources >= 2 (DK, Circa, Pikkit, SBD)",
-                "Combined Side Gap >= 95.8% (Spread + ML multi-source divergence)",
-                "Standalone Market Gap >= 32.0%",
-                "Sharp Tickets <= 59.31% (Public betting other side)",
-            ],
-            "description": "Triggered when institutional bookmaker handle heavily backs one side while retail tickets remain on the opponent. Pure public fade strategy exploiting mispriced consensus lines.",
-            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=ALL",
-        },
     ]
 
     # 🎾 Tennis Symmetrized Dual-Source Decision Tree Models
@@ -9938,55 +10004,14 @@ def decision_tree_glossary(request):
         },
     ]
 
-    # 🌳 🏥 Health Grade Decision Tree Models (Health Gap, Health Dog, Sharp Dog)
+    # 🌳 🏥 Health Grade Decision Tree Models (Sharp-Confirmed Health Advantage)
     health_leaves = [
-        {
-            "leaf_id": "H10",
-            "badge": "🌳 🏥 Health Gap",
-            "title": "10+ Point Health Advantage",
-            "type": "health",
-            "sport": "NFL & NBA",
-            "markets": "Spread (ATS)",
-            "win_rate": 78.6,
-            "record": "33W - 9L",
-            "plays_count": 42,
-            "net_units": 23.10,
-            "roi": 55.0,
-            "mean_odds": "-110.0",
-            "rules": [
-                "Overall Health Grade Difference >= 10.0 points",
-                "Applies to NFL & NBA Point Spreads (ATS)",
-                "Back the healthier team against the spread",
-            ],
-            "description": "Triggered when a team possesses a 10+ point overall injury and roster health advantage over their opponent across NFL and NBA point spreads.",
-            "example_filter_url": reverse("board_historical") + "?days=2025_health_dec07&filter=decision_tree&sport=ALL",
-        },
-        {
-            "leaf_id": "Dog",
-            "badge": "🌳 🏥 Health Dog",
-            "title": "Health Advantage Underdog",
-            "type": "health",
-            "sport": "NFL & NBA",
-            "markets": "Spread (ATS)",
-            "win_rate": 83.9,
-            "record": "26W - 5L",
-            "plays_count": 31,
-            "net_units": 20.50,
-            "roi": 66.1,
-            "mean_odds": "-110.0",
-            "rules": [
-                "Health Grade Advantage >= 5.0 points on the Underdog (+spread)",
-                "Back the underdog receiving points who is significantly healthier than the favorite",
-            ],
-            "description": "Triggered when the underdog receiving points has a superior health grade (>= 5.0 points) over the favored opponent. Public and media bias often overprices big-name favorites with depleted rosters, creating massive closing edge on healthy underdogs.",
-            "example_filter_url": reverse("board_historical") + "?days=2025_health_dec07&filter=decision_tree&sport=ALL",
-        },
         {
             "leaf_id": "SharpDog",
             "badge": "🌳 🏥 Sharp Dog",
             "title": "Sharp Market Health Underdog",
             "type": "health",
-            "sport": "NFL & NBA",
+            "sport": "NFL & CFB",
             "markets": "Spread (ATS)",
             "win_rate": 77.9,
             "record": "22W - 6L",
@@ -10068,48 +10093,6 @@ def decision_tree_glossary(request):
             "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=NFL",
         },
         {
-            "leaf_id": "NbaHealthDog",
-            "badge": "🏀 🏥 Health Dog Steam",
-            "title": "NBA Healthy Underdog Steam",
-            "type": "health",
-            "sport": "NBA (Basketball)",
-            "markets": "Spread (ATS)",
-            "win_rate": 63.6,
-            "record": "14W - 8L",
-            "plays_count": 22,
-            "net_units": 4.73,
-            "roi": 21.5,
-            "mean_odds": "-110.0",
-            "rules": [
-                "NBA Point Spread Underdog (+spread)",
-                "Health Advantage >= 5.0 points over favored opponent",
-                "Pikkit Sharp Cash Gap >= +5.0% on the Underdog",
-            ],
-            "description": "Triggered when an NBA underdog receiving points is significantly healthier than their opponent and backed by sharp institutional money.",
-            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=NBA",
-        },
-        {
-            "leaf_id": "NbaFadeHealthFav",
-            "badge": "🏀 🏥 Fade Health Fav",
-            "title": "Fade Overpriced Health Favorite",
-            "type": "fade",
-            "sport": "NBA (Basketball)",
-            "markets": "Spread (ATS)",
-            "win_rate": 57.9,
-            "record": "22W - 16L",
-            "plays_count": 38,
-            "net_units": 4.00,
-            "roi": 10.5,
-            "mean_odds": "-110.0",
-            "rules": [
-                "NBA Favorite with Health Advantage >= 8.0 points",
-                "Sharp cash divergence (Pikkit gap >= +5.0%) backs the opponent Underdog",
-                "Action: Back the Underdog receiving points",
-            ],
-            "description": "Triggered when public and media bias artificially inflates a healthy NBA favorite's line, while sharp syndicate money buys the opponent underdog.",
-            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=NBA",
-        },
-        {
             "leaf_id": "NbaSharpDog",
             "badge": "🏀 🍃 Sharp Dog Steam",
             "title": "NBA High-Volume Sharp Dog Steam",
@@ -10125,9 +10108,9 @@ def decision_tree_glossary(request):
             "rules": [
                 "NBA Point Spread Underdog (+spread)",
                 "Match Total Volume >= $30,000",
-                "Pikkit Sharp Gap >= +10.0% on the Underdog",
+                "Sharp Cash Gap >= +5.0% on the Underdog",
             ],
-            "description": "Triggered on high-liquidity NBA games where heavy institutional cash steams into the underdog against public consensus.",
+            "description": "Triggered on high-liquidity NBA games where heavy institutional cash steams into a healthier underdog against public consensus.",
             "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=NBA",
         },
     ]
@@ -10355,48 +10338,6 @@ def decision_tree_glossary(request):
             "description": "Fades majority Covers public spread consensus when SBD sharp handle surges by +12% or more onto the contrarian side.",
             "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=CBB",
         },
-        {
-            "leaf_id": "CBB_EarlySeason_Inflated_Under",
-            "badge": "🌳 🏀 CBB 150+ Under Sharp",
-            "title": "CBB High-Total Under Consensus (150+)",
-            "type": "steam",
-            "sport": "CBB (College Basketball)",
-            "markets": "Total (Under)",
-            "win_rate": 52.1,
-            "record": "74W - 68L",
-            "plays_count": 142,
-            "net_units": -0.73,
-            "roi": -0.5,
-            "mean_odds": "-110.0",
-            "rules": [
-                "CBB Game Total >= 150.0",
-                "PlayerProps Under Sharp Gap >= +10.0% & >= 2 Books Positive Under Gap",
-                "DK Under Gap >= 0.0% (if available)",
-            ],
-            "description": "Targets inflated 150+ point CBB game totals backed by multi-book Under handle divergence.",
-            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=CBB",
-        },
-        {
-            "leaf_id": "CBB_Fade_PublicOver_Under",
-            "badge": "🌳 🏀 CBB Fade Over Steam",
-            "title": "CBB Fade Public Over Steam (Under)",
-            "type": "fade",
-            "sport": "CBB (College Basketball)",
-            "markets": "Total (Under)",
-            "win_rate": 51.3,
-            "record": "138W - 131L",
-            "plays_count": 269,
-            "net_units": -5.55,
-            "roi": -2.1,
-            "mean_odds": "-110.0",
-            "rules": [
-                "(DK Over Tix >= 56% & DK Over Gap >= +9% & PK Over Gap >= +5%)",
-                "OR (Covers Over >= 60% & PK Over Gap >= +5% & PP Over Gap >= +10%)",
-                "Action: Contrarian Fade -> Back the UNDER",
-            ],
-            "description": "Contrarian CBB total fade targeting overcrowded Over consensus across retail books and Covers.",
-            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=CBB",
-        },
     ]
 
     all_time = _load_glossary_all_time_records()
@@ -10464,7 +10405,7 @@ def decision_tree_glossary(request):
         _leaf_card("CBB_Covers_Top10_DoubleFade", "🌳 🏀 CBB Covers+Top10 Fade", "234, 179, 8", "113, 63, 18", "#fde047", "#fef08a", "#cbb-decision-tree"),
         _leaf_card("EUR_RoadDog_MLCash", "🌳 🏀 EUR Road Dog ML Cash", "59, 130, 246", "30, 58, 138", "#93c5fd", "#bfdbfe", "#euro-decision-tree"),
         _leaf_card("NbaPreseasonGapLM", "🌳 🏀 Preseason Gap+LM", "249, 115, 22", "124, 45, 18", "#fdba74", "#fed7aa", "#nba-preseason-decision-tree"),
-        _sec_card("pp", "🌳 🎯 PlayerProps DT (All 9)", "236, 72, 153", "131, 24, 67", "#f9a8d4", "#fbcfe8", "#playerprops-decision-tree"),
+        _sec_card("pp", "🌳 🎯 PlayerProps DT (All 8)", "236, 72, 153", "131, 24, 67", "#f9a8d4", "#fbcfe8", "#playerprops-decision-tree"),
     ]
 
     context = {
@@ -12671,7 +12612,7 @@ def live_in_play_gemini_chat_api(request):
         "Your mission is to identify the highest +EV live in-play bets (Sides, Totals, Moneylines, Derivatives, and Post-Tip Live Player Props) across the currently active games below using Betsy's 4 pillars:\n\n"
         "1. **(a) Pre-Flop Foundation (`[B]` Composite Scores, Decision Trees & Sharp Splits)**:\n"
         "   - Backtested >60% Pre-AI `[B]` Composite Score floors (34,247 graded markets): NFL/NBA Sides >=44 (62.6%), NHL ML >=36 (62.4%), Totals >=50 (60.1%), MLB/CBB >=50 (60.6%), CFB >=53 (66.7%), 5+ Books >=54 (64.6%).\n"
-        "   - Validated Decision Tree triggers (e.g. `CBB DK+PK Sharp` 71% Win, `NBA PK vs PP Public` 69% Win, `CBB Fade Over Steam` 68% Win, `Public Fade` 89% Win).\n"
+        "   - Validated Decision Tree triggers (e.g. `CBB Covers+Top10 Fade` 66% Win, `CBB DK+PK Sharp` 54% Win, `NBA PK vs PP Public`, `PP Cash + Steam Total` 60% Win, `Sharp Steam` 64% Win).\n"
         "   - Sharp vs Retail divergences: Circa Cash % vs Retail Tickets %, Pikkit Cash % + Handle $, Covers Top 10% Experts vs Normal Public, and Pikkit Oriented Reverse Line Movement (RLM).\n\n"
         "2. **(b) Post-Flop Extra Value (Live Line Cushion / Middle Opportunity)**:\n"
         "   - Look for games where a strong Pre-Flop side or total (`[B]` near/above floor, Circa/Pikkit sharp backing, or Decision Tree trigger) now offers **better live value post-tip** because of early scoring variance:\n"

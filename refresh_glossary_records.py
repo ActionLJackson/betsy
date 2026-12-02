@@ -272,8 +272,8 @@ def main() -> None:
 
     # Section rollups
     section_groups = {
-        "multi_sport": ["sharp_steam", "public_fade"],
-        "health": ["H10", "Dog", "SharpDog", "SharpFav", "ShortSpreadFav", "SteamFav", "NbaHealthDog", "NbaFadeHealthFav", "NbaSharpDog"],
+        "multi_sport": ["sharp_steam"],
+        "health": ["SharpDog", "SharpFav", "ShortSpreadFav", "SteamFav", "NbaSharpDog"],
         "tennis": ["dog_steam", "fade_dog", "Ten_ShortFav_DKFade", "Ten_SharpSteam_LM", "fade_under", "over_steam"],
         "nba_pre": ["NbaPreseasonGapLM"],
         "euro": ["EUR_RoadDog_MLCash", "EUR_HomeDog_SpCash", "EUR_HomeDog_PublicFadeML", "EUR_HomeFav_DualSharp"],
@@ -283,15 +283,12 @@ def main() -> None:
             "CBB_MLSpillover_Spread",
             "CBB_Covers_PublicFade_SBD",
             "CBB_CompetitiveDog_Sharp",
-            "CBB_Fade_PublicOver_Under",
-            "CBB_EarlySeason_Inflated_Under",
         ],
         "pp": [
             "PP_CBB_PKvsPPDog",
             "PP_NBA_SharpVsRetail",
             "PP_NBA_DualSharp",
             "PP_Spread_FadeSteam",
-            "PP_Spread_DKConfirm",
             "PP_NBA_Tot_SharpCons",
             "PP_Tot_CashSteam",
             "PP_CFB_Tot_TripleSharp",

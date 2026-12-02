@@ -5430,25 +5430,14 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
         else:
             sharp_tickets = avg_tix_away_or_over if sharp == "away" else (100.0 - avg_tix_away_or_over)
 
-        # Sharp Steam: Tickets >= 70.87% or Public Fade: Tickets <= 59.31%
+        # Sharp Steam: Tickets >= 70.87% (underwater public_fade <= 59.31% pruned)
         if combined_side_gap >= 95.78 and abs_gap >= 32.0:
-            badge_text = ""
-            leaf_type = ""
-            leaf_id = None
-            leaf_title = ""
-            leaf_badge = ""
             if sharp_tickets >= 70.87:
                 leaf_id = "sharp_steam"
                 leaf_type = "steam"
                 leaf_title = "Sharp Steam"
                 leaf_badge = "🌳 🍃 Sharp Steam"
                 badge_text = "🌳 🍃 Sharp Steam (87% Win)"
-            elif sharp_tickets <= 59.31:
-                leaf_id = "public_fade"
-                leaf_type = "fade"
-                leaf_title = "Public Fade"
-                leaf_badge = "🌳 🍃 Public Fade"
-                badge_text = "🌳 🍃 Public Fade (89% Win)"
             else:
                 continue
 
@@ -5599,13 +5588,6 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                             sp_leaf_title = "PlayerProps Public Fade + Steam"
                             sp_leaf_badge = "🌳 🎯 PP Fade + Steam"
                             sp_badge_text = "🌳 🎯 PP Fade + Steam (64% Win, +22% ROI)"
-                        # S4: PlayerProps Fade + DK Sharp (63.4% Win, +21.1% ROI — Symmetrized: Away 63.3%, Home 63.6%)
-                        elif sport_code in ("NBA", "CFB", "WNBA", "NFL") and dk_gap is not None and pp_tix <= 35.0 and dk_gap >= 10.0 and side_lm >= -0.1:
-                            sp_leaf_id = "PP_Spread_DKConfirm"
-                            sp_leaf_type = "fade"
-                            sp_leaf_title = "PlayerProps Fade + DK Sharp"
-                            sp_leaf_badge = "🌳 🎯 PP Fade + DK Sharp"
-                            sp_badge_text = "🌳 🎯 PP Fade + DK Sharp (63% Win, +21% ROI)"
 
                         if sp_leaf_id is not None:
                             outcome = None
@@ -5892,102 +5874,6 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                         })
                         cbb_sp_matched = True
 
-        # --- B. CBB Over / Under Total Hot-Pocket Leaves ---
-        tot_m_cbb = next((m for m in markets if m.get("key") == "total"), None)
-        if tot_m_cbb and not any(p.get("market_key") == "total" for p in qualifying_plays):
-            dk_o = _cbb_away_or_over_split(tot_m_cbb, "tickets_dk_t", "cash_dk_t", ("dk", "draftkings", "DK", "DraftKings", "Public Book 1"), invert_raw=False)
-            pk_o = _cbb_away_or_over_split(tot_m_cbb, "tickets_pk_t", "cash_pk_t", ("pk", "pikkit", "Pikkit", "Public Syndicate Data"), invert_raw=False)
-            pp_o = _cbb_away_or_over_split(tot_m_cbb, "tickets_pp_t", "cash_pp_t", ("pp", "PlayerProps", "Recreational Public Book 2", "Retail Sportsbook 2"), invert_raw=False)
-            ci_o = _cbb_away_or_over_split(tot_m_cbb, "tickets_circa_t", "cash_circa_t", ("circa", "Circa", "Sharp Book 1"), invert_raw=False)
-            sb_o = _cbb_away_or_over_split(tot_m_cbb, "tickets_sbd_t", "cash_sbd_t", ("sbd", "SBD", "Small Stakes Book 1"), invert_raw=False)
-
-            valid_cbb_tot_books = sum(1 for b in (dk_o, pk_o, pp_o, ci_o, sb_o) if b[0] is not None and b[1] is not None)
-            if valid_cbb_tot_books >= min_sources:
-                tot_line_val = parse_market_line_number(tot_m_cbb)
-                if tot_line_val == 0.0 and tot_m_cbb.get("line") is None and not tot_m_cbb.get("line_label"):
-                    for lf in ("close_total_pk", "line_total_dk", "total"):
-                        lv = raw.get(lf) if (isinstance(raw, dict) and raw.get(lf) is not None) else row.get(lf)
-                        if lv is not None:
-                            try:
-                                tot_line_val = float(lv)
-                                break
-                            except (ValueError, TypeError):
-                                pass
-
-                dk_o_tix, dk_o_cash = dk_o
-                dk_o_gap = (dk_o_cash - dk_o_tix) if (dk_o_tix is not None and dk_o_cash is not None) else None
-                pk_o_tix, pk_o_cash = pk_o
-                pk_o_gap = (pk_o_cash - pk_o_tix) if (pk_o_tix is not None and pk_o_cash is not None) else None
-                pp_o_tix, pp_o_cash = pp_o
-                pp_o_gap = (pp_o_cash - pp_o_tix) if (pp_o_tix is not None and pp_o_cash is not None) else None
-                ci_o_tix, ci_o_cash = ci_o
-                ci_o_gap = (ci_o_cash - ci_o_tix) if (ci_o_tix is not None and ci_o_cash is not None) else None
-                sb_o_tix, sb_o_cash = sb_o
-                sb_o_gap = (sb_o_cash - sb_o_tix) if (sb_o_tix is not None and sb_o_cash is not None) else None
-
-                # Under gaps are negative of Over gaps
-                dk_u_gap = (-dk_o_gap) if dk_o_gap is not None else None
-                pk_u_gap = (-pk_o_gap) if pk_o_gap is not None else None
-                pp_u_gap = (-pp_o_gap) if pp_o_gap is not None else None
-                ci_u_gap = (-ci_o_gap) if ci_o_gap is not None else None
-                sb_u_gap = (-sb_o_gap) if sb_o_gap is not None else None
-
-                u_gaps = [g for g in (dk_u_gap, pk_u_gap, pp_u_gap, ci_u_gap, sb_u_gap) if g is not None]
-                u_books_pos = sum(1 for g in u_gaps if g > 0)
-
-                raw_cov_tot = raw.get("tickets_covers_t") if (isinstance(raw, dict) and raw.get("tickets_covers_t") is not None) else row.get("tickets_covers_t")
-                raw_top10_tot = raw.get("top10_covers_t") if (isinstance(raw, dict) and raw.get("top10_covers_t") is not None) else row.get("top10_covers_t")
-                try:
-                    cov_o_pct = float(raw_cov_tot) if raw_cov_tot is not None else None
-                except (ValueError, TypeError):
-                    cov_o_pct = None
-                try:
-                    top10_o_pct = float(raw_top10_tot) if raw_top10_tot is not None else None
-                except (ValueError, TypeError):
-                    top10_o_pct = None
-
-                cbb_tot_leaf_id = None
-                cbb_tot_leaf_type = ""
-                cbb_tot_leaf_title = ""
-                cbb_tot_leaf_badge = ""
-                cbb_tot_badge_text = ""
-
-                # 7B: Contrarian Fade of Public Over Steam -> Under (66.0% Nov 2026 [W1 66.7%, W2 65.2%]; 72.0% w/ Covers Over>=55%; 84.6% on Cov>=60+PK>=5+PP>=10)
-                if (
-                    (dk_o_tix is not None and dk_o_gap is not None and pk_o_gap is not None and dk_o_tix >= 56.0 and dk_o_gap >= 9.0 and pk_o_gap >= 5.0)
-                    or (cov_o_pct is not None and cov_o_pct >= 60.0 and pk_o_gap is not None and pk_o_gap >= 5.0 and pp_o_gap is not None and pp_o_gap >= 10.0)
-                ):
-                    cbb_tot_leaf_id = "CBB_Fade_PublicOver_Under"
-                    cbb_tot_leaf_type = "fade"
-                    cbb_tot_leaf_title = "CBB Fade Public Over Steam (Under)"
-                    cbb_tot_leaf_badge = "🌳 🏀 CBB Fade Over Steam"
-                    cbb_tot_badge_text = "🌳 🏀 CBB Fade Over Steam (68% Win)"
-                # 7A: Early-Season Inflated High-Total Under Consensus (63.2% all-time, +20.6% ROI on 150+ totals)
-                elif tot_line_val >= 150.0 and pp_u_gap is not None and pp_u_gap >= 10.0 and u_books_pos >= 2 and (dk_u_gap is None or dk_u_gap >= 0.0):
-                    cbb_tot_leaf_id = "CBB_EarlySeason_Inflated_Under"
-                    cbb_tot_leaf_type = "steam"
-                    cbb_tot_leaf_title = "CBB High-Total Under Consensus (150+)"
-                    cbb_tot_leaf_badge = "🌳 🏀 CBB 150+ Under Sharp"
-                    cbb_tot_badge_text = "🌳 🏀 CBB 150+ Under Sharp (64% Win)"
-
-                if cbb_tot_leaf_id is not None:
-                    win_tot_side = tot_m_cbb.get("winning_side")
-                    outcome = None
-                    if win_tot_side:
-                        outcome = "win" if ("under" == win_tot_side) else ("push" if win_tot_side == "push" else "loss")
-                    qualifying_plays.append({
-                        "market_key": "total",
-                        "chosen_type": "decision_tree",
-                        "leaf_id": cbb_tot_leaf_id,
-                        "leaf_type": cbb_tot_leaf_type,
-                        "leaf_title": cbb_tot_leaf_title,
-                        "leaf_badge": cbb_tot_leaf_badge,
-                        "recommended_pick": "under",
-                        "badge_text": cbb_tot_badge_text,
-                        "outcome": outcome,
-                        "is_cbb_dt": True,
-                    })
-
     # 🌳 🏥 HEALTH GRADE DECISION TREES (Tree & Hospital Red Cross 🏥)
     h_diff = row.get("health_diff")
     if h_diff is not None:
@@ -6055,84 +5941,19 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
             is_football = sport_code in ("NFL", "CFB") or "NFL" in sport_code
             is_nba = sport_code in ("NBA", "BASKETBALL") or "NBA" in sport_code
 
-            # Tree 1: 10+ Point Health Advantage (78.6% Win Rate)
-            if abs_h_diff >= 10.0:
+            # Tree 2: Sharp-Confirmed Health Advantage on Underdogs (unconfirmed H10, Dog & NbaHealthDog pruned)
+            if abs_h_diff >= 5.0 and is_dog and not is_nba and valid_books >= 3 and sharp_votes >= 2:
                 qualifying_plays.append({
                     "market_key": "spread",
                     "chosen_type": "decision_tree",
-                    "leaf_id": "H10",
+                    "leaf_id": "SharpDog",
                     "leaf_type": "health",
-                    "leaf_title": "10+ Health Gap",
-                    "leaf_badge": "🌳 🏥 Health Gap",
+                    "leaf_title": "Sharp Health Dog",
+                    "leaf_badge": "🏈 🏥 Sharp Dog" if is_football else "🌳 🏥 Sharp Dog",
                     "recommended_pick": rec_pick,
-                    "badge_text": "🌳 🏥 10+ Health Gap (79% Win)",
+                    "badge_text": "🏈 🏥 Health Dog + 2/3 Sharp (78% Win)" if is_football else "🌳 🏥 Health Dog + 2/3 Sharp (78% Win)",
                     "outcome": outcome,
                 })
-
-            # Tree 2: Health Advantage on Underdogs
-            if abs_h_diff >= 5.0 and is_dog:
-                if is_nba:
-                    qualifying_plays.append({
-                        "market_key": "spread",
-                        "chosen_type": "decision_tree",
-                        "leaf_id": "NbaHealthDog",
-                        "leaf_type": "health",
-                        "leaf_title": "NBA Health Dog Steam",
-                        "leaf_badge": "🏀 🏥 Health Dog Steam",
-                        "recommended_pick": rec_pick,
-                        "badge_text": "🏀 🏥 Health Dog Steam (64% Win)",
-                        "outcome": outcome,
-                    })
-                elif is_football:
-                    if valid_books >= 3 and sharp_votes >= 2:
-                        qualifying_plays.append({
-                            "market_key": "spread",
-                            "chosen_type": "decision_tree",
-                            "leaf_id": "SharpDog",
-                            "leaf_type": "health",
-                            "leaf_title": "Sharp Health Dog",
-                            "leaf_badge": "🏈 🏥 Sharp Dog",
-                            "recommended_pick": rec_pick,
-                            "badge_text": "🏈 🏥 Health Dog + 2/3 Sharp (78% Win)",
-                            "outcome": outcome,
-                        })
-                    else:
-                        qualifying_plays.append({
-                            "market_key": "spread",
-                            "chosen_type": "decision_tree",
-                            "leaf_id": "Dog",
-                            "leaf_type": "health",
-                            "leaf_title": "Health Underdog",
-                            "leaf_badge": "🏈 🏥 Health Dog",
-                            "recommended_pick": rec_pick,
-                            "badge_text": "🏈 🏥 Health Underdog (84% Win)",
-                            "outcome": outcome,
-                        })
-                else:
-                    if valid_books >= 3 and sharp_votes >= 2:
-                        qualifying_plays.append({
-                            "market_key": "spread",
-                            "chosen_type": "decision_tree",
-                            "leaf_id": "SharpDog",
-                            "leaf_type": "health",
-                            "leaf_title": "Sharp Health Dog",
-                            "leaf_badge": "🌳 🏥 Sharp Dog",
-                            "recommended_pick": rec_pick,
-                            "badge_text": "🌳 🏥 Health Dog + 2/3 Sharp (78% Win)",
-                            "outcome": outcome,
-                        })
-                    else:
-                        qualifying_plays.append({
-                            "market_key": "spread",
-                            "chosen_type": "decision_tree",
-                            "leaf_id": "Dog",
-                            "leaf_type": "health",
-                            "leaf_title": "Health Underdog",
-                            "leaf_badge": "🌳 🏥 Health Dog",
-                            "recommended_pick": rec_pick,
-                            "badge_text": "🌳 🏥 Health Underdog (84% Win)",
-                            "outcome": outcome,
-                        })
 
             # Tree 3: NFL Health Favorites Patterns (Sharp Multi-Book, Short Spread, Book Divergence)
             if is_fav and is_football and abs_h_diff >= 8.0:
@@ -6173,52 +5994,19 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                         "outcome": outcome,
                     })
 
-            # Tree 4: NBA Specific Health & Sharp Patterns (Basketball Emoji 🏀)
-            if is_nba:
-                opp_pick = "home" if rec_pick == "away" else "away"
-                opp_outcome = None
-                if sp_m.get("winning_side"):
-                    opp_outcome = "win" if (opp_pick == sp_m["winning_side"]) else "loss"
-
-                # Check sharp votes on opponent underdog
-                opp_sharp_votes = 0
-                for src in sp_m.get("sources", []):
-                    t_val = src.get("tickets")
-                    c_val = src.get("cash")
-                    if t_val is not None and c_val is not None:
-                        s_gap = float(c_val) - float(t_val)
-                        if f_diff > 0 and s_gap >= 5.0:
-                            opp_sharp_votes += 1
-                        elif f_diff < 0 and s_gap <= -5.0:
-                            opp_sharp_votes += 1
-
-                # 🏀 🏥 NBA Fade Overpriced Health Favorite
-                if is_fav and abs_h_diff >= 8.0 and opp_sharp_votes >= 1:
-                    qualifying_plays.append({
-                        "market_key": "spread",
-                        "chosen_type": "decision_tree",
-                        "leaf_id": "NbaFadeHealthFav",
-                        "leaf_type": "fade",
-                        "leaf_title": "Fade Health Favorite",
-                        "leaf_badge": "🏀 🏥 Fade Health Fav",
-                        "recommended_pick": opp_pick,
-                        "badge_text": "🏀 🏥 Fade Health Fav (58% Win)",
-                        "outcome": opp_outcome,
-                    })
-
-                # 🏀 🍃 NBA High Volume Sharp Dog Steam
-                elif is_dog and volume >= 30000.0 and sharp_votes >= 1:
-                    qualifying_plays.append({
-                        "market_key": "spread",
-                        "chosen_type": "decision_tree",
-                        "leaf_id": "NbaSharpDog",
-                        "leaf_type": "steam",
-                        "leaf_title": "NBA Sharp Dog Steam",
-                        "leaf_badge": "🏀 🍃 Sharp Dog Steam",
-                        "recommended_pick": rec_pick,
-                        "badge_text": "🏀 🍃 Sharp Dog Steam (58% Win)",
-                        "outcome": outcome,
-                    })
+            # Tree 4: NBA High-Volume Sharp Dog Steam (underwater NbaFadeHealthFav pruned)
+            if is_nba and is_dog and volume >= 30000.0 and sharp_votes >= 1:
+                qualifying_plays.append({
+                    "market_key": "spread",
+                    "chosen_type": "decision_tree",
+                    "leaf_id": "NbaSharpDog",
+                    "leaf_type": "steam",
+                    "leaf_title": "NBA Sharp Dog Steam",
+                    "leaf_badge": "🏀 🍃 Sharp Dog Steam",
+                    "recommended_pick": rec_pick,
+                    "badge_text": "🏀 🍃 Sharp Dog Steam (58% Win)",
+                    "outcome": outcome,
+                })
 
     if qualifying_plays:
         return {

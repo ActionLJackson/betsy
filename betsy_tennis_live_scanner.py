@@ -886,7 +886,7 @@ def scan_live_tennis_for_betsy(
 
 def format_tennis_live_alert_message(
     a: Dict[str, Any],
-    base_url: str = "https://betsy.gpt-bet.com",
+    base_url: str = "https://gpt-bet.com",
 ) -> str:
     """
     Formats a triggered Tennis Live Edge alert (`LWW_SIGNS_OF_LIFE` or `WLW_UNBREAKABLE_TANK`)

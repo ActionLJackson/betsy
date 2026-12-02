@@ -61,7 +61,7 @@ DEFAULT_CHANNEL = "vsin-nhl-ai-sorted"
 VSIN_AI_SORTED_CHANNEL_ID = "C0C5KRJ2SGK"
 BETSY_CHANNEL = "betsy"
 STATE_FILE = REPO_DIR / "sent_jd_pick_alerts.json"
-BASE_WEB_URL = os.environ.get("BETSY_BASE_URL", "https://betsy.gpt-bet.com").rstrip("/")
+BASE_WEB_URL = os.environ.get("BETSY_BASE_URL", "https://gpt-bet.com").rstrip("/")
 
 
 # Complete 32-team NHL city/nickname/abbreviation aliases (including Utah Mammoth)

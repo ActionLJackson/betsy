@@ -24,6 +24,7 @@ from django.conf import settings
 
 from sports import views as sports_views
 from sports import mobile_proto
+from sports import autobetting
 
 
 def serve_static_icon(filename, content_type='image/png'):
@@ -62,6 +63,9 @@ urlpatterns = [
     path('accounts/signup/', sports_views.signup),
     path('accounts/forgot-password/', sports_views.forgot_password),
     path('accounts/reset-password/', sports_views.reset_password),
+    path('accounts/settings/', autobetting.user_settings_view),
+    path('settings/', autobetting.user_settings_view, name='root_user_settings'),
+    path('settings/autobetting/', autobetting.user_autobetting_settings_view, name='root_user_autobetting_settings'),
     path('accounts/', include('django.contrib.auth.urls')),
     path('betsy/', include('sports.urls')),
     path('api/board/autocomplete/', sports_views.board_autocomplete_api, name='root_board_autocomplete_api'),

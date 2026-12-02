@@ -1,7 +1,11 @@
 import hashlib
+import hmac
 import logging
+import os
 import secrets
+import sys
 import threading
+import time
 from datetime import datetime, timedelta
 
 from django.contrib.auth.signals import user_logged_in, user_login_failed
@@ -37,18 +41,42 @@ GUARD_PROTECTED_PATHS = frozenset({
     "/admin/login/",
     "/forgot-password/",
     "/accounts/forgot-password/",
+    "/reset-password/",
+    "/accounts/reset-password/",
 })
 
-# Intelligent escalating ban tiers triggered starting at 5 error points (non-IP based)
+NON_ADMIN_FAILURE_LIMIT = 3
+ADMIN_FAILURE_LIMIT = 5
+
+# Intelligent escalating ban tiers above Tier 1 (30m at 3 failures for non-admins / 5 for admins)
 INTELLIGENT_BAN_TIERS = (
     (20, timedelta(days=7), 4),
     (15, timedelta(hours=24), 3),
     (10, timedelta(hours=4), 2),
-    (5, timedelta(minutes=30), 1),
 )
 
 _GUARD_TABLE_READY = False
 _GUARD_TABLE_LOCK = threading.Lock()
+_INMEM_BAN_CACHE: dict[str, tuple[float, float, int]] = {}  # guard_key -> (cache_exp_mono, ban_end_mono, tier)
+_INMEM_BAN_TTL_SEC = 15.0
+
+
+def is_admin_account_username(username: str) -> bool:
+    """Returns True only if `username` matches an active admin account in the database."""
+    norm = (username or "").strip()
+    if not norm:
+        return False
+    try:
+        from django.contrib.auth.models import User
+        user = User.objects.filter(username__iexact=norm, is_active=True).select_related("profile").first()
+        if not user:
+            return False
+        if user.is_superuser or user.is_staff:
+            return True
+        profile = getattr(user, "profile", None)
+        return bool(profile and profile.role == "ADMIN")
+    except Exception:
+        return False
 
 
 def is_reserved_username(username: str) -> bool:
@@ -101,10 +129,12 @@ def _now_naive_utc() -> datetime:
     return datetime.utcnow()
 
 
-def _resolve_ban_tier(failure_score: int):
+def _resolve_ban_tier(failure_score: int, min_threshold: int = NON_ADMIN_FAILURE_LIMIT):
     for threshold, duration, tier in INTELLIGENT_BAN_TIERS:
         if failure_score >= threshold:
             return duration, tier
+    if failure_score >= min_threshold:
+        return timedelta(minutes=30), 1
     return None, 0
 
 
@@ -223,30 +253,42 @@ def get_normalized_axes_username(request, credentials=None):
     return None
 
 
+def get_axes_failure_limit(request=None, credentials=None) -> int:
+    """
+    Role-aware failure limit for django-axes:
+      - Non-admin accounts (and unknown usernames): 3 wrong passwords before lockout.
+      - Active admin accounts (high-entropy passwords): 5 wrong passwords before lockout.
+    """
+    uname = get_normalized_axes_username(request, credentials)
+    if uname and is_admin_account_username(uname):
+        return ADMIN_FAILURE_LIMIT
+    return NON_ADMIN_FAILURE_LIMIT
+
+
 def get_axes_intelligent_cooloff(request=None):
     """
     Progressive escalating cooloff for django-axes non-IP username lockouts:
-      - 5..9 failures   -> 30 minutes
+      - 3..9 failures (non-admin) / 5..9 failures (admin) -> 30 minutes
       - 10..14 failures -> 4 hours
       - 15..19 failures -> 24 hours
       - 20+ failures    -> 7 days
     """
     failures = getattr(request, "axes_failures_since_start", None) if request is not None else None
-    if failures is None and request is not None:
+    uname = get_normalized_axes_username(request) if request is not None else None
+    if failures is None and uname:
         try:
             from django.db.models import Sum
             from axes.models import AccessAttempt
-            uname = get_normalized_axes_username(request)
-            if uname:
-                failures = (
-                    AccessAttempt.objects.filter(username=uname).aggregate(Sum("failures_since_start"))[
-                        "failures_since_start__sum"
-                    ]
-                    or 0
-                )
+            failures = (
+                AccessAttempt.objects.filter(username=uname).aggregate(Sum("failures_since_start"))[
+                    "failures_since_start__sum"
+                ]
+                or 0
+            )
         except Exception:
             failures = 0
-    dur, _ = _resolve_ban_tier(int(failures or 5))
+    min_thresh = ADMIN_FAILURE_LIMIT if (uname and is_admin_account_username(uname)) else NON_ADMIN_FAILURE_LIMIT
+    dur, _ = _resolve_ban_tier(int(failures or min_thresh), min_threshold=min_thresh)
     return dur or timedelta(minutes=30)
 
 
@@ -280,9 +322,19 @@ def axes_lockout_response(request, credentials=None, *args, **kwargs):
 
 
 def _check_guard_ban(guard_key: str):
-    """Returns (is_banned, remaining_seconds, ban_tier) for a non-IP guard key."""
+    """Returns (is_banned, remaining_seconds, ban_tier, from_inmem_cache) for a non-IP guard key."""
+    use_mem = "test" not in sys.argv
+    if use_mem:
+        cached = _INMEM_BAN_CACHE.get(guard_key)
+        if cached is not None:
+            cache_exp_mono, ban_end_mono, tier = cached
+            mono_now = time.monotonic()
+            if mono_now < cache_exp_mono and mono_now < ban_end_mono:
+                return True, max(1, int(ban_end_mono - mono_now)), tier, True
+            _INMEM_BAN_CACHE.pop(guard_key, None)
+
     if not _ensure_login_guard_table():
-        return False, 0, 0
+        return False, 0, 0, False
     now = _now_naive_utc()
     try:
         with connection.cursor() as cur:
@@ -292,14 +344,24 @@ def _check_guard_ban(guard_key: str):
             )
             row = cur.fetchone()
             if not row:
-                return False, 0, 0
+                return False, 0, 0, False
             score, banned_until, ban_tier = row
             if banned_until and banned_until > now:
-                remaining = int((banned_until - now).total_seconds())
-                return True, max(1, remaining), int(ban_tier or 1)
+                remaining = max(1, int((banned_until - now).total_seconds()))
+                tier_val = int(ban_tier or 1)
+                if use_mem:
+                    mono_now = time.monotonic()
+                    if len(_INMEM_BAN_CACHE) > 4096:
+                        _INMEM_BAN_CACHE.clear()
+                    _INMEM_BAN_CACHE[guard_key] = (
+                        mono_now + _INMEM_BAN_TTL_SEC,
+                        mono_now + remaining,
+                        tier_val,
+                    )
+                return True, remaining, tier_val, False
     except Exception as exc:
         security_log.warning("[SECURITY-GUARD] Ban lookup failed: %s", exc)
-    return False, 0, 0
+    return False, 0, 0, False
 
 
 def record_intelligent_login_failure(request, attempted_username: str = "", path: str = "") -> dict:
@@ -363,18 +425,24 @@ def record_intelligent_login_failure(request, attempted_username: str = "", path
                 prev_users = (prev_users + [norm_user])[-20:]
 
             # Intelligent non-IP penalty calculation
+            is_target_admin = bool(norm_user and is_admin_account_username(norm_user))
             weight = 1
             reasons = []
-            if is_reserved_username(norm_user):
+            if is_reserved_username(norm_user) and not is_target_admin:
                 weight = max(weight, 2)
                 reasons.append("reserved_admin_probe")
             if len(prev_users) >= 3 and is_new_distinct:
                 weight = max(weight, 2)
                 reasons.append(f"username_spray({len(prev_users)})")
 
+            min_threshold = (
+                ADMIN_FAILURE_LIMIT
+                if (is_target_admin and len(prev_users) <= 1)
+                else NON_ADMIN_FAILURE_LIMIT
+            )
             new_score = int(prev_score) + weight
             new_count = int(prev_count) + 1
-            duration, tier = _resolve_ban_tier(new_score)
+            duration, tier = _resolve_ban_tier(new_score, min_threshold=min_threshold)
 
             banned_until = prev_banned_until
             if duration is not None:
@@ -415,6 +483,15 @@ def record_intelligent_login_failure(request, attempted_username: str = "", path
         is_banned = bool(banned_until and banned_until > now)
         retry_after = int((banned_until - now).total_seconds()) if is_banned else 0
         if is_banned:
+            if "test" not in sys.argv:
+                mono_now = time.monotonic()
+                if len(_INMEM_BAN_CACHE) > 4096:
+                    _INMEM_BAN_CACHE.clear()
+                _INMEM_BAN_CACHE[guard_key] = (
+                    mono_now + _INMEM_BAN_TTL_SEC,
+                    mono_now + max(1, retry_after),
+                    int(tier or 1),
+                )
             reason_str = ",".join(reasons) if reasons else "threshold_reached"
             print(
                 f"[SECURITY-BAN][NON-IP] key={guard_key[:16]} type={key_type} score={new_score} "
@@ -437,6 +514,7 @@ def clear_intelligent_login_guard(request) -> None:
         return
     key_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()[:32]
     guard_key = f"cid:{key_hash}"
+    _INMEM_BAN_CACHE.pop(guard_key, None)
     try:
         with connection.cursor() as cur:
             cur.execute("DELETE FROM sports_login_guard WHERE guard_key = %s", [guard_key])
@@ -490,10 +568,19 @@ class IntelligentLoginBanMiddleware:
         request._betsy_new_cid_token = new_token
 
         if request.method == "POST":
-            is_banned, remaining, tier = _check_guard_ban(guard_key)
+            is_banned, remaining, tier, from_mem = _check_guard_ban(guard_key)
             if is_banned:
+                if from_mem:
+                    # Drop repeated login flood in RAM without querying PostgreSQL
+                    resp = _render_lockout_response(
+                        request,
+                        retry_after_seconds=remaining,
+                        reason="Repeated authentication failures detected from this client",
+                    )
+                    self._attach_client_cookie(request, resp)
+                    return resp
                 attempted = request.POST.get("username") or request.POST.get("identifier") or ""
-                # Escalate if attacker keeps hammering while banned
+                # Escalate if attacker keeps hammering while banned (at most once per TTL window)
                 res = record_intelligent_login_failure(request, attempted_username=attempted, path=path)
                 resp = _render_lockout_response(
                     request,
@@ -539,10 +626,60 @@ class IntelligentLoginBanMiddleware:
             pass
 
 
+CANONICAL_APEX_HOST = "gpt-bet.com"
+CANONICAL_BASE_URL = f"https://{CANONICAL_APEX_HOST}"
+
+
+def extract_request_hostname(request) -> str:
+    """
+    Extracts the effective client-facing hostname, checking X-Forwarded-Host first
+    (when forwarded by a reverse proxy / tunnel), then Host / request.get_host().
+    """
+    if request is None:
+        return ""
+    meta = getattr(request, "META", None) or {}
+    xfh = (meta.get("HTTP_X_FORWARDED_HOST") or "").split(",")[0].strip().lower()
+    if xfh:
+        return xfh.split(":")[0]
+    try:
+        return (request.get_host() or "").split(",")[0].strip().lower().split(":")[0]
+    except Exception:
+        return (meta.get("HTTP_HOST") or "").split(",")[0].strip().lower().split(":")[0]
+
+
+def is_public_or_beta_prefix_host(hostname: str) -> bool:
+    """
+    Returns True when a `.gpt-bet.com` hostname starts with a `public` or `beta` prefix
+    (e.g., `public.gpt-bet.com`, `public-vip.gpt-bet.com`, `beta.gpt-bet.com`, `beta1.gpt-bet.com`).
+    """
+    h = (hostname or "").strip().lower().split(":")[0]
+    if not h.endswith(".gpt-bet.com"):
+        return False
+    prefix = h[: -len(".gpt-bet.com")]
+    return prefix.startswith("public") or prefix.startswith("beta")
+
+
+def resolve_canonical_base_url(request=None) -> str:
+    """
+    Returns `https://<host>` ONLY when forwarded from / accessed via a `public*` or `beta*`
+    subdomain prefix on `.gpt-bet.com`; otherwise always returns `https://gpt-bet.com`
+    (never `https://betsy.gpt-bet.com` or internal loopback hosts).
+    """
+    host = extract_request_hostname(request)
+    if host and is_public_or_beta_prefix_host(host):
+        return f"https://{host}"
+    env_url = (os.environ.get("BETSY_BASE_URL") or "").strip().rstrip("/")
+    if env_url:
+        env_url = env_url.replace("://betsy.gpt-bet.com", f"://{CANONICAL_APEX_HOST}")
+        return env_url
+    return CANONICAL_BASE_URL
+
+
 class HttpsRedirectMiddleware:
     """
-    Redirects all incoming http:// requests to their https:// equivalent with a 302 redirect,
-    preventing CSRF 403 Forbidden errors when users access the site over plain HTTP.
+    Redirects incoming http:// requests to https:// and canonicalizes legacy
+    `betsy.gpt-bet.com` requests to `https://gpt-bet.com`, while preserving
+    `public*` and `beta*` `.gpt-bet.com` host prefixes when forwarded from them.
     """
 
     LOCAL_EXEMPT_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]", "testserver", "betsy"}
@@ -552,9 +689,14 @@ class HttpsRedirectMiddleware:
 
     def __call__(self, request):
         host_header = request.get_host()
-        hostname = host_header.lower().split(":")[0]
+        eff_hostname = extract_request_hostname(request)
+        hostname = eff_hostname or host_header.lower().split(":")[0]
         forwarded_proto = (request.META.get("HTTP_X_FORWARDED_PROTO") or "").split(",")[0].strip().lower()
         cf_visitor = (request.META.get("HTTP_CF_VISITOR") or "").lower()
+
+        # Canonicalize legacy betsy.gpt-bet.com -> https://gpt-bet.com (preserving public*/beta* prefixes)
+        if hostname == "betsy.gpt-bet.com" and not is_public_or_beta_prefix_host(hostname):
+            return HttpResponseRedirect(f"https://{CANONICAL_APEX_HOST}{request.get_full_path()}")
 
         is_https = (
             request.is_secure()
@@ -564,7 +706,8 @@ class HttpsRedirectMiddleware:
         if not is_https:
             explicit_http = forwarded_proto == "http" or '"scheme":"http"' in cf_visitor
             if explicit_http or hostname not in self.LOCAL_EXEMPT_HOSTS:
-                https_url = f"https://{host_header}{request.get_full_path()}"
+                target_host = eff_hostname if is_public_or_beta_prefix_host(eff_hostname) else host_header
+                https_url = f"https://{target_host}{request.get_full_path()}"
                 return HttpResponseRedirect(https_url)
 
         return self.get_response(request)
@@ -670,11 +813,23 @@ def parse_browser_type(user_agent: str) -> str:
 
 def get_axes_client_ip(request):
     """
-    Resolve real client IP address behind Cloudflare Tunnel / reverse proxies.
-    Checks HTTP_CF_CONNECTING_IP first, then HTTP_X_FORWARDED_FOR, then REMOTE_ADDR.
+    Resolve real client IP address behind Cloudflare Tunnel / auth-router Worker.
+    Checks HMAC-authenticated X-Betsy-Origin-IP first, then HTTP_CF_CONNECTING_IP,
+    HTTP_X_FORWARDED_FOR, and REMOTE_ADDR.
     """
     if request is None or not hasattr(request, "META"):
         return None
+    origin_ip = (request.META.get("HTTP_X_BETSY_ORIGIN_IP") or "").strip()
+    origin_sig = (request.META.get("HTTP_X_BETSY_ORIGIN_SIG") or "").strip()
+    router_secret = os.environ.get("BETSY_AUTH_ROUTER_SECRET") or os.environ.get("DJANGO_SECRET_KEY") or ""
+    if origin_ip and origin_sig and router_secret:
+        expected_sig = hmac.new(
+            router_secret.encode("utf-8"),
+            origin_ip.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+        if hmac.compare_digest(origin_sig, expected_sig):
+            return origin_ip.split(",")[0].strip()
     cf_ip = (request.META.get("HTTP_CF_CONNECTING_IP") or "").strip()
     if cf_ip:
         return cf_ip.split(",")[0].strip()

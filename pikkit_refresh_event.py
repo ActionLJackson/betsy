@@ -813,6 +813,77 @@ def _run_refresh_main(args):
 
                 rows = [dict(zip(("id", "pk_id", "sport", "away_team", "home_team", "date"), r)) for r in cursor.fetchall()]
                 print(f"Found {len(rows)} games with stored pk_id ({window_msg}) to refresh.")
+
+                # Fast-path: if most matched games are 60+ minutes away, skip the 60+m middle block
+                # and jump straight to the bottom (live/in-progress games + imminent <60m / end-of-script re-check)
+                # so updates finish quickly without burning 10s/game on distant slates.
+                if (
+                    rows
+                    and not args.ignore_window
+                    and not args.set_time
+                    and not args.force
+                    and not args.cached
+                ):
+                    from datetime import time as dt_time, timedelta
+                    from zoneinfo import ZoneInfo
+
+                    now_ny = datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None)
+                    repo_dir = os.path.dirname(os.path.realpath(__file__))
+                    splits_dir = os.path.join(repo_dir, "pikkit_splits")
+
+                    def _is_60m_plus_away(row_item):
+                        gdt = row_item.get("date")
+                        if gdt is None:
+                            return False
+                        if gdt.time() == dt_time(0, 0):
+                            # Unconfirmed midnight placeholder: treat as 60+m away if already cached within 45m
+                            pk_val = str(row_item.get("pk_id") or "").strip()
+                            gz_p = os.path.join(splits_dir, f"response_{pk_val}.json.gz")
+                            if pk_val and os.path.isfile(gz_p) and (time.time() - os.path.getmtime(gz_p)) < 2700:
+                                return True
+                            return False
+                        return (gdt - now_ny).total_seconds() > 3600.0
+
+                    far_rows = [r for r in rows if _is_60m_plus_away(r)]
+                    if len(rows) >= 2 and len(far_rows) > (len(rows) / 2.0):
+                        urgent_and_bottom_rows = [r for r in rows if not _is_60m_plus_away(r)]
+                        if not urgent_and_bottom_rows:
+                            # Quiet window (0 live or <60m games): sample at most 2 stale 60-120m games for T-2h baseline, then skip to bottom
+                            t2h_candidates = []
+                            for r in far_rows:
+                                gdt = r.get("date")
+                                if gdt and 3600.0 < (gdt - now_ny).total_seconds() <= 7500.0:
+                                    pk_val = str(r.get("pk_id") or "").strip()
+                                    gz_p = os.path.join(splits_dir, f"response_{pk_val}.json.gz")
+                                    if not os.path.isfile(gz_p) or (time.time() - os.path.getmtime(gz_p)) >= 1800:
+                                        t2h_candidates.append(r)
+                                    if len(t2h_candidates) >= 2:
+                                        break
+                            skipped_n = len(rows) - len(t2h_candidates)
+                            print(
+                                f"[Fast-Skip 60m+] {len(far_rows)}/{len(rows)} games are 60+m away; "
+                                f"skipping {skipped_n} distant game(s) to bottom (sampling {len(t2h_candidates)} T-2h game(s))."
+                            )
+                            rows = t2h_candidates
+                        else:
+                            # Even when live/<60m games exist, include at most 1 uncached/stale (>30m) T-90m game before skipping to bottom
+                            one_t90 = []
+                            for r in far_rows:
+                                gdt = r.get("date")
+                                if gdt and 3600.0 < (gdt - now_ny).total_seconds() <= 5400.0:
+                                    pk_val = str(r.get("pk_id") or "").strip()
+                                    gz_p = os.path.join(splits_dir, f"response_{pk_val}.json.gz")
+                                    if not os.path.isfile(gz_p) or (time.time() - os.path.getmtime(gz_p)) >= 1800:
+                                        one_t90.append(r)
+                                        break
+                            kept_rows = one_t90 + urgent_and_bottom_rows
+                            skipped_n = len(rows) - len(kept_rows)
+                            print(
+                                f"[Fast-Skip 60m+] {len(far_rows)}/{len(rows)} games are 60+m away; "
+                                f"skipping {skipped_n} distant game(s) to jump straight to {len(urgent_and_bottom_rows)} <60m/live bottom game(s)."
+                            )
+                            rows = kept_rows
+
                 count = 0
                 for r in rows:
                     try:

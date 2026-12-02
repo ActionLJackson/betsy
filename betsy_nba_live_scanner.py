@@ -789,7 +789,7 @@ def fetch_nba_shot_quality_running_record() -> str:
 
 def format_nba_live_alert_message(
     a: Dict[str, Any],
-    base_url: str = "https://betsy.gpt-bet.com",
+    base_url: str = "https://gpt-bet.com",
 ) -> str:
     """
     Formats a triggered NBA Shot Quality Luck & Starter Rotation Live Edge alert
@@ -863,7 +863,7 @@ def format_nba_live_alert_message(
     starter_rotation_str = f"{a.get('starters_on_court', '5/5')} Starters on Floor (Bench: {benched_str}{foul_str})"
 
     threshold_str = (
-        "<https://betsy.gpt-bet.com/betsy/live-shot-quality/glossary/#nba-shot-quality-live|NBA Shot Quality & Starter Rotation Model> "
+        "<https://gpt-bet.com/betsy/live-shot-quality/glossary/#nba-shot-quality-live|NBA Shot Quality & Starter Rotation Model> "
         "(+8.0+ xFG Swing, Trailing 14-24 pts, Q1 - Mid Q3 4:00+ Cutoff)"
     )
 
@@ -875,7 +875,7 @@ def format_nba_live_alert_message(
         f"is trailing {dog_name} by {deficit or 15} points{score_pair}, but {luck_swing:+.1f} pts of the scoreboard "
         f"deficit is unsustainable shooting variance (optical xFG margin from cdn.nba.com favors {fav_name} by {xfg_margin:+.1f} pts) "
         f"with {a.get('starters_on_court', '2/5')} starters currently on the floor. "
-        f"(<https://betsy.gpt-bet.com/betsy/live-shot-quality/glossary/#shot-quality-methodology|How Shot Quality Is Calculated & Why It's Trustworthy>)"
+        f"(<https://gpt-bet.com/betsy/live-shot-quality/glossary/#shot-quality-methodology|How Shot Quality Is Calculated & Why It's Trustworthy>)"
     )
 
     head_tokens = ["🎯 SHOT QUALITY & ROTATION LIVE EDGE!:", ":live:", "🏀"]

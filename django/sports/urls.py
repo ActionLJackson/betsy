@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 from django.urls import path
 from django.views.generic import RedirectView
-from . import views, ops_console, mobile_proto
+from . import views, ops_console, mobile_proto, autobetting
 
 urlpatterns = [
     path('mobile/', mobile_proto.mobile_prototype, name='mobile_prototype'),
@@ -220,4 +220,13 @@ urlpatterns = [
     path('api/ops/logs/', ops_console.ops_log_tail_api, name='ops_log_tail_api'),
     path('api/ops/ask-antigravity/', ops_console.ops_ask_antigravity_api, name='ops_ask_antigravity_api'),
     path('api/ops/studio-node/', ops_console.ops_studio_node_api, name='ops_studio_node_api'),
+
+    # User Settings & Auto-Betting / Exchange Vault
+    path('settings/', autobetting.user_settings_view, name='user_settings'),
+    path('settings/autobetting/', autobetting.user_autobetting_settings_view, name='user_autobetting_settings'),
+    path('autobetting/', RedirectView.as_view(pattern_name='user_autobetting_settings', query_string=True, permanent=False), name='autobetting_redirect'),
+    path('api/settings/autobetting/save/', autobetting.api_save_autobet_preferences, name='api_save_autobet_preferences'),
+    path('api/settings/exchange/save/', autobetting.api_save_exchange_credential, name='api_save_exchange_credential'),
+    path('api/settings/exchange/verify/', autobetting.api_verify_exchange_credential, name='api_verify_exchange_credential'),
+    path('api/settings/kalshi/market-order/', autobetting.api_kalshi_market_order, name='api_kalshi_market_order'),
 ]

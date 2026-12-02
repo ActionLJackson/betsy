@@ -1346,8 +1346,8 @@ class AutomatedAlertTests(SimpleTestCase):
         self.assertEqual(res_nfl_fav["plays"][0]["leaf_badge"], "🏈 🏥 Sharp Health Fav")
         self.assertIn("🏈", res_nfl_fav["plays"][0]["leaf_badge"])
 
-        # Test NBA Health Dog Steam with Basketball Emoji
-        nba_dog_game = {
+        # Test NBA High-Volume Sharp Dog Steam (low-volume unconfirmed NbaHealthDog pruned)
+        nba_dog_low_vol = {
             "id": 9902,
             "sport": "NBA",
             "sport_prefix": "NBA",
@@ -1368,12 +1368,15 @@ class AutomatedAlertTests(SimpleTestCase):
             "raw": {
                 "open": -5.5,
                 "close": -5.5,
-            }
+            },
         }
+        self.assertFalse(evaluate_decision_tree_game(nba_dog_low_vol)["qualifies"])
+
+        nba_dog_game = dict(nba_dog_low_vol, raw_total_wagered_pk=50000.0)
         res_nba_dog = evaluate_decision_tree_game(nba_dog_game)
         self.assertTrue(res_nba_dog["qualifies"])
-        self.assertEqual(res_nba_dog["plays"][0]["leaf_id"], "NbaHealthDog")
-        self.assertEqual(res_nba_dog["plays"][0]["leaf_badge"], "🏀 🏥 Health Dog Steam")
+        self.assertEqual(res_nba_dog["plays"][0]["leaf_id"], "NbaSharpDog")
+        self.assertEqual(res_nba_dog["plays"][0]["leaf_badge"], "🏀 🍃 Sharp Dog Steam")
         self.assertIn("🏀", res_nba_dog["plays"][0]["leaf_badge"])
 
         # Test PlayerProps 2x-Symmetrized Multi-Book Decision Tree (NBA Spread & Total + Tennis ML -200..+200)
@@ -2206,7 +2209,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "matchup: New York Yankees vs Boston Red Sox volume: $45,000 "
             "pk_move: -1.5 -> -2.0 avg_cash_side: 68% avg_tickets_side: 32% "
             "avg_cash_total: 75% avg_tickets_total: 25% ai_score: 8.2/10 "
-            "url: https://betsy.gpt-bet.com/betsy/analysis/test-uuid"
+            "url: https://gpt-bet.com/betsy/analysis/test-uuid"
         )
         parsed = parse_alert_line(msg)
         self.assertEqual(parsed["instruction"], "Take New York Yankees OVER Team Total")
@@ -2217,7 +2220,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertEqual(parsed["avg_cash_total"], "75%")
         self.assertEqual(parsed["avg_tickets_total"], "25%")
         self.assertEqual(parsed["ai_score"], "8.2/10")
-        self.assertEqual(parsed["url"], "https://betsy.gpt-bet.com/betsy/analysis/test-uuid")
+        self.assertEqual(parsed["url"], "https://gpt-bet.com/betsy/analysis/test-uuid")
 
         blocks = build_alert_blocks(msg)
         self.assertTrue(len(blocks) >= 2)
@@ -2240,7 +2243,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         dt_blocks = build_alert_blocks(dt_msg)
         self.assertEqual(dt_blocks[0]["type"], "header")
         self.assertIn("Decision Tree", dt_blocks[0]["text"]["text"])
-        self.assertIn("<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#decision-trees|Decision Tree (Leaf 19)>", dt_blocks[1]["text"]["text"])
+        self.assertIn("<https://gpt-bet.com/betsy/decision-tree/glossary#decision-trees|Decision Tree (Leaf 19)>", dt_blocks[1]["text"]["text"])
 
         # Check Average AI & Analysis block
         analysis_blocks = [b for b in blocks if b.get("type") == "section" and "Average AI & Analysis" in b.get("text", {}).get("text", "")]
@@ -2285,7 +2288,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "threshold: Soccer ML Gap: 46 (>=25, 1 source) "
             "matchup: Nicaragua @ Dominican Republic avg_cash: 60% avg_tickets: 14% "
             "ai_summary: • Analysis is currently ongoing. Click the link below to wait for it if you want. "
-            "url: https://betsy.gpt-bet.com/betsy/analysis/30aa3ab8-6252-429c-b57e-7101209d65cf"
+            "url: https://gpt-bet.com/betsy/analysis/30aa3ab8-6252-429c-b57e-7101209d65cf"
         )
         parsed = parse_alert_line(msg)
         self.assertEqual(parsed["sport"], "SOC")
@@ -2294,7 +2297,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertEqual(parsed["avg_cash"], "60%")
         self.assertEqual(parsed["avg_tickets"], "14%")
         self.assertIn("Analysis is currently ongoing", parsed["ai_summary"])
-        self.assertEqual(parsed["url"], "https://betsy.gpt-bet.com/betsy/analysis/30aa3ab8-6252-429c-b57e-7101209d65cf")
+        self.assertEqual(parsed["url"], "https://gpt-bet.com/betsy/analysis/30aa3ab8-6252-429c-b57e-7101209d65cf")
 
         blocks = build_alert_blocks(msg, channel_name="world-cup")
         self.assertGreaterEqual(len(blocks), 3)
@@ -2318,7 +2321,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertIsNotNone(act_block)
         view_btn = next((e for e in act_block["elements"] if "View Analysis" in e["text"]["text"]), None)
         self.assertIsNotNone(view_btn)
-        self.assertEqual(view_btn["url"], "https://betsy.gpt-bet.com/betsy/analysis/30aa3ab8-6252-429c-b57e-7101209d65cf")
+        self.assertEqual(view_btn["url"], "https://gpt-bet.com/betsy/analysis/30aa3ab8-6252-429c-b57e-7101209d65cf")
 
     def test_soccer_spread_alert_block_kit(self):
         sys.path.insert(0, str(settings.BASE_DIR.parent))
@@ -2329,7 +2332,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "threshold: Soccer Spread Gap: 31 (>=25, 1 source) "
             "matchup: Croatia @ Spain avg_cash: 98% avg_tickets: 67% "
             "ai_summary: • Spain holds dominant possession and tactical edge.\n"
-            "url: https://betsy.gpt-bet.com/betsy/analysis/soc-spread-test"
+            "url: https://gpt-bet.com/betsy/analysis/soc-spread-test"
         )
         parsed = parse_alert_line(msg)
         self.assertEqual(parsed["sport"], "SOC")
@@ -2337,7 +2340,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertEqual(parsed["matchup"], "Croatia @ Spain")
         self.assertEqual(parsed["avg_cash"], "98%")
         self.assertEqual(parsed["avg_tickets"], "67%")
-        self.assertEqual(parsed["url"], "https://betsy.gpt-bet.com/betsy/analysis/soc-spread-test")
+        self.assertEqual(parsed["url"], "https://gpt-bet.com/betsy/analysis/soc-spread-test")
 
         blocks = build_alert_blocks(msg, channel_name="world-cup")
         self.assertGreaterEqual(len(blocks), 2)
@@ -2356,7 +2359,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "threshold: Soccer Total Gap: 33 (>=25, 1 source) "
             "matchup: Italy @ Turkey avg_cash: 100% avg_tickets: 67% "
             "ai_summary: • Strong offensive indicators indicate high tempo.\n"
-            "url: https://betsy.gpt-bet.com/betsy/analysis/soc-total-test"
+            "url: https://gpt-bet.com/betsy/analysis/soc-total-test"
         )
         parsed = parse_alert_line(msg)
         self.assertEqual(parsed["sport"], "SOC")
@@ -2378,11 +2381,11 @@ class VsinViewsAndPropMatchingTests(TestCase):
 
         msg = (
             "🌳 🏥 HEALTH DECISION TREE ALERT!: 8:20 PM NFL Take Broncos (+1.5 Points) against  "
-            "threshold: <https://betsy.gpt-bet.com/betsy/decision-tree/glossary#decision-trees|🏈 🏥 Health Underdog (84% Win)> "
+            "threshold: <https://gpt-bet.com/betsy/decision-tree/glossary#decision-trees|🏈 🏥 Health Underdog (84% Win)> "
             "matchup: Rams @ Broncos volume: $3,746,407 avg_cash: 41% avg_tickets: 59% ai_score: 6.4/10 "
             "ai_summary: • Denver holds significant physical and situational advantages at Mile High.\n"
             "• Sean Payton faces longtime rival Sean McVay with peak schematic motivation. "
-            "url: https://betsy.gpt-bet.com/betsy/analysis/1f3bd9cc-18de-441b-aeed-05ea2d97ffd3 "
+            "url: https://gpt-bet.com/betsy/analysis/1f3bd9cc-18de-441b-aeed-05ea2d97ffd3 "
             "vsin: Arthur DiCesare: Broncos (+2.5) (-110) | Zachary Cohen: Money Line - Broncos (+127) [ 1.5 units ]"
         )
         parsed = parse_alert_line(msg)
@@ -2395,7 +2398,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertEqual(parsed["avg_tickets"], "59%")
         self.assertEqual(parsed["ai_score"], "6.4/10")
         self.assertIn("Denver holds significant physical", parsed["ai_summary"])
-        self.assertEqual(parsed["url"], "https://betsy.gpt-bet.com/betsy/analysis/1f3bd9cc-18de-441b-aeed-05ea2d97ffd3")
+        self.assertEqual(parsed["url"], "https://gpt-bet.com/betsy/analysis/1f3bd9cc-18de-441b-aeed-05ea2d97ffd3")
 
         blocks = build_alert_blocks(msg, channel_name="betsy-knn")
         self.assertEqual(len(blocks), 5)
@@ -2410,7 +2413,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertNotIn("Take *Broncos (+1.5 Points)* against", card_text)
         self.assertIn("*Matchup:* Rams @ Broncos", card_text)
         self.assertIn("Time: 8:20 PM", card_text)
-        self.assertIn("*Threshold:* <https://betsy.gpt-bet.com/betsy/decision-tree/glossary#decision-trees|🏈 🏥 Health Underdog (84% Win)>", card_text)
+        self.assertIn("*Threshold:* <https://gpt-bet.com/betsy/decision-tree/glossary#decision-trees|🏈 🏥 Health Underdog (84% Win)>", card_text)
 
         # Analysis section
         analysis_text = blocks[2]["text"]["text"]
@@ -2434,7 +2437,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
 
         msg = (
             "🌳 🎯 DECISION TREE ALERT!: 3:00 PM NBA Take OVER 220 Points in  "
-            "threshold: <https://betsy.gpt-bet.com/betsy/decision-tree/glossary#playerprops-decision-tree|🌳 🎯 NBA PP+PK Total (71% Win, +36% ROI)> "
+            "threshold: <https://gpt-bet.com/betsy/decision-tree/glossary#playerprops-decision-tree|🌳 🎯 NBA PP+PK Total (71% Win, +36% ROI)> "
             "matchup: Celtics @ Pistons volume: $3,198,259 avg_cash: 65% avg_tickets: 65% ai_score: 6.1/10 super_ai_score: 3.4/10 "
             "ai_summary: • Model Consensus: 6.1/10 (OpenAI: 6.8, Gemini: 5.7, Grok: 6.0, Kimi: 6.0, GPT-OSS: 6.0)"
         )
@@ -2462,7 +2465,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertNotIn("Take *OVER 220 POINTS* in", card_text)
         self.assertIn("*Matchup:* Celtics @ Pistons", card_text)
         self.assertIn("Time: 3:00 PM", card_text)
-        self.assertIn("*Threshold:* <https://betsy.gpt-bet.com/betsy/decision-tree/glossary#playerprops-decision-tree|🌳 🎯 NBA PP+PK Total (71% Win, +36% ROI)>", card_text)
+        self.assertIn("*Threshold:* <https://gpt-bet.com/betsy/decision-tree/glossary#playerprops-decision-tree|🌳 🎯 NBA PP+PK Total (71% Win, +36% ROI)>", card_text)
         self.assertIn("*Volume:* $3,198,259", card_text)
         self.assertIn("*Avg Splits (on the OVER):* Cash: 65% | Tickets: 65%", card_text)
 
@@ -2483,7 +2486,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         sys.path.insert(0, str(settings.BASE_DIR.parent))
         from post_slack import build_alert_blocks, parse_alert_line, SLACK_BUTTON_VALUE_MAX
 
-        badge = "<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#decision-trees|{}>"
+        badge = "<https://gpt-bet.com/betsy/decision-tree/glossary#decision-trees|{}>"
         threshold = " • ".join(badge.format(b) for b in (
             "🌳 🏥 10+ Health Gap (79% Win)", "🌳 🍃 Public Fade (89% Win)", "🏈 🏥 Health Steam Fav (64% Win)",
         ))
@@ -2492,7 +2495,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         msg = (
             "🌳 🏥 10+ HEALTH GAP ALERT!: 9:30 AM NFL Take Colts (-5.5 Points) against rotation number: 451 "
             f"threshold: {threshold} matchup: Colts @ Commanders avg_cash: 73% avg_tickets: 51% ai_score: 5.9/10 "
-            f"ai_summary: {summary} url: https://betsy.gpt-bet.com/betsy/analysis/9514950c-2b51-44d7-a0cc-f866af44b867 "
+            f"ai_summary: {summary} url: https://gpt-bet.com/betsy/analysis/9514950c-2b51-44d7-a0cc-f866af44b867 "
             f"vsin: {vsin}"
         )
         parsed = parse_alert_line(msg)
@@ -2578,11 +2581,11 @@ class VsinViewsAndPropMatchingTests(TestCase):
 
         nba_pre_msg = (
             "🌳 🏀 NBA PRESEASON ALERT!: 10:30 PM NBA Take Lakers (-2.5 Points) against  "
-            "threshold: <https://betsy.gpt-bet.com/betsy/decision-tree/glossary#nba-preseason-decision-tree|🌳 🏀 Preseason Gap+LM (23-10)> "
+            "threshold: <https://gpt-bet.com/betsy/decision-tree/glossary#nba-preseason-decision-tree|🌳 🏀 Preseason Gap+LM (23-10)> "
             "matchup: Nuggets @ Lakers volume: $77,411 avg_cash: 48% avg_tickets: 68% "
             "ai_score: 7.0/10 super_ai_score: 6.0/10 "
             "ai_summary: • Dress rehearsal for starters.\n• Bench depth advantage. "
-            "url: https://betsy.gpt-bet.com/betsy/analysis/242e6fc8-e630-427a-9ebd-b2b8abe482ab"
+            "url: https://gpt-bet.com/betsy/analysis/242e6fc8-e630-427a-9ebd-b2b8abe482ab"
         )
         nba_parsed = parse_alert_line(nba_pre_msg)
         self.assertEqual(nba_parsed["sport"], "NBA")
@@ -3865,11 +3868,13 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertContains(response, "Glossary")
         self.assertContains(response, "🌳 Multi-Sport High-Volume Model")
         self.assertContains(response, "NFL & NBA Health-Advantage Decision Tree Models")
-        self.assertContains(response, "🌳 🏥 Health Gap")
-        self.assertContains(response, "🌳 🏥 Health Dog")
         self.assertContains(response, "🌳 🏥 Sharp Dog")
         self.assertContains(response, "🏈 🏥 Sharp Health Fav")
-        self.assertContains(response, "🏀 🏥 Health Dog Steam")
+        self.assertContains(response, "🏈 🏥 Health Steam Fav")
+        self.assertContains(response, "🏀 🍃 Sharp Dog Steam")
+        self.assertNotContains(response, "🏀 🏥 Health Dog Steam")
+        self.assertNotContains(response, "🌳 🏀 CBB Fade Over Steam")
+        self.assertNotContains(response, "🌳 🎯 PP Fade + DK Sharp")
         self.assertContains(response, "All-Time Audited")
         self.assertContains(response, "cbb-decision-tree")
         self.assertContains(response, "CBB Covers+Top10 Fade")
@@ -3931,7 +3936,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "Patrick Meagher: Cowboys ML | Femi Abebefe: 1H Under 23.5 | "
             "Tim Murray: Giants +7"
         )
-        formatted = format_vsin_picks_alert(raw_vsin, url="https://betsy.gpt-bet.com/betsy/analysis/123")
+        formatted = format_vsin_picks_alert(raw_vsin, url="https://gpt-bet.com/betsy/analysis/123")
         lines = formatted.splitlines()
 
         # Should cap at 6 unique pick lines + 1 'click for more' line = 7 lines
@@ -3942,7 +3947,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertTrue(any("• *Matt Youmans:* Cowboys -3.5" in l for l in lines))
         # Click for more link should be present
         self.assertIn("_click for more_", lines[6])
-        self.assertIn("https://betsy.gpt-bet.com/betsy/analysis/123", lines[6])
+        self.assertIn("https://gpt-bet.com/betsy/analysis/123", lines[6])
 
     @patch("sports.views.attach_vsin_picks")
     def test_game_analysis_detail_view_renders_summary_and_vsin_picks(self, mock_attach):
@@ -6964,13 +6969,13 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         _, _, ortho = mas.compute_orthogonal_subsets(rows, target_dt, lookback_days=90)
         self.assertTrue(all(item["n"] >= 10 for item in ortho))
 
-        # Verify Slack payload includes LM/RLM badges and Active Rule Verification block
-        with patch.object(mas, "AGY_BIN", "/nonexistent/agy"):
-            ch_name, full_text, blocks = mas.build_sport_slack_payload("CFB", target_dt, rows)
+        # Verify Slack payload is concise, table-free, channel-only, and tracks 45d window
+        ch_name, full_text, blocks = mas.build_sport_slack_payload("CFB", target_dt, rows, dry_run=True)
         self.assertEqual(ch_name, "cfb")
-        self.assertIn("Active Rule & Filter Verification", full_text)
-        self.assertIn("LM: `+2.5% (Steam)`", full_text)
-        self.assertIn("RLM: `-3.5%`", full_text)
+        self.assertIn("Record Summary", full_text)
+        self.assertIn("45d:", full_text)
+        self.assertNotIn("```", full_text)
+        self.assertNotIn("All Triggered", full_text)
 
     def test_soccer_recap_category_breakdown_and_3way_ml_draw_grading(self):
         import sys
@@ -7388,10 +7393,18 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         self.assertEqual(jd_card["risk_units"], "9u")
         self.assertEqual(jd_card["roi"], "+108.2%")
 
-        # Verify ?days=3, ?days=today, ?sort=composite_desc, and ?sort=ai_desc render cleanly
-        for qs_check in ("?days=3", "?days=today", "?days=7&sort=composite_desc", "?days=7&sort=ai_desc"):
+        # Verify 7/14/21/30d lookback windows & ?days=3/7/14/21/30/21d, ?days=today, ?sort=composite_desc, and ?sort=ai_desc
+        lb_windows = resp_gpf_vip.context["lookback_windows"]
+        self.assertEqual([w["days"] for w in lb_windows], ["7", "14", "21", "30"])
+        self.assertTrue(lb_windows[0]["is_active"])
+        self.assertIn("21-Day Lookback (21d)", html_vip)
+        self.assertIn("Last 21 Days", html_vip)
+        for qs_check in ("?days=3", "?days=14", "?days=21", "?days=21d", "?days=30", "?days=today", "?days=7&sort=composite_desc", "?days=7&sort=ai_desc"):
             r_sub = self.client.get(reverse("gpt_plays_fades") + qs_check)
             self.assertEqual(r_sub.status_code, 200)
+        r_21 = self.client.get(reverse("gpt_plays_fades") + "?days=21d")
+        self.assertEqual(r_21.context["selected_days"], "21")
+        self.assertIn("21-Day Graded Plays &amp; Fades Ledger", r_21.content.decode("utf-8"))
 
         self.assertNotIn("P &amp; A (Props &amp; Alts)", html_vip)
         self.assertNotIn("⚡ VSiN Raw Picks", html_vip)
@@ -8390,7 +8403,7 @@ class CompositeScorePickPipelineTests(TestCase):
         # Slack block parsing renders ⭐ Composite Score Alert header cleanly
         msg = (
             "⭐ COMPOSITE SCORE ALERT!: 8:00 PM CBB Take Louisville (-1.5 Points) against rotation number: 601 "
-            "threshold: <https://betsy.gpt-bet.com/betsy/decision-tree/glossary#board-legend|Composite [B 57] ≥ 50 CBB Floor (60.6%)> (7 sources) "
+            "threshold: <https://gpt-bet.com/betsy/decision-tree/glossary#board-legend|Composite [B 57] ≥ 50 CBB Floor (60.6%)> (7 sources) "
             "matchup: Louisville @ Texas Tech volume: $133,708 avg_cash: 62% avg_tickets: 44% ai_score: 7.4/10"
         )
         title, lines = split_alert_message(msg)
@@ -8534,6 +8547,573 @@ class CompositeScorePickPipelineTests(TestCase):
         self.assertEqual(data["queued_games"], 1)
         self.assertEqual(data["queued_attempts"], 3)
         mock_queue.assert_called_once_with(snap_mock, vip_u)
+
+
+class NonAdminThreeStrikeLockoutTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from . import middleware
+        middleware._GUARD_TABLE_READY = False
+        middleware._ensure_login_guard_table()
+
+    def setUp(self):
+        from django.db import connection
+        from axes.models import AccessAttempt
+        from .models import UserProfile
+
+        AccessAttempt.objects.all().delete()
+        with connection.cursor() as cur:
+            cur.execute("DELETE FROM sports_login_guard")
+
+        self.non_admin = User.objects.create_user(
+            username="member_regular", email="member@example.com", password="CorrectUserPass1!"
+        )
+        UserProfile.objects.update_or_create(user=self.non_admin, defaults={"role": "VIP"})
+
+        self.admin_user = User.objects.create_superuser(
+            username="jadm_test_sec", email="adm@example.com", password="CorrectAdminHighEntropy!2026"
+        )
+        UserProfile.objects.update_or_create(user=self.admin_user, defaults={"role": "ADMIN"})
+
+    def test_non_admin_locks_out_on_third_wrong_password_across_clients(self):
+        client_a = Client(HTTP_USER_AGENT="TestBrowserA/1.0")
+        client_b = Client(HTTP_USER_AGENT="TestBrowserB/2.0")
+
+        # Attempts 1 and 2 fail normally (HTTP 200 login form with error)
+        r1 = client_a.post("/accounts/login/", {"username": "member_regular", "password": "wrong1"})
+        self.assertEqual(r1.status_code, 200)
+        r2 = client_b.post("/accounts/login/", {"username": "member_regular", "password": "wrong2"})
+        self.assertEqual(r2.status_code, 200)
+
+        # 3rd wrong password immediately triggers HTTP 429 lockout
+        r3 = client_a.post("/accounts/login/", {"username": "member_regular", "password": "wrong3"})
+        self.assertEqual(r3.status_code, 429)
+
+        # Even a brand-new client with the CORRECT password is blocked while locked out
+        client_c = Client(HTTP_USER_AGENT="TestBrowserC/3.0")
+        r4 = client_c.post("/accounts/login/", {"username": "member_regular", "password": "CorrectUserPass1!"})
+        self.assertEqual(r4.status_code, 429)
+
+    def test_admin_retains_five_attempt_threshold(self):
+        client = Client(HTTP_USER_AGENT="AdminTestBrowser/1.0")
+        for i in range(1, 5):
+            resp = client.post("/accounts/login/", {"username": "jadm_test_sec", "password": f"wrong_{i}"})
+            self.assertEqual(resp.status_code, 200, f"Admin locked prematurely on attempt {i}")
+
+        r5 = client.post("/accounts/login/", {"username": "jadm_test_sec", "password": "wrong_5"})
+        self.assertEqual(r5.status_code, 429)
+
+
+class CanonicalGptBetHyperlinkTests(SimpleTestCase):
+    def test_resolve_canonical_base_url_defaults_to_gpt_bet_unless_public_or_beta_prefix(self):
+        from django.test import RequestFactory
+        from .middleware import resolve_canonical_base_url
+
+        factory = RequestFactory()
+        self.assertEqual(resolve_canonical_base_url(None), "https://gpt-bet.com")
+        self.assertEqual(
+            resolve_canonical_base_url(factory.get("/", HTTP_HOST="betsy.gpt-bet.com")),
+            "https://gpt-bet.com",
+        )
+        self.assertEqual(
+            resolve_canonical_base_url(factory.get("/", HTTP_HOST="127.0.0.1:8001")),
+            "https://gpt-bet.com",
+        )
+        self.assertEqual(
+            resolve_canonical_base_url(factory.get("/", HTTP_HOST="public.gpt-bet.com")),
+            "https://public.gpt-bet.com",
+        )
+        self.assertEqual(
+            resolve_canonical_base_url(factory.get("/", HTTP_HOST="beta.gpt-bet.com")),
+            "https://beta.gpt-bet.com",
+        )
+        self.assertEqual(
+            resolve_canonical_base_url(
+                factory.get("/", HTTP_HOST="127.0.0.1:8001", HTTP_X_FORWARDED_HOST="beta1.gpt-bet.com")
+            ),
+            "https://beta1.gpt-bet.com",
+        )
+        self.assertEqual(
+            resolve_canonical_base_url(
+                factory.get("/", HTTP_HOST="127.0.0.1:8001", HTTP_X_FORWARDED_HOST="public-vip.gpt-bet.com")
+            ),
+            "https://public-vip.gpt-bet.com",
+        )
+
+    def test_https_redirect_middleware_canonicalizes_betsy_host_and_preserves_public_beta(self):
+        from django.http import HttpResponse
+        from django.test import RequestFactory
+        from .middleware import HttpsRedirectMiddleware
+
+        factory = RequestFactory()
+        mw = HttpsRedirectMiddleware(lambda req: HttpResponse("OK"))
+
+        res_betsy = mw(factory.get("/betsy/games/123/?q=1", HTTP_HOST="betsy.gpt-bet.com", HTTP_X_FORWARDED_PROTO="https"))
+        self.assertEqual(res_betsy.status_code, 302)
+        self.assertEqual(res_betsy["Location"], "https://gpt-bet.com/betsy/games/123/?q=1")
+
+        res_pub = mw(factory.get("/betsy/", HTTP_HOST="public.gpt-bet.com", HTTP_X_FORWARDED_PROTO="https"))
+        self.assertEqual(res_pub.status_code, 200)
+
+        res_beta_http = mw(
+            factory.get("/betsy/", HTTP_HOST="127.0.0.1:8001", HTTP_X_FORWARDED_HOST="beta2.gpt-bet.com", HTTP_X_FORWARDED_PROTO="http")
+        )
+        self.assertEqual(res_beta_http.status_code, 302)
+        self.assertEqual(res_beta_http["Location"], "https://beta2.gpt-bet.com/betsy/")
+
+    def test_post_slack_normalizes_betsy_links_while_preserving_public_and_beta(self):
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        from post_slack import normalize_gpt_bet_links
+
+        self.assertEqual(
+            normalize_gpt_bet_links("See <https://betsy.gpt-bet.com/betsy/analysis/abc|Analysis>"),
+            "See <https://gpt-bet.com/betsy/analysis/abc|Analysis>",
+        )
+        self.assertEqual(
+            normalize_gpt_bet_links("https://public.gpt-bet.com/betsy/picks/"),
+            "https://public.gpt-bet.com/betsy/picks/",
+        )
+        self.assertEqual(
+            normalize_gpt_bet_links("https://beta1.gpt-bet.com/betsy/"),
+            "https://beta1.gpt-bet.com/betsy/",
+        )
+
+    def test_sicsports_rerank_reminder_missed_5u_and_45d_streak_incorporation(self):
+        import os
+        import sys
+        import tempfile
+        from datetime import date, datetime, timedelta
+        from pathlib import Path
+        from zoneinfo import ZoneInfo
+
+        repo_root = str(Path(__file__).resolve().parents[2])
+        if repo_root not in sys.path:
+            sys.path.insert(0, repo_root)
+
+        import monitor_chao as mc
+        import morning_alert_summary as mas
+        import sport_auto_rules as sar
+
+        # 1. SIC Sports channel routing & locked-order neat 1-line formatting
+        self.assertEqual(mc.SICSCORE_CHANNEL, "sicsports")
+        self.assertEqual(mc.BETSY_CHANNEL, "sicsports")
+
+        now_ny = datetime(2026, 12, 2, 16, 0, tzinfo=ZoneInfo("America/New_York"))
+        locked_picks = [
+            {
+                "mid": 101,
+                "sport": "NFL",
+                "pick_text": "Chargers -3 -110 [1 Star]",
+                "prop": False,
+                "score_gemini": 6.2,
+                "average_score": 6.2,
+                "result": True,
+                "alignment": {"matches_most": False, "has_positive_lm_rlm": False},
+                "game": {"sport": "NFL", "date": datetime(2026, 12, 2, 13, 0, tzinfo=ZoneInfo("America/New_York"))},
+            },
+            {
+                "mid": 102,
+                "sport": "NBA",
+                "pick_text": "Celtics -4.5 -110 [2 Stars]",
+                "prop": False,
+                "score_gemini": 7.9,
+                "average_score": 7.8,
+                "result": None,
+                "alignment": {"matches_most": True, "has_positive_lm_rlm": True},
+                "game": {"sport": "NBA", "date": datetime(2026, 12, 2, 19, 30, tzinfo=ZoneInfo("America/New_York"))},
+            },
+        ]
+        # With preserve_order=True, #1 stays mid=101 (Chargers ✅) even though #2 (Celtics) has higher AI rank_key
+        msg_locked = mc.format_ranked_summary_message(
+            locked_picks,
+            date_label="2026-12-02",
+            preserve_order=True,
+            now_ny=now_ny,
+        )
+        lines_locked = msg_locked.splitlines()
+        self.assertEqual(len(lines_locked), 3)  # Header + 2 single-line plays
+        self.assertTrue(lines_locked[1].startswith("1. ✅ *[NFL] Chargers -3 -110*"))
+        self.assertTrue(lines_locked[2].startswith("2. ⏳ *[NBA] Celtics -4.5 -110*"))
+
+        # 2. #sicsports daily morning reminder: "5-2 +3u yesterday, plays already booked for today as a reminder:"
+        yest_dt = date(2026, 12, 1)
+        chao_hist = []
+        for idx in range(5):
+            chao_hist.append({"date": yest_dt, "outcome": "WIN", "units": 1.0, "risk": 1.1})
+        for idx in range(2):
+            chao_hist.append({"date": yest_dt, "outcome": "LOSS", "units": -1.0, "risk": 1.0})
+        booked_today = [locked_picks[1]]
+        chao_txt, _ = mas.build_chao_slack_payload(yest_dt, chao_hist, today_unstarted=booked_today)
+        self.assertIn("*5-2 +3u yesterday*, plays already booked for today as a reminder:", chao_txt)
+        self.assertIn("1. ⏳ *[NBA] Celtics -4.5 -110* [★★]", chao_txt)
+        self.assertNotIn("```", chao_txt)
+
+        # Empty yesterday + empty today -> silent
+        empty_txt, _ = mas.build_chao_slack_payload(yest_dt, [], today_unstarted=[])
+        self.assertEqual(empty_txt, "")
+
+        # 3. Silent on 0 channel alerts UNLESS >= +5.0u night missed by ignoring criteria X again
+        silent_rows = [
+            {
+                "gid": 5001,
+                "sport": "NBA",
+                "date": yest_dt - timedelta(days=2),
+                "away": "A",
+                "home": "B",
+                "market": "spread",
+                "pick": "home",
+                "outcome": "WIN",
+                "units": 0.91,
+                "risk": 1.0,
+                "avg_score": 7.5,
+                "openai": 7.5,
+                "gemini": 7.5,
+                "m_gap": 30.0,
+                "avg_gap_per_src": 22.0,
+                "vol": 80000.0,
+                "oriented_lm": 1.0,
+                "passes_active_rules": True,
+                "active_rule_reason": "Kept",
+            }
+        ]
+        _, txt_zero, _ = mas.build_sport_slack_payload("NBA", yest_dt, silent_rows, dry_run=True)
+        self.assertEqual(txt_zero, "")
+
+        # Add blocked plays on NBA low-gap Gemini < 7.5: positive on a prior day AND +5.46u (6-0) last night
+        missed_rows = list(silent_rows)
+        missed_rows.append({
+            "gid": 5099,
+            "sport": "NBA",
+            "date": yest_dt - timedelta(days=4),
+            "away": "P1",
+            "home": "P2",
+            "market": "spread",
+            "pick": "home",
+            "outcome": "WIN",
+            "units": 1.0,
+            "risk": 1.0,
+            "avg_score": 7.3,
+            "openai": 7.4,
+            "gemini": 7.2,
+            "m_gap": 24.0,
+            "avg_gap_per_src": 12.0,
+            "vol": 80000.0,
+            "oriented_lm": 1.0,
+            "passes_active_rules": False,
+            "active_rule_reason": "NBA low-gap (12.0) & Gem 7.2 < 7.5 (Rule B4)",
+        })
+        for k in range(6):
+            missed_rows.append({
+                "gid": 5100 + k,
+                "sport": "NBA",
+                "date": yest_dt,
+                "away": f"Aw{k}",
+                "home": f"Hm{k}",
+                "market": "spread",
+                "pick": "home",
+                "outcome": "WIN",
+                "units": 0.91,
+                "risk": 1.0,
+                "avg_score": 7.3,
+                "openai": 7.4,
+                "gemini": 7.2,
+                "m_gap": 24.0,
+                "avg_gap_per_src": 12.0,
+                "vol": 80000.0,
+                "oriented_lm": 1.0,
+                "passes_active_rules": False,
+                "active_rule_reason": "NBA low-gap (12.0) & Gem 7.2 < 7.5 (Rule B4)",
+            })
+        _, txt_missed, _ = mas.build_sport_slack_payload("NBA", yest_dt, missed_rows, dry_run=True)
+        self.assertIn("No alerts posted yesterday", txt_missed)
+        self.assertIn("NBA Gemini < 7.5 on low-gap (<20/src)", txt_missed)
+        self.assertIn("6-0 (+5.46u)", txt_missed)
+
+        # 4. 45d sliding window + 3x in a row advice -> auto-incorporates into sport_rule_overrides.json
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ov_path = os.path.join(tmpdir, "overrides.json")
+            st_path = os.path.join(tmpdir, "streaks.json")
+            trend_rows = []
+            base_day = date(2026, 11, 28)
+            # 12 high-AI (>= 7.40) winners and 6 low-AI (7.15) losers inside 45d window
+            for idx in range(12):
+                trend_rows.append({
+                    "gid": 7000 + idx,
+                    "sport": "CBB",
+                    "date": base_day - timedelta(days=idx + 1),
+                    "market": "spread",
+                    "pick": "home",
+                    "outcome": "WIN",
+                    "units": 0.91,
+                    "risk": 1.0,
+                    "avg_score": 7.55,
+                    "openai": 7.5,
+                    "gemini": 7.6,
+                    "m_gap": 35.0,
+                    "avg_gap_per_src": 22.0,
+                    "vol": 120000.0,
+                    "oriented_lm": 1.0,
+                    "passes_active_rules": True,
+                })
+            for idx in range(6):
+                trend_rows.append({
+                    "gid": 7100 + idx,
+                    "sport": "CBB",
+                    "date": base_day - timedelta(days=idx + 1),
+                    "market": "spread",
+                    "pick": "home",
+                    "outcome": "LOSS",
+                    "units": -1.0,
+                    "risk": 1.0,
+                    "avg_score": 7.15,
+                    "openai": 7.5,
+                    "gemini": 7.5,
+                    "m_gap": 35.0,
+                    "avg_gap_per_src": 22.0,
+                    "vol": 120000.0,
+                    "oriented_lm": 1.0,
+                    "passes_active_rules": True,
+                })
+
+            r1 = sar.evaluate_45d_suggestions_and_streak(
+                "CBB", trend_rows, base_day, lambda r: bool(r.get("passes_active_rules")),
+                overrides_path=ov_path, streak_path=st_path,
+            )
+            self.assertEqual(r1["status"], "suggested")
+            self.assertEqual(r1["streak"], 1)
+
+            r2 = sar.evaluate_45d_suggestions_and_streak(
+                "CBB", trend_rows, base_day + timedelta(days=1), lambda r: bool(r.get("passes_active_rules")),
+                overrides_path=ov_path, streak_path=st_path,
+            )
+            self.assertEqual(r2["status"], "suggested")
+            self.assertEqual(r2["streak"], 2)
+
+            r3 = sar.evaluate_45d_suggestions_and_streak(
+                "CBB", trend_rows, base_day + timedelta(days=2), lambda r: bool(r.get("passes_active_rules")),
+                overrides_path=ov_path, streak_path=st_path,
+            )
+            self.assertEqual(r3["status"], "incorporated")
+            self.assertEqual(r3["streak"], 3)
+            self.assertIn("Auto-incorporated rule change (3x in a row, 45d)", r3["text"])
+
+            saved_ov = sar.load_sport_overrides(ov_path)
+            self.assertIn("CBB", saved_ov)
+            ov_dec, ov_reason, _ = sar.check_sport_override_gates(
+                sport="CBB",
+                market="spread",
+                avg_score=7.15,
+                openai_sc=7.5,
+                gemini_sc=7.5,
+                m_gap=35.0,
+                avg_gap_per_src=22.0,
+                oriented_lm=1.0,
+                vol=120000.0,
+                overrides_map=saved_ov,
+            )
+            self.assertIs(ov_dec, False)
+            self.assertIn("45d auto-rule", ov_reason)
+
+            from unittest.mock import patch as _patch
+            import check_starting_soon_alerts as csa
+            import slack_alert_reactions as slrx
+            with _patch.object(sar, "DEFAULT_OVERRIDES_FILE", ov_path):
+                qual_ok, qual_reason = csa.evaluate_sport_channel_qualification(
+                    "CBB",
+                    "spread",
+                    "home",
+                    7.15,
+                    results={"openai": {"score": 7.5}, "gemini": {"score": 7.5}},
+                    markets={"spread": {"combined_gap": 44.0, "source_count": 2}},
+                    raw_game={"lm_spread_change_pk": 1.0, "total_wagered_pk": 120000},
+                )
+            self.assertFalse(qual_ok)
+            self.assertIn("45d auto-rule", qual_reason)
+
+            self.assertEqual(slrx._emoji_for_outcome("WIN"), "white_check_mark")
+            self.assertEqual(slrx._emoji_for_outcome("LOSS"), "x")
+            self.assertEqual(slrx._emoji_for_outcome("PUSH"), "heavy_minus_sign")
+
+
+class AutoBettingAndExchangeSettingsTests(TestCase):
+    """Verifies User Settings, Auto-Betting preferences, Fernet vault encryption, and Kalshi V2 signing."""
+
+    @classmethod
+    def setUpClass(cls):
+        from sports.autobetting import ensure_autobet_tables
+        ensure_autobet_tables(force=True)
+        super().setUpClass()
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        from sports.models import UserProfile
+
+        self.user = User.objects.create_user(
+            username="autobet_tester",
+            email="tester@gpt-bet.com",
+            password="StrongTestPassword!2026",
+        )
+        prof, _ = UserProfile.objects.get_or_create(user=self.user)
+        prof.role = "VIP"
+        prof.phone_number = "555-867-5309"
+        prof.save()
+        self.client.force_login(self.user)
+
+    def test_user_settings_and_autobetting_pages_render_csp_clean(self):
+        resp_acct = self.client.get("/betsy/settings/")
+        self.assertEqual(resp_acct.status_code, 200)
+        html_acct = resp_acct.content.decode("utf-8")
+        self.assertIn("User Settings", html_acct)
+        self.assertIn("/betsy/settings/autobetting/", html_acct)
+        self.assertNotIn("cdn.tailwindcss.com", html_acct)
+        self.assertNotIn("unpkg.com/lucide", html_acct)
+
+        resp_ab = self.client.get("/betsy/settings/autobetting/")
+        self.assertEqual(resp_ab.status_code, 200)
+        html_ab = resp_ab.content.decode("utf-8")
+        self.assertIn("Auto-Bet Preferences, Exchange Keys &amp; Slip Guardrails", html_ab)
+        self.assertIn("Prediction &amp; Sports Exchanges", html_ab)
+
+        resp_root = self.client.get("/settings/autobetting/")
+        self.assertEqual(resp_root.status_code, 200)
+
+    def test_save_autobet_preferences_persists_and_syncs_phone(self):
+        import json
+        from sports.models import UserProfile
+
+        payload = {
+            "sports": ["NFL", "NBA", "NHL"],
+            "books": ["Circa", "DraftKings"],
+            "exchanges": ["Kalshi", "ProphetX"],
+            "betTypes": {
+                "side": True,
+                "total": False,
+                "tt": True,
+                "mlMode": "range",
+                "mlMin": "-180",
+                "mlMax": "+150",
+            },
+            "unitSize": 250,
+            "boxPref": "To Win",
+            "testAmount": 250,
+            "notifications": {
+                "push": True,
+                "sms": True,
+                "phone": "212-555-0199",
+                "winLoss": True,
+                "daily": True,
+                "weekly": True,
+            },
+            "isArmed": True,
+        }
+        resp = self.client.post(
+            "/betsy/api/settings/autobetting/save/",
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["preferences"]["unitSize"], 250)
+        self.assertEqual(body["preferences"]["boxPref"], "To Win")
+        self.assertEqual(body["preferences"]["exchanges"], ["Kalshi", "ProphetX"])
+        self.assertTrue(body["preferences"]["isArmed"])
+
+        prof = UserProfile.objects.get(user=self.user)
+        self.assertEqual(prof.phone_number, "212-555-0199")
+
+    def test_kalshi_ed25519_and_rsa_encryption_and_signing(self):
+        import base64
+        import json
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa
+        from django.db import connection
+        from sports.autobetting import (
+            build_kalshi_limit_order_url,
+            build_kalshi_v2_market_order_payload,
+            get_decrypted_exchange_credentials,
+            sign_kalshi_v2_request,
+        )
+
+        ed_priv = ed25519.Ed25519PrivateKey.generate()
+        ed_pem = ed_priv.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ).decode("utf-8")
+
+        save_resp = self.client.post(
+            "/betsy/api/settings/exchange/save/",
+            data=json.dumps({
+                "exchange_slug": "kalshi",
+                "is_enabled": True,
+                "execution_mode": "market_only",
+                "public_key_id": "a9b1c2d3-4e5f-6789-abcd-ef0123456789",
+                "raw_secret": ed_pem,
+                "max_order_usd": 300,
+                "use_demo": True,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(save_resp.status_code, 200)
+        save_json = save_resp.json()
+        self.assertTrue(save_json["ok"])
+        self.assertTrue(save_json["exchange"]["has_secret"])
+        ed_key_body = ed_pem.strip().splitlines()[1]
+        self.assertNotIn(ed_key_body, json.dumps(save_json))
+        self.assertNotIn("encrypted_secret", save_json["exchange"])
+
+        with connection.cursor() as cur:
+            cur.execute(
+                "SELECT encrypted_secret FROM sports_user_exchange_credentials WHERE user_id = %s AND exchange_slug = 'kalshi'",
+                [self.user.id],
+            )
+            stored_cipher = cur.fetchone()[0]
+        self.assertTrue(stored_cipher.startswith("gAAAAA"))
+        self.assertNotIn("BEGIN PRIVATE KEY", stored_cipher)
+
+        dec = get_decrypted_exchange_credentials(self.user, "kalshi")
+        self.assertEqual(dec["private_secret"].strip(), ed_pem.strip())
+
+        ts = "1733120000123"
+        sig_b64 = sign_kalshi_v2_request(ed_pem, ts, "GET", "/trade-api/v2/portfolio/balance?limit=5")
+        ed_priv.public_key().verify(
+            base64.b64decode(sig_b64),
+            f"{ts}GET/trade-api/v2/portfolio/balance".encode("utf-8"),
+        )
+
+        rsa_priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        rsa_pem = rsa_priv.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ).decode("utf-8")
+        rsa_sig_b64 = sign_kalshi_v2_request(rsa_pem, ts, "POST", "/trade-api/v2/portfolio/events/orders")
+        rsa_priv.public_key().verify(
+            base64.b64decode(rsa_sig_b64),
+            f"{ts}POST/trade-api/v2/portfolio/events/orders".encode("utf-8"),
+            padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.DIGEST_LENGTH),
+            hashes.SHA256(),
+        )
+
+        order = build_kalshi_v2_market_order_payload(
+            ticker="KXNBAGAME-26DEC02BOSMIA-BOS",
+            yes_or_no="yes",
+            stake_usd=100,
+            max_price_dollars=0.62,
+            max_order_usd=250,
+        )
+        self.assertEqual(order["side"], "bid")
+        self.assertEqual(order["time_in_force"], "immediate_or_cancel")
+        self.assertEqual(order["price"], "0.62")
+        self.assertEqual(order["count"], "161.00")
+
+        limit_url = build_kalshi_limit_order_url(ticker="KXNBAGAME-26DEC02BOSMIA-BOS")
+        self.assertEqual(limit_url, "https://kalshi.com/markets/kxnbagame/kxnbagame-26dec02bosmia")
+
+
 
 
 

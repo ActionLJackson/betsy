@@ -16,7 +16,7 @@ Filters:
 
 Runs all AI models (OpenAI, Gemini, GPT-OSS) via create_snapshot/run_attempts on qualifying games.
 Populates Betsy Analysis Queue & snapshot DB records.
-Includes Average AI Score & clickable URL (https://betsy.gpt-bet.com/betsy/analysis/uuid) in Slack alerts.
+Includes Average AI Score & clickable URL (https://gpt-bet.com/betsy/analysis/uuid) in Slack alerts.
 Deduplicates alerts using sent_starting_soon_alerts.json.
 """
 
@@ -638,13 +638,38 @@ def evaluate_sport_channel_qualification(
         avg_gap_per_src = 0.0
 
     oriented_lm, _ = compute_oriented_lm_pct(raw_game, mkt, pck)
+    vol_val = float((raw_game or {}).get("total_wagered_pk") or 0.0) if isinstance(raw_game, dict) else None
+
+    # Consult 45d auto-incorporated rule overrides (3x-in-a-row consensus)
+    relax_keys = set()
+    eff_ai_floor = 7.11
+    try:
+        from sport_auto_rules import check_sport_override_gates
+        ov_dec, ov_reason, ov_cfg = check_sport_override_gates(
+            sport=sp,
+            market=mkt,
+            avg_score=avg_score_num,
+            openai_sc=openai_sc,
+            gemini_sc=gemini_sc,
+            m_gap=m_gap,
+            avg_gap_per_src=avg_gap_per_src,
+            oriented_lm=oriented_lm,
+            vol=vol_val,
+        )
+        if ov_dec is False:
+            return False, ov_reason
+        relax_keys = set(ov_cfg.get("relax_keys") or [])
+        if ov_cfg.get("ai_floor") is not None:
+            eff_ai_floor = float(ov_cfg["ai_floor"])
+    except Exception:
+        pass
 
     # B1: Soccer (#world-cup) rules: 25 <= Side Gap < 35 and LM < +2.0% (bypasses AI gate)
     is_soccer = sp in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sp.startswith("SOC")
     if is_soccer:
-        if mkt in ("spread", "moneyline") and m_gap >= 35.0:
+        if "soc_gap_35" not in relax_keys and mkt in ("spread", "moneyline") and m_gap >= 35.0:
             return False, f"Soccer {mkt} gap {m_gap:.1f} >= 35 (steam trap)"
-        if oriented_lm >= 2.0:
+        if "soc_steam_2" not in relax_keys and oriented_lm >= 2.0:
             return False, f"Soccer steam LM {oriented_lm:+.1f}% >= +2.0%"
         return True, "Soccer sweet-spot (<35 side gap, LM < +2%)"
 
@@ -672,8 +697,8 @@ def evaluate_sport_channel_qualification(
         if has_cbb_dt and avg_score_num is not None:
             if avg_score_num >= 6.25 or (gemini_sc is not None and gemini_sc >= 7.0 and avg_score_num >= 6.0):
                 return True, f"CBB Decision Tree + AI {avg_score_num:.2f} (Gem={gemini_sc})"
-        if avg_score_num is not None and avg_score_num >= 7.11 and (og_cbb is None or og_cbb >= 6.25):
-            return True, f"CBB {mkt} AI {avg_score_num:.2f} >= 7.11"
+        if avg_score_num is not None and avg_score_num >= eff_ai_floor and (og_cbb is None or og_cbb >= 6.25):
+            return True, f"CBB {mkt} AI {avg_score_num:.2f} >= {eff_ai_floor:.2f}"
         if avg_score_num is not None and avg_score_num >= 6.80 and og_cbb is not None and og_cbb >= 6.50:
             return True, f"CBB {mkt} AI {avg_score_num:.2f} >= 6.80 + OG {og_cbb:.2f} >= 6.50"
         return False, f"CBB {mkt} AI {avg_score_num} below #cbb threshold (DT={has_cbb_dt}, Gem={gemini_sc})"
@@ -682,49 +707,49 @@ def evaluate_sport_channel_qualification(
     og_avg = None
     if openai_sc is not None and gemini_sc is not None:
         og_avg = (openai_sc + gemini_sc) / 2.0
-        if og_avg < 7.0:
+        if "og_avg_70" not in relax_keys and og_avg < 7.0:
             return False, f"OpenAI+Gemini avg {og_avg:.2f} < 7.00 (GPT-OSS solo-carry blocked)"
 
     # B2: NHL (#hockey) -> Moneyline & Total only, avg_score >= 7.11
     if sp in ("NHL", "HOCKEY") or sp.startswith("NHL"):
-        if mkt not in ("moneyline", "total"):
+        if "nhl_spread" not in relax_keys and mkt not in ("moneyline", "total"):
             return False, f"NHL {mkt} (puckline/TT) gated to #betsy-knn"
-        if avg_score_num is not None and avg_score_num >= 7.11:
-            return True, f"NHL {mkt} AI {avg_score_num:.2f} >= 7.11"
-        return False, f"NHL AI score {avg_score_num} < 7.11"
+        if avg_score_num is not None and avg_score_num >= eff_ai_floor:
+            return True, f"NHL {mkt} AI {avg_score_num:.2f} >= {eff_ai_floor:.2f}"
+        return False, f"NHL AI score {avg_score_num} < {eff_ai_floor:.2f}"
 
     # B3: NFL (#nfl) -> Spread, Total, Team Total (no standalone ML); AI >= 7.11 or (OG >= 7.0 & AvgGap/Src >= 20)
     if sp in ("NFL", "FOOTBALL") or sp.startswith("NFL"):
-        if mkt == "moneyline":
+        if "nfl_moneyline" not in relax_keys and mkt == "moneyline":
             return False, "NFL moneyline gated to #betsy-knn (prefer spread)"
-        if avg_score_num is not None and avg_score_num >= 7.11:
-            return True, f"NFL {mkt} AI {avg_score_num:.2f} >= 7.11"
+        if avg_score_num is not None and avg_score_num >= eff_ai_floor:
+            return True, f"NFL {mkt} AI {avg_score_num:.2f} >= {eff_ai_floor:.2f}"
         if avg_gap_per_src >= 20.0 and og_avg is not None and og_avg >= 7.0:
             return True, f"NFL {mkt} OpenAI+Gemini {og_avg:.2f} >= 7.0 + AvgGap/Src {avg_gap_per_src:.1f} >= 20"
-        return False, f"NFL AI score {avg_score_num} < 7.11 (AvgGap/Src {avg_gap_per_src:.1f})"
+        return False, f"NFL AI score {avg_score_num} < {eff_ai_floor:.2f} (AvgGap/Src {avg_gap_per_src:.1f})"
 
     # B4: CFB (#cfb) -> Spread & Total only, oriented_lm >= 0.0% (no RLM < 0%), AI >= 7.11
     if sp in ("CFB", "NCAAF", "NCAAFB") or sp.startswith("CFB") or sp.startswith("NCAAF"):
         if mkt not in ("spread", "total"):
             return False, f"CFB {mkt} gated to #betsy-knn"
-        if oriented_lm < 0.0:
+        if "cfb_neg_rlm" not in relax_keys and oriented_lm < 0.0:
             return False, f"CFB negative RLM ({oriented_lm:+.1f}% < 0%) gated to #betsy-knn"
-        if avg_score_num is not None and avg_score_num >= 7.11:
-            return True, f"CFB {mkt} AI {avg_score_num:.2f} >= 7.11 & LM {oriented_lm:+.1f}% >= 0%"
-        return False, f"CFB AI score {avg_score_num} < 7.11"
+        if avg_score_num is not None and avg_score_num >= eff_ai_floor:
+            return True, f"CFB {mkt} AI {avg_score_num:.2f} >= {eff_ai_floor:.2f} & LM {oriented_lm:+.1f}% >= 0%"
+        return False, f"CFB AI score {avg_score_num} < {eff_ai_floor:.2f}"
 
     # B4: NBA (#nba) -> AI >= 7.11 and (Gemini >= 7.5 or AvgGap/Src >= 20)
     if sp in ("NBA", "BASKETBALL") or sp.startswith("NBA"):
-        if avg_score_num is None or avg_score_num < 7.11:
-            return False, f"NBA AI score {avg_score_num} < 7.11"
-        if (gemini_sc is not None and gemini_sc >= 7.5) or avg_gap_per_src >= 20.0 or gemini_sc is None:
-            return True, f"NBA AI {avg_score_num:.2f} >= 7.11 (Gem={gemini_sc}, AvgGap/Src={avg_gap_per_src:.1f})"
+        if avg_score_num is None or avg_score_num < eff_ai_floor:
+            return False, f"NBA AI score {avg_score_num} < {eff_ai_floor:.2f}"
+        if "nba_gem_75" in relax_keys or (gemini_sc is not None and gemini_sc >= 7.5) or avg_gap_per_src >= 20.0 or gemini_sc is None:
+            return True, f"NBA AI {avg_score_num:.2f} >= {eff_ai_floor:.2f} (Gem={gemini_sc}, AvgGap/Src={avg_gap_per_src:.1f})"
         return False, f"NBA low-gap ({avg_gap_per_src:.1f} < 20) with Gemini {gemini_sc:.1f} < 7.5 gated to #betsy-knn"
 
     # Default for all other sports (MLB, TEN, WNBA, CBB, UFC, etc.)
-    if avg_score_num is not None and avg_score_num >= 7.11:
-        return True, f"{sp} AI {avg_score_num:.2f} >= 7.11"
-    return False, f"{sp} AI score {avg_score_num} < 7.11"
+    if avg_score_num is not None and avg_score_num >= eff_ai_floor:
+        return True, f"{sp} AI {avg_score_num:.2f} >= {eff_ai_floor:.2f}"
+    return False, f"{sp} AI score {avg_score_num} < {eff_ai_floor:.2f}"
 
 
 def format_alert_pick_instruction(market_key, pick_side, home_team, away_team, markets=None, raw_game=None, sport_prefix=""):
@@ -1177,15 +1202,15 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 instruction_str = format_alert_pick_instruction(p_mkey, p_pick, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
 
                 if is_tennis_play:
-                    detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#tennis-decision-tree|{p_badge}>"
+                    detail_str = f"<https://gpt-bet.com/betsy/decision-tree/glossary#tennis-decision-tree|{p_badge}>"
                 elif is_nba_pre_play:
-                    detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#nba-preseason-decision-tree|{p_badge}>"
+                    detail_str = f"<https://gpt-bet.com/betsy/decision-tree/glossary#nba-preseason-decision-tree|{p_badge}>"
                 elif is_euro_play:
-                    detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#euro-decision-tree|{p_badge}>"
+                    detail_str = f"<https://gpt-bet.com/betsy/decision-tree/glossary#euro-decision-tree|{p_badge}>"
                 elif is_pp_play:
-                    detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#playerprops-decision-tree|{p_badge}>"
+                    detail_str = f"<https://gpt-bet.com/betsy/decision-tree/glossary#playerprops-decision-tree|{p_badge}>"
                 else:
-                    detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#decision-trees|{p_badge}>"
+                    detail_str = f"<https://gpt-bet.com/betsy/decision-tree/glossary#decision-trees|{p_badge}>"
 
                 triggers.append({
                     "type": "decision_tree",
@@ -1228,7 +1253,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             lm_suffix = f" • {comp_lm_lbl}" if comp_lm_lbl else ""
             win_pct_suffix = f" ({cp_win_pct})" if cp_win_pct else ""
             detail_str = (
-                f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#board-legend|"
+                f"<https://gpt-bet.com/betsy/decision-tree/glossary#board-legend|"
                 f"Composite [B {cp_pre_ai}] ≥ {cp_thresh} {sport_prefix} Floor{win_pct_suffix}>"
                 f"{routed_note} ({cp_src} sources{home_only_note}){lm_suffix}"
             )
@@ -1549,7 +1574,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                             )
 
                 if snapshot:
-                    analysis_url = f"https://betsy.gpt-bet.com/betsy/analysis/{snapshot.pk}"
+                    analysis_url = f"https://gpt-bet.com/betsy/analysis/{snapshot.pk}"
                     attempts = latest_attempts(snapshot)
                     for provider in PROVIDER_ORDER:
                         if provider == "grok" and is_grok_disabled():
@@ -1820,6 +1845,21 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     state_changed = True
                     if not dry_run:
                         save_sent_state(sent_state)
+                        try:
+                            ts_m = re.findall(r"at ts (\d+\.\d+)", res.stdout or "")
+                            if ts_m:
+                                from slack_alert_reactions import record_posted_alert_ts
+                                record_posted_alert_ts(
+                                    group_key=group_dedup_key,
+                                    channel_name=alert_channel,
+                                    msg_ts=ts_m[-1],
+                                    gid=game_id,
+                                    market=market_type,
+                                    pick=pick_key,
+                                    snap_id=str(snapshot.id) if snapshot and getattr(snapshot, "id", None) else None,
+                                )
+                        except Exception as ts_exc:
+                            print(f"Warning recording Slack alert ts: {ts_exc}")
                 else:
                     print(f"Error posting slack alert: {res.stderr}")
             except Exception as exc:

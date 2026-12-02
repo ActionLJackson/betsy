@@ -458,6 +458,46 @@
         <div class="notice notice-error" style="margin-bottom: 1rem;">{{ db_error }}</div>
     {% endif %}
 
+    <!-- 7 / 14 / 21 / 30-Day Rolling Lookback Strip -->
+    {% if lookback_windows %}
+    <div style="margin-bottom: 1.15rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+            <div style="font-size: 0.76rem; font-weight: 850; color: #fde047; text-transform: uppercase; letter-spacing: 0.05em;">
+                ⏱️ 7 / 14 / 21 / 30-Day Lookback ({{ lookback_scope_label }}) — Click any window to filter page:
+            </div>
+            <div class="gpf-pill-row">
+                {% for d_val, d_lbl in days_choices %}
+                    <a href="?days={{ d_val }}&type={{ selected_type }}&sort={{ selected_sort }}&sport={{ selected_sport }}&cohort={{ selected_cohort|urlencode }}"
+                       class="gpf-filter-pill {% if selected_days == d_val %}is-active{% endif %}">{{ d_lbl }}</a>
+                {% endfor %}
+            </div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 0.75rem;">
+            {% for lb in lookback_windows %}
+                <a href="?days={{ lb.days }}&type={{ selected_type }}&sort={{ selected_sort }}&sport={{ selected_sport }}&cohort={{ selected_cohort|urlencode }}"
+                   class="gpf-kpi-card {% if lb.is_active %}is-active{% endif %}"
+                   style="padding: 0.8rem 1rem; border-color: {% if lb.is_active %}{{ lb.accent }}{% else %}rgba(148, 163, 184, 0.24){% endif %};">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                        <span style="font-size: 0.73rem; font-weight: 850; color: {{ lb.accent }}; text-transform: uppercase;">⏱️ {{ lb.title }}</span>
+                        <span style="font-size: 0.70rem; color: #94a3b8; font-weight: 700;">{{ lb.total }} graded</span>
+                    </div>
+                    <div style="font-size: 1.32rem; font-weight: 900; color: #ffffff; margin: 3px 0 2px;">
+                        {{ lb.record }} <span style="font-size: 0.90rem; color: {{ lb.accent }};">({{ lb.win_pct }})</span>
+                    </div>
+                    <div class="gpf-roi-line" style="font-size: 0.80rem; color: {% if lb.units_pos %}#34d399{% else %}#fca5a5{% endif %};">
+                        <span>{{ lb.units }}</span>
+                        <span>&bull;</span>
+                        <span>{{ lb.roi }} ROI</span>
+                    </div>
+                    <div style="font-size: 0.71rem; color: #94a3b8; margin-top: 4px;">
+                        🟢 Plays <strong>{{ lb.rec_record }}</strong> &bull; 🔴 Fades <strong>{{ lb.fade_record }}</strong>
+                    </div>
+                </a>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
     <!-- KPI Cards: Record + Net Units Won + % ROI + Special Dr. Chao Button -->
     <div class="gpf-kpi-grid">
         <a href="?days={{ selected_days }}&type=all&sort={{ selected_sort }}&sport={{ selected_sport }}&cohort={{ selected_cohort|urlencode }}"

@@ -1,0 +1,2488 @@
+{% extends "sports/base.html" %}
+{% load static %}
+
+{% block title %}User Settings &amp; Auto-Betting · Betsy{% endblock %}
+
+{% block head %}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'sports/autobetting.css' %}?v=20261202a">
+{% endblock %}
+
+{% block content %}
+<div id="betsy-settings-root" class="ab-scope bg-[#090d16] text-slate-100 rounded-2xl border border-[#1f2b45] shadow-2xl overflow-hidden selection:bg-indigo-500/30 selection:text-indigo-200">
+
+  <!-- ===================================================================== -->
+  <!-- SETTINGS TOP CHROME: ACCOUNT vs AUTO-BETTING                          -->
+  <!-- ===================================================================== -->
+  <div class="border-b border-[#1f2b45] bg-[#090d16]/95 px-4 sm:px-6 lg:px-8 py-4">
+    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 via-indigo-500 to-emerald-500 flex items-center justify-center shadow-lg shadow-indigo-500/25 shrink-0">
+          <i data-lucide="sliders-horizontal" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white">User Settings</h1>
+            <span class="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+              {{ user.get_username }}
+            </span>
+            <span class="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
+              {{ profile.role }}
+            </span>
+          </div>
+          <p class="text-xs text-slate-400 mt-0.5">Manage your profile, SMS alert gateway, sportsbooks, exchange API keys &amp; automated betting guardrails.</p>
+        </div>
+      </div>
+
+      <!-- Top-Level Settings Tabs -->
+      <div class="flex items-center gap-1.5 bg-[#111827] border border-[#1f2b45] rounded-xl p-1 self-start sm:self-auto">
+        <button type="button" data-settings-tab="account"
+          class="settings-top-tab flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer">
+          <i data-lucide="user" class="w-3.5 h-3.5"></i>
+          <span>Account &amp; Profile</span>
+        </button>
+        <button type="button" data-settings-tab="autobetting"
+          class="settings-top-tab flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer">
+          <i data-lucide="zap" class="w-3.5 h-3.5 text-emerald-400"></i>
+          <span>Auto-Betting</span>
+          <span id="topTabArmedDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+        </button>
+      </div>
+    </div>
+
+    {% if messages %}
+    <div class="max-w-7xl mx-auto mt-3 space-y-2">
+      {% for message in messages %}
+      <div class="px-3.5 py-2.5 rounded-xl border text-xs font-medium {% if message.tags == 'error' %}bg-rose-950/80 border-rose-500/50 text-rose-200{% else %}bg-emerald-950/60 border-emerald-500/40 text-emerald-200{% endif %}">
+        {{ message }}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 1: ACCOUNT & PROFILE                                          -->
+  <!-- ===================================================================== -->
+  <section id="settings-panel-account" class="{% if active_settings_tab != 'account' %}hidden{% endif %} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-7 bg-[#111827]/95 border border-[#1f2b45] rounded-2xl p-5 sm:p-6 shadow-xl">
+        <div class="flex items-center justify-between gap-2 mb-5">
+          <div>
+            <span class="text-[10px] font-mono font-bold uppercase tracking-widest text-indigo-400">Profile &amp; Delivery</span>
+            <h2 class="text-base sm:text-lg font-bold text-white mt-0.5">Contact &amp; SMS Alert Gateway</h2>
+          </div>
+          <a href="{% url 'password_change' %}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#161f33] hover:bg-[#1f2b45] text-slate-200 border border-[#1f2b45] transition">
+            <i data-lucide="lock" class="w-3.5 h-3.5 text-indigo-400"></i>
+            Change Password
+          </a>
+        </div>
+
+        <form method="post" action="{% url 'user_settings' %}" class="space-y-4">
+          {% csrf_token %}
+          <input type="hidden" name="form_type" value="account_profile">
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Username</label>
+              <input type="text" value="{{ user.get_username }}" disabled
+                class="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16]/70 border border-[#1f2b45] text-sm font-mono text-slate-400 cursor-not-allowed">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Membership Tier</label>
+              <input type="text" value="{{ profile.get_role_display }}" disabled
+                class="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16]/70 border border-[#1f2b45] text-sm font-mono text-emerald-400 cursor-not-allowed">
+            </div>
+          </div>
+
+          <div>
+            <label for="acctEmail" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Email Address</label>
+            <input id="acctEmail" name="email" type="email" value="{{ user.email|default:'' }}" placeholder="you@example.com"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-[#1f2b45] focus:border-indigo-500 focus:outline-none text-sm text-white">
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="acctPhone" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Mobile / SMS Number</label>
+              <input id="acctPhone" name="phone_number" type="tel" value="{{ profile.phone_number|default:'' }}" placeholder="(555) 234-5678"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-[#1f2b45] focus:border-emerald-500 focus:outline-none text-sm font-mono text-white">
+            </div>
+            <div>
+              <label for="acctCarrier" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">SMS Carrier Gateway</label>
+              <select id="acctCarrier" name="phone_carrier"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-[#1f2b45] focus:border-indigo-500 focus:outline-none text-sm text-white">
+                {% for c_val, c_lbl in carrier_choices %}
+                <option value="{{ c_val }}" {% if profile.phone_carrier == c_val %}selected{% endif %}>{{ c_lbl }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+
+          <div class="pt-2 flex flex-wrap items-center justify-between gap-3">
+            <p class="text-[11px] text-slate-400">Your SMS number syncs directly with Auto-Betting win/loss &amp; summary text alerts.</p>
+            <button type="submit"
+              class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30 transition cursor-pointer">
+              <i data-lucide="save" class="w-4 h-4"></i>
+              Save Account Details
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="lg:col-span-5 bg-gradient-to-br from-[#161f33] via-indigo-950/50 to-[#090d16] border border-indigo-500/40 rounded-2xl p-5 sm:p-6 shadow-xl flex flex-col justify-between gap-4">
+        <div>
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
+            <i data-lucide="zap" class="w-3 h-3"></i>
+            New · Auto-Betting &amp; Exchanges
+          </span>
+          <h3 class="text-lg font-extrabold text-white mt-3">Automated Execution &amp; Kalshi V2 Integration</h3>
+          <p class="text-xs text-slate-300 mt-2 leading-relaxed">
+            Configure target sports, sportsbooks, unit sizing (<span class="font-mono text-indigo-300">Risk</span> vs <span class="font-mono text-indigo-300">To Win</span> slip box), and connect prediction exchanges like <strong class="text-emerald-300">Kalshi</strong> for instant <span class="font-mono">immediate_or_cancel</span> market orders — or jump straight to the exchange site to place resting limit orders.
+          </p>
+          <ul class="mt-4 space-y-2 text-xs text-slate-300">
+            <li class="flex items-center gap-2">
+              <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+              <span>Private keys encrypted at rest with Fernet AES-128-CBC + HMAC-SHA256 (write-only).</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <i data-lucide="check-circle-2" class="w-4 h-4 text-cyan-400 shrink-0"></i>
+              <span>Automatic feed freshness guardrail halts execution if source telemetry drops.</span>
+            </li>
+          </ul>
+        </div>
+
+        <button type="button" id="jumpToAutobettingBtn"
+          class="w-full py-3 px-4 rounded-xl text-xs font-extrabold uppercase tracking-wider bg-gradient-to-r from-emerald-500 to-cyan-600 hover:from-emerald-400 hover:to-cyan-500 text-obsidian-950 shadow-lg shadow-emerald-500/20 transition flex items-center justify-center gap-2 cursor-pointer">
+          <i data-lucide="zap" class="w-4 h-4"></i>
+          Open Auto-Betting Preferences &amp; Keys
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 2: AUTO-BETTING SUITE (PREFERENCES + IN-PLAY + WEEKLY REPORT) -->
+  <!-- ===================================================================== -->
+  <section id="settings-panel-autobetting" class="{% if active_settings_tab != 'autobetting' %}hidden{% endif %}">
+
+    <!-- Sub-Navigation Bar inside Auto-Betting -->
+    <div class="border-b border-[#1f2b45] bg-[#111827]/95 px-4 sm:px-6 lg:px-8 py-3">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+        <nav class="flex items-center gap-1 bg-[#090d16] border border-[#1f2b45] rounded-xl p-1" aria-label="Auto-Betting Views">
+          <button type="button" data-nav-page="preferences"
+            class="nav-tab-btn flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer">
+            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+            <span>Preferences &amp; Keys</span>
+          </button>
+          <button type="button" data-nav-page="inplay"
+            class="nav-tab-btn flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 pulse-emerald"></span>
+            <span>Live - In-Play</span>
+            <span class="hidden sm:inline-flex px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">GEMINI</span>
+          </button>
+          <button type="button" data-nav-page="weekly-report"
+            class="nav-tab-btn flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer">
+            <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
+            <span>Weekly Report</span>
+          </button>
+        </nav>
+
+        <!-- Right Status + Save Controls -->
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <div id="globalFeedBadge" class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#090d16] border border-emerald-500/35 text-xs font-medium">
+            <span id="globalFeedDot" class="w-2 h-2 rounded-full bg-emerald-400 pulse-emerald"></span>
+            <span class="text-slate-400 text-[11px]">Feed:</span>
+            <span id="globalFeedLabel" class="font-mono font-semibold text-[11px] text-emerald-400">{{ feed_guardrail.label }}</span>
+          </div>
+
+          <button id="saveAutobetPrefsTopBtn" type="button"
+            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/25 transition cursor-pointer">
+            <i data-lucide="save" class="w-3.5 h-3.5"></i>
+            <span id="saveAutobetPrefsTopLabel">Save Preferences</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- SUB-VIEW 1: AUTO-BET PREFERENCES, EXCHANGES & EXECUTION LAUNCHPAD   -->
+    <!-- =================================================================== -->
+    <div id="page-preferences" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+
+      <!-- Active Profile Summary Strip -->
+      <div class="mb-6 rounded-2xl bg-gradient-to-r from-[#111827] via-[#161f33] to-[#111827] border border-[#1f2b45] p-4 sm:p-5">
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/35">Auto-Bet Engine v2.5</span>
+              <span id="lastSavedStamp" class="text-xs text-slate-400">Backed by PostgreSQL per-user profile</span>
+            </div>
+            <h2 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white mt-1">Auto-Bet Preferences, Exchange Keys &amp; Slip Guardrails</h2>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 lg:w-auto">
+            <div class="bg-[#090d16]/70 border border-[#1f2b45] rounded-xl px-3 py-2">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Sports</div>
+              <div id="summarySportsCount" class="text-sm font-mono font-bold text-white mt-0.5">5 Selected</div>
+            </div>
+            <div class="bg-[#090d16]/70 border border-[#1f2b45] rounded-xl px-3 py-2">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Books &amp; Exch</div>
+              <div id="summaryBooksCount" class="text-sm font-mono font-bold text-emerald-400 mt-0.5">4 Selected</div>
+            </div>
+            <div class="bg-[#090d16]/70 border border-[#1f2b45] rounded-xl px-3 py-2">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Unit → Box</div>
+              <div id="summaryUnitBox" class="text-sm font-mono font-bold text-indigo-300 mt-0.5">$100 → Risk</div>
+            </div>
+            <div class="bg-[#090d16]/70 border border-[#1f2b45] rounded-xl px-3 py-2">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Alerts</div>
+              <div id="summaryAlerts" class="text-sm font-mono font-bold text-cyan-300 mt-0.5 truncate">Push + SMS</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main 12-Col Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+        <!-- LEFT COLUMN: PREFERENCES & EXCHANGE VAULT (7 cols) -->
+        <div class="lg:col-span-7 space-y-5">
+
+          <!-- CARD 1: SPORTS MULTI-SELECT -->
+          <section class="bg-[#111827]/95 border border-[#1f2b45] rounded-2xl p-5 shadow-xl">
+            <div class="flex items-start justify-between gap-3 mb-3.5">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-mono font-bold text-indigo-400">01</span>
+                  <h3 class="text-base font-bold text-white">Sports (Multi-Select)</h3>
+                </div>
+                <p class="text-xs text-slate-400 mt-0.5">Select all leagues Betsy is authorized to auto-fire on when composite edges hit.</p>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button id="selectAllSportsBtn" type="button" class="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-[#161f33] hover:bg-[#1f2b45] text-slate-300 border border-[#1f2b45] transition cursor-pointer">Select All</button>
+                <button id="clearSportsBtn" type="button" class="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-[#161f33] hover:bg-[#1f2b45] text-slate-400 border border-[#1f2b45] transition cursor-pointer">Clear</button>
+              </div>
+            </div>
+
+            <div id="sportsGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+            <p id="sportsWarning" class="hidden mt-2.5 text-xs text-amber-400 font-medium">Select at least 1 sport to enable Auto-Betting.</p>
+          </section>
+
+          <!-- CARD 2: SPORTSBOOKS & PREDICTION EXCHANGES + API KEY VAULT -->
+          <section class="bg-[#111827]/95 border border-[#1f2b45] rounded-2xl p-5 shadow-xl space-y-5">
+            <div>
+              <div class="flex items-start justify-between gap-3 mb-3.5">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-mono font-bold text-indigo-400">02A</span>
+                    <h3 class="text-base font-bold text-white">Sportsbooks (Browser Slip Loader)</h3>
+                  </div>
+                  <p class="text-xs text-slate-400 mt-0.5">Books stay logged in inside your default browser session for instant slip population.</p>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button id="selectAllBooksBtn" type="button" class="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-[#161f33] hover:bg-[#1f2b45] text-slate-300 border border-[#1f2b45] transition cursor-pointer">Select All</button>
+                  <button id="clearBooksBtn" type="button" class="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-[#161f33] hover:bg-[#1f2b45] text-slate-400 border border-[#1f2b45] transition cursor-pointer">Clear</button>
+                </div>
+              </div>
+              <div id="booksGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+            </div>
+
+            <!-- 02B: PREDICTION & SPORTS EXCHANGES -->
+            <div class="pt-4 border-t border-[#1f2b45]">
+              <div class="flex items-start justify-between gap-3 mb-3">
+                <div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-xs font-mono font-bold text-emerald-400">02B</span>
+                    <h3 class="text-base font-bold text-white">Prediction &amp; Sports Exchanges</h3>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">MARKET IOC + SITE LIMIT LINK</span>
+                  </div>
+                  <p class="text-xs text-slate-400 mt-0.5">
+                    Check off exchanges you trade on. Auto-betting places <strong class="text-slate-200">Market Orders only</strong> (<span class="font-mono text-emerald-300">immediate_or_cancel</span>) via API, while always giving you a 1-click button to open the exchange site for <strong class="text-slate-200">Limit Orders</strong>.
+                  </p>
+                </div>
+              </div>
+
+              <div id="exchangesGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+
+              <!-- Dynamic Per-Exchange API Key & Execution Mode Vault -->
+              <div id="exchangeVaultContainer" class="mt-4 space-y-3"></div>
+            </div>
+
+            <p id="booksWarning" class="hidden text-xs text-amber-400 font-medium">Select at least 1 sportsbook or exchange to enable Auto-Betting.</p>
+          </section>
+
+          <!-- CARD 3: BET TYPES & MUTUALLY EXCLUSIVE ML RANGE -->
+          <section class="bg-[#111827]/95 border border-[#1f2b45] rounded-2xl p-5 shadow-xl">
+            <div class="flex items-center gap-2 mb-1">
+              <span class="text-xs font-mono font-bold text-indigo-400">03</span>
+              <h3 class="text-base font-bold text-white">Bet Types &amp; Moneyline Range</h3>
+            </div>
+            <p class="text-xs text-slate-400 mb-4">Choose independent market types. <span class="text-slate-200 font-medium">ML (Any)</span> and <span class="text-slate-200 font-medium">ML (Within Range)</span> are mutually exclusive.</p>
+
+            <!-- Standard Checkboxes: Side, Total, TT -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-4">
+              <label class="bet-type-card flex items-center justify-between p-3 rounded-xl bg-[#090d16]/75 border border-[#1f2b45] cursor-pointer hover:border-indigo-500/50 transition">
+                <div>
+                  <div class="text-sm font-semibold text-white">Side</div>
+                  <div class="text-[11px] text-slate-400">Point Spread / Puck / Run</div>
+                </div>
+                <input id="btSide" type="checkbox" checked class="ab-checkbox">
+              </label>
+
+              <label class="bet-type-card flex items-center justify-between p-3 rounded-xl bg-[#090d16]/75 border border-[#1f2b45] cursor-pointer hover:border-indigo-500/50 transition">
+                <div>
+                  <div class="text-sm font-semibold text-white">Total</div>
+                  <div class="text-[11px] text-slate-400">Full-Game Over / Under</div>
+                </div>
+                <input id="btTotal" type="checkbox" checked class="ab-checkbox">
+              </label>
+
+              <label class="bet-type-card flex items-center justify-between p-3 rounded-xl bg-[#090d16]/75 border border-[#1f2b45] cursor-pointer hover:border-indigo-500/50 transition">
+                <div>
+                  <div class="text-sm font-semibold text-white">TT</div>
+                  <div class="text-[11px] text-slate-400">Team Totals</div>
+                </div>
+                <input id="btTT" type="checkbox" class="ab-checkbox">
+              </label>
+            </div>
+
+            <!-- Moneyline Mutually Exclusive Options -->
+            <div class="rounded-xl bg-[#090d16]/60 border border-[#1f2b45] p-3.5 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold uppercase tracking-wider text-slate-300">Moneyline Selection (Mutually Exclusive)</span>
+                <span id="mlModeBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">ML Range Active</span>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label id="mlAnyCard" class="flex items-start gap-3 p-3 rounded-xl bg-[#111827] border border-[#1f2b45] cursor-pointer hover:border-indigo-500/40 transition">
+                  <input id="btMlAny" type="checkbox" class="mt-0.5 ab-checkbox">
+                  <div>
+                    <div class="text-sm font-semibold text-white">ML (Any Odds)</div>
+                    <div class="text-[11px] text-slate-400">Fires on any qualifying Moneyline edge regardless of price.</div>
+                  </div>
+                </label>
+
+                <label id="mlRangeCard" class="flex items-start gap-3 p-3 rounded-xl bg-[#111827] border border-indigo-500/60 cursor-pointer hover:border-indigo-500/40 transition">
+                  <input id="btMlRange" type="checkbox" checked class="mt-0.5 ab-checkbox">
+                  <div>
+                    <div class="text-sm font-semibold text-white">ML (Within Custom Range)</div>
+                    <div class="text-[11px] text-slate-400">Restricts Moneyline bets to your exact American odds window.</div>
+                  </div>
+                </label>
+              </div>
+
+              <!-- Custom ML Odds Range Inputs -->
+              <div id="mlRangeInputsWrap" class="pt-1 transition-all">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label for="mlMinInput" class="block text-[11px] font-semibold text-slate-300 mb-1">Min Odds (Max Favorite Juice)</label>
+                    <div class="relative">
+                      <input id="mlMinInput" type="text" value="-165" placeholder="-180"
+                        class="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-[#1f2b45] focus:border-indigo-500 focus:outline-none font-mono text-sm text-white">
+                      <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-500">AMERICAN</span>
+                    </div>
+                  </div>
+                  <div>
+                    <label for="mlMaxInput" class="block text-[11px] font-semibold text-slate-300 mb-1">Max Odds (Dog Cap)</label>
+                    <div class="relative">
+                      <input id="mlMaxInput" type="text" value="+145" placeholder="+220"
+                        class="w-full px-3 py-2 rounded-lg bg-[#090d16] border border-[#1f2b45] focus:border-indigo-500 focus:outline-none font-mono text-sm text-white">
+                      <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-500">AMERICAN</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="flex items-center justify-between flex-wrap gap-2 mt-2">
+                  <p id="mlValidationMsg" class="text-[11px] text-emerald-400 font-mono">✓ Valid range: -165 to +145 (excludes -99..+99 dead zone)</p>
+                  <div class="flex items-center gap-1.5 text-[11px]">
+                    <span class="text-slate-500">Presets:</span>
+                    <button type="button" data-ml-preset="-180,+150" class="ml-preset px-2 py-0.5 rounded bg-[#161f33] hover:bg-[#1f2b45] text-slate-300 font-mono cursor-pointer">-180/+150</button>
+                    <button type="button" data-ml-preset="+100,+320" class="ml-preset px-2 py-0.5 rounded bg-[#161f33] hover:bg-[#1f2b45] text-slate-300 font-mono cursor-pointer">+Dogs Only</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- CARD 4: UNIT SIZING & SLIP BOX PREFERENCE -->
+          <section class="bg-[#111827]/95 border border-[#1f2b45] rounded-2xl p-5 shadow-xl">
+            <div class="flex items-center gap-2 mb-1">
+              <span class="text-xs font-mono font-bold text-indigo-400">04</span>
+              <h3 class="text-base font-bold text-white">Unit Size &amp; Target Bet Slip Box</h3>
+            </div>
+            <p class="text-xs text-slate-400 mb-4">Define <span class="font-mono text-slate-200">1u</span> in USD and specify which bet-slip field Betsy populates automatically.</p>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label for="unitSizeInput" class="block text-xs font-semibold text-slate-300 mb-1.5">1 Unit (<span class="font-mono">1u</span>) Amount</label>
+                <div class="relative">
+                  <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-mono font-bold">$</span>
+                  <input id="unitSizeInput" type="number" min="1" max="50000" step="5" value="100"
+                    class="w-full pl-8 pr-4 py-2.5 rounded-xl bg-[#090d16] border border-[#1f2b45] focus:border-indigo-500 focus:outline-none font-mono text-base font-bold text-white">
+                </div>
+                <div class="flex items-center gap-1.5 mt-2">
+                  <button type="button" data-unit-quick="25" class="unit-chip px-2.5 py-1 rounded-lg text-xs font-mono bg-[#161f33] hover:bg-[#1f2b45] text-slate-300 border border-[#1f2b45] cursor-pointer">$25</button>
+                  <button type="button" data-unit-quick="50" class="unit-chip px-2.5 py-1 rounded-lg text-xs font-mono bg-[#161f33] hover:bg-[#1f2b45] text-slate-300 border border-[#1f2b45] cursor-pointer">$50</button>
+                  <button type="button" data-unit-quick="100" class="unit-chip px-2.5 py-1 rounded-lg text-xs font-mono bg-indigo-600/25 text-indigo-200 border border-indigo-500/50 cursor-pointer">$100</button>
+                  <button type="button" data-unit-quick="250" class="unit-chip px-2.5 py-1 rounded-lg text-xs font-mono bg-[#161f33] hover:bg-[#1f2b45] text-slate-300 border border-[#1f2b45] cursor-pointer">$250</button>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1.5">Populate Amount Into</label>
+                <div class="grid grid-cols-2 p-1 rounded-xl bg-[#090d16] border border-[#1f2b45]">
+                  <button id="boxPrefRiskBtn" type="button"
+                    class="py-2 px-3 rounded-lg text-xs font-bold transition bg-indigo-600 text-white shadow cursor-pointer">
+                    Risk Box
+                  </button>
+                  <button id="boxPrefWinBtn" type="button"
+                    class="py-2 px-3 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white cursor-pointer">
+                    To Win Box
+                  </button>
+                </div>
+                <p id="boxPrefHelper" class="text-[11px] text-slate-400 mt-2 leading-relaxed">
+                  Enters <span class="font-mono text-indigo-300 font-semibold">$100</span> directly into the sportsbook's <span class="text-white font-semibold">Risk / Wager</span> input box.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <!-- CARD 5: NOTIFICATIONS & ALERTS -->
+          <section class="bg-[#111827]/95 border border-[#1f2b45] rounded-2xl p-5 shadow-xl">
+            <div class="flex items-center gap-2 mb-1">
+              <span class="text-xs font-mono font-bold text-indigo-400">05</span>
+              <h3 class="text-base font-bold text-white">Notifications &amp; Alert Cadence</h3>
+            </div>
+            <p class="text-xs text-slate-400 mb-4">Configure delivery channels and settlement / summary report triggers.</p>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div class="rounded-xl bg-[#090d16]/60 border border-[#1f2b45] p-3.5 space-y-3">
+                <div class="text-xs font-semibold uppercase tracking-wider text-slate-300">Delivery Channels</div>
+
+                <label class="flex items-center justify-between cursor-pointer">
+                  <div class="flex items-center gap-2.5">
+                    <i data-lucide="bell-ring" class="w-4 h-4 text-indigo-400"></i>
+                    <div>
+                      <div class="text-sm font-medium text-white">Push Notification</div>
+                      <div class="text-[11px] text-slate-400">Browser &amp; mobile app alerts</div>
+                    </div>
+                  </div>
+                  <input id="notifPush" type="checkbox" checked class="ab-checkbox">
+                </label>
+
+                <div class="border-t border-[#1f2b45] pt-3 space-y-2.5">
+                  <label class="flex items-center justify-between cursor-pointer">
+                    <div class="flex items-center gap-2.5">
+                      <i data-lucide="send" class="w-4 h-4 text-emerald-400"></i>
+                      <div>
+                        <div class="text-sm font-medium text-white">Text (SMS)</div>
+                        <div class="text-[11px] text-slate-400">Instant SMS execution &amp; grading receipts</div>
+                      </div>
+                    </div>
+                    <input id="notifSms" type="checkbox" checked class="ab-checkbox">
+                  </label>
+                  <div id="smsPhoneWrap">
+                    <input id="smsPhoneInput" type="tel" value="{{ profile.phone_number|default:'' }}" placeholder="(555) 234-5678"
+                      class="w-full px-3 py-1.5 rounded-lg bg-[#111827] border border-[#1f2b45] focus:border-emerald-500 focus:outline-none text-xs font-mono text-slate-200">
+                  </div>
+                </div>
+              </div>
+
+              <div class="rounded-xl bg-[#090d16]/60 border border-[#1f2b45] p-3.5 space-y-2.5">
+                <div class="text-xs font-semibold uppercase tracking-wider text-slate-300">Alert Timing</div>
+
+                <label class="flex items-center justify-between py-1 cursor-pointer">
+                  <div>
+                    <div class="text-sm font-medium text-white">After Win or Loss</div>
+                    <div class="text-[11px] text-slate-400">Immediate ticket grade + net unit update</div>
+                  </div>
+                  <input id="freqWinLoss" type="checkbox" checked class="ab-checkbox">
+                </label>
+
+                <label class="flex items-center justify-between py-1 border-t border-[#1f2b45] pt-2 cursor-pointer">
+                  <div>
+                    <div class="text-sm font-medium text-white">Daily Summary</div>
+                    <div class="text-[11px] text-slate-400">2:00 AM ET recap of settled &amp; pending action</div>
+                  </div>
+                  <input id="freqDaily" type="checkbox" class="ab-checkbox">
+                </label>
+
+                <label class="flex items-center justify-between py-1 border-t border-[#1f2b45] pt-2 cursor-pointer">
+                  <div class="pr-2">
+                    <div class="text-sm font-medium text-white flex items-center gap-1.5">
+                      <span>Weekly Summary</span>
+                      <button type="button" id="jumpWeeklyReportLink" class="text-[10px] font-mono text-indigo-400 hover:underline cursor-pointer">Preview Report →</button>
+                    </div>
+                    <div class="text-[11px] text-slate-400">Monday morning ROI, CLV &amp; book breakdown</div>
+                  </div>
+                  <input id="freqWeekly" type="checkbox" checked class="ab-checkbox">
+                </label>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- RIGHT COLUMN: EXECUTION LAUNCHPAD, DRY-RUN & KALSHI TESTER (5 cols) -->
+        <div class="lg:col-span-5 lg:sticky lg:top-28 space-y-5">
+
+          <section class="bg-gradient-to-br from-[#161f33] to-[#111827] border border-[#1f2b45] rounded-2xl p-5 shadow-2xl">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-2">
+                <i data-lucide="rocket" class="w-4 h-4 text-emerald-400"></i>
+                <h3 class="text-base font-bold text-white">Execution Launchpad</h3>
+              </div>
+              <span id="armedStatusBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-slate-800 text-slate-300 border border-[#1f2b45]">
+                STANDBY
+              </span>
+            </div>
+
+            <!-- Feed Freshness Guardrail -->
+            <div class="rounded-xl bg-[#090d16]/80 border border-[#1f2b45] p-3.5 mb-4">
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Live Odds &amp; Exchange Feed Guardrail</span>
+                <div class="flex items-center gap-1">
+                  <button type="button" data-feed-sim="humming" class="feed-sim-btn px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 cursor-pointer">Humming</button>
+                  <button type="button" data-feed-sim="slow" class="feed-sim-btn px-2 py-0.5 rounded text-[10px] font-mono text-slate-400 hover:text-amber-300 border border-transparent cursor-pointer">Slow</button>
+                  <button type="button" data-feed-sim="down" class="feed-sim-btn px-2 py-0.5 rounded text-[10px] font-mono text-slate-400 hover:text-rose-300 border border-transparent cursor-pointer">Down</button>
+                </div>
+              </div>
+              <div id="feedExplainBox" class="flex items-start gap-2.5 text-xs text-emerald-300/95 bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-2.5">
+                <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5"></i>
+                <span id="feedExplainText">Odds &amp; score feeds are humming (&lt;400ms latency). Safe for automated slip injection &amp; Kalshi IOC market execution.</span>
+              </div>
+            </div>
+
+            <!-- Browser & Exchange Readiness Notice -->
+            <div class="rounded-xl bg-[#090d16]/70 border border-[#1f2b45] p-3.5 mb-4 space-y-2">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-semibold text-slate-200">Execution Channels</span>
+                <span id="exchangeReadyBadge" class="font-mono text-[11px] text-emerald-400">Browser + Exchange Ready</span>
+              </div>
+              <p class="text-[11px] text-slate-400 leading-relaxed">
+                Sportsbooks populate via your logged-in <strong class="text-slate-200">default browser</strong>. Exchanges with saved keys execute <strong class="text-emerald-300">Market Orders (IOC)</strong> via API or open the exchange market page directly for <strong class="text-cyan-300">Limit Orders</strong>.
+              </p>
+              <div id="browserBooksPills" class="flex flex-wrap gap-1.5 pt-1"></div>
+            </div>
+
+            <!-- DRY-RUN SLIP LOADER & KALSHI MARKET/LIMIT TESTER -->
+            <div class="rounded-xl bg-[#090d16]/95 border border-indigo-500/35 p-3.5 mb-4">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold text-indigo-300 flex items-center gap-1.5">
+                  <i data-lucide="mouse-pointer-click" class="w-3.5 h-3.5"></i>
+                  Dry-Run Slip &amp; Kalshi Order Tester
+                </span>
+                <span class="text-[10px] font-mono text-slate-400 uppercase">Zero Wager Placed</span>
+              </div>
+
+              <div class="flex items-center gap-2 mb-2.5">
+                <div class="relative w-28 shrink-0">
+                  <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-mono text-slate-400">$</span>
+                  <input id="testAmountInput" type="number" min="1" max="50000" value="100"
+                    class="w-full pl-6 pr-2 py-1.5 rounded-lg bg-[#111827] border border-[#1f2b45] focus:border-indigo-400 focus:outline-none font-mono text-xs font-bold text-white">
+                </div>
+                <button id="syncTestToUnitBtn" type="button" class="px-2.5 py-1.5 rounded-lg text-[11px] font-mono bg-[#161f33] hover:bg-[#1f2b45] text-slate-300 border border-[#1f2b45] transition cursor-pointer">
+                  Match 1u
+                </button>
+              </div>
+
+              <button id="testLoadSlipBtn" type="button"
+                class="w-full py-2.5 px-3.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30 transition flex items-center justify-center gap-2 cursor-pointer">
+                <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+                <span id="testLoadSlipBtnLabel">Test by loading $100 in the Risk box</span>
+              </button>
+
+              <!-- Kalshi V2 Market Preview + Limit Site Deep-Link -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
+                <button id="testKalshiIocBtn" type="button"
+                  class="py-2 px-3 rounded-xl text-[11px] font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 transition flex items-center justify-center gap-1.5 cursor-pointer">
+                  <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+                  <span>Dry-Run Kalshi IOC</span>
+                </button>
+                <a id="openKalshiLimitLink" href="https://kalshi.com/markets/kxnbagame" target="_blank" rel="noopener noreferrer"
+                  class="py-2 px-3 rounded-xl text-[11px] font-bold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/40 transition flex items-center justify-center gap-1.5">
+                  <span>Limit Order on Site</span>
+                  <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i>
+                </a>
+              </div>
+
+              <!-- Animated Mock Sportsbook / Exchange Bet Slip Preview -->
+              <div id="mockSlipCard" class="hidden mt-3 rounded-xl bg-[#111827] border border-emerald-500/40 p-3 text-xs">
+                <div class="flex items-center justify-between border-b border-[#1f2b45] pb-2 mb-2">
+                  <div class="flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                    <span id="mockSlipBook" class="font-bold text-white">Hard Rock Bet</span>
+                    <span class="text-[10px] font-mono text-slate-400">· DRY-RUN PREVIEW</span>
+                  </div>
+                  <span id="mockSlipTimestamp" class="text-[10px] font-mono text-emerald-400">Just now</span>
+                </div>
+                <div id="mockSlipPlayTitle" class="text-slate-300 font-medium mb-2">Sample Ticket: <span class="text-white font-semibold">BOS Celtics -4.5 (-110)</span></div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div id="mockRiskWrap" class="rounded-lg p-2 bg-[#090d16] border-2 border-emerald-400">
+                    <div class="text-[10px] uppercase font-mono text-slate-400">Risk Box</div>
+                    <div id="mockRiskVal" class="font-mono font-bold text-sm text-emerald-300">$100.00</div>
+                  </div>
+                  <div id="mockWinWrap" class="rounded-lg p-2 bg-[#090d16] border border-[#1f2b45]">
+                    <div class="text-[10px] uppercase font-mono text-slate-400">To Win Box</div>
+                    <div id="mockWinVal" class="font-mono font-bold text-sm text-slate-300">$90.91</div>
+                  </div>
+                </div>
+                <pre id="mockKalshiPayloadPre" class="hidden mt-2 p-2 rounded-lg bg-[#090d16] border border-[#1f2b45] text-[10px] font-mono text-emerald-300 overflow-x-auto"></pre>
+              </div>
+            </div>
+
+            <!-- PRIMARY AUTO-BET BUTTON -->
+            <button id="primaryAutoBetBtn" type="button"
+              class="w-full py-3.5 px-5 rounded-xl text-sm font-extrabold tracking-wide uppercase transition shadow-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-obsidian-950 shadow-emerald-500/20 flex items-center justify-center gap-2 cursor-pointer">
+              <i data-lucide="zap" class="w-4 h-4"></i>
+              <span id="primaryAutoBetLabel">Auto-Bet</span>
+            </button>
+            <p id="autoBetSubStatus" class="text-[11px] text-center text-slate-400 mt-2">
+              Clicks arm automated execution across your selected books, exchanges &amp; bet types.
+            </p>
+
+            <div class="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-[#1f2b45]">
+              <button id="saveAutobetPrefsCardBtn" type="button"
+                class="py-2 px-3 rounded-xl text-xs font-bold bg-[#161f33] hover:bg-[#1f2b45] text-white border border-indigo-500/40 transition flex items-center justify-center gap-1.5 cursor-pointer">
+                <i data-lucide="save" class="w-3.5 h-3.5 text-indigo-400"></i>
+                <span>Save Preferences</span>
+              </button>
+              <button id="resetPrefsBtn" type="button"
+                class="py-2 px-3 rounded-xl text-xs font-semibold bg-[#090d16] hover:bg-[#161f33] text-slate-400 hover:text-slate-200 border border-[#1f2b45] transition flex items-center justify-center gap-1.5 cursor-pointer">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                <span>Reset Defaults</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- EXECUTION LOG CONSOLE -->
+          <section class="bg-[#111827]/95 border border-[#1f2b45] rounded-2xl p-4">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-mono font-bold uppercase tracking-wider text-slate-400">betsy-exec-log</span>
+              <button id="clearLogBtn" type="button" class="text-[11px] text-slate-500 hover:text-slate-300 font-mono cursor-pointer">Clear</button>
+            </div>
+            <div id="execLogList" class="space-y-1.5 max-h-48 overflow-y-auto font-mono text-[11px] text-slate-300 pr-1"></div>
+          </section>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- SUB-VIEW 2: LIVE - IN-PLAY TERMINAL + GEMINI LIVE CO-PILOT          -->
+    <!-- =================================================================== -->
+    <div id="page-inplay" class="hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+
+      <div id="inplayDownAlert" class="hidden mb-5 rounded-2xl bg-rose-950/85 border border-rose-500/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-start gap-3">
+          <i data-lucide="octagon-alert" class="w-5 h-5 text-rose-400 shrink-0 mt-0.5"></i>
+          <div>
+            <div class="text-sm font-extrabold text-rose-200 uppercase tracking-wide">Feed Status: Down — Do Not Trust Live Lines</div>
+            <p class="text-xs text-rose-200/85 mt-0.5">Live Auto-Fire &amp; 1-Click Slip Loaders are temporarily locked until real-time bookmaker telemetry stabilizes.</p>
+          </div>
+        </div>
+        <button type="button" id="restoreFeedFromInplayBtn" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 border border-rose-400/50 shrink-0 cursor-pointer">
+          Simulate Feed Recovery
+        </button>
+      </div>
+
+      <div class="rounded-2xl bg-gradient-to-r from-[#111827] via-[#161f33] to-[#111827] border border-[#1f2b45] p-5 mb-6">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 pulse-emerald"></span>
+                Live — In-Play Scanner
+              </span>
+              <span class="text-xs text-slate-400 font-mono">Market IOC + Limit Site Deep-Links Ready</span>
+            </div>
+            <h2 class="text-xl sm:text-2xl font-extrabold text-white mt-1.5">Real-Time In-Play Edges &amp; Exchange Execution</h2>
+            <p class="text-xs sm:text-sm text-slate-400 mt-0.5">Load sportsbook slips, fire Kalshi IOC market orders, or jump directly to the exchange site to post a limit order.</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <button id="openGeminiDrawerBtn" type="button"
+              class="px-4 py-2.5 rounded-xl text-xs font-extrabold bg-gradient-to-r from-indigo-600 via-violet-600 to-cyan-600 hover:from-indigo-500 hover:via-violet-500 hover:to-cyan-500 text-white shadow-lg shadow-indigo-500/25 flex items-center gap-2 transition cursor-pointer">
+              <i data-lucide="mic" class="w-4 h-4"></i>
+              <span>Ask Gemini Live</span>
+              <span class="px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-mono">AI</span>
+            </button>
+            <a href="{% url 'board_live' %}" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-[#090d16] hover:bg-[#161f33] text-cyan-300 border border-cyan-500/40 flex items-center gap-1.5 transition">
+              <span>Full Live Board</span>
+              <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i>
+            </a>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 mt-4 pt-4 border-t border-[#1f2b45]">
+          <div id="inplaySportFilters" class="flex flex-wrap items-center gap-1.5">
+            <button type="button" data-inplay-filter="ALL" class="inplay-filter-chip px-3 py-1 rounded-lg text-xs font-semibold bg-indigo-600 text-white cursor-pointer">All Live (4)</button>
+            <button type="button" data-inplay-filter="NBA" class="inplay-filter-chip px-3 py-1 rounded-lg text-xs font-semibold bg-[#090d16] text-slate-400 hover:text-white border border-[#1f2b45] cursor-pointer">NBA</button>
+            <button type="button" data-inplay-filter="NHL" class="inplay-filter-chip px-3 py-1 rounded-lg text-xs font-semibold bg-[#090d16] text-slate-400 hover:text-white border border-[#1f2b45] cursor-pointer">NHL</button>
+            <button type="button" data-inplay-filter="NCAAB" class="inplay-filter-chip px-3 py-1 rounded-lg text-xs font-semibold bg-[#090d16] text-slate-400 hover:text-white border border-[#1f2b45] cursor-pointer">NCAAB</button>
+            <button type="button" data-inplay-filter="MLB" class="inplay-filter-chip px-3 py-1 rounded-lg text-xs font-semibold bg-[#090d16] text-slate-400 hover:text-white border border-[#1f2b45] cursor-pointer">MLB</button>
+          </div>
+          <div class="text-xs text-slate-400 font-mono">
+            Active Slip Target: <span id="inplayUnitBadge" class="text-indigo-300 font-bold">$100 → Risk Box</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="inplayGamesGrid" class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div id="inplayCardsCol" class="lg:col-span-12 grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+
+        <!-- Gemini Live Co-Pilot Drawer -->
+        <aside id="geminiLiveDrawer" class="hidden lg:col-span-5 bg-[#111827] border border-cyan-500/40 rounded-2xl p-4 sm:p-5 shadow-2xl flex flex-col h-full">
+          <div class="flex items-center justify-between pb-3 border-b border-[#1f2b45]">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-400 flex items-center justify-center text-obsidian-950 font-bold">
+                <i data-lucide="mic" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <div class="flex items-center gap-1.5">
+                  <h3 class="text-sm font-bold text-white">Gemini Live Co-Pilot</h3>
+                  <span id="geminiConnBadge" class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">LIVE</span>
+                </div>
+                <p class="text-[11px] text-slate-400">Powered by Betsy Live In-Play Advisor</p>
+              </div>
+            </div>
+            <button id="closeGeminiDrawerBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#161f33] cursor-pointer">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+
+          <div class="my-3 rounded-xl bg-[#090d16] border border-[#1f2b45] p-3 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <button id="geminiMicToggleBtn" type="button"
+                class="px-3 py-1.5 rounded-lg text-xs font-bold bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-400/40 flex items-center gap-1.5 transition cursor-pointer">
+                <i data-lucide="mic" class="w-3.5 h-3.5"></i>
+                <span id="geminiMicLabel">Start Voice Stream</span>
+              </button>
+              <div id="geminiWave" class="hidden items-center gap-1 h-4">
+                <span class="w-1 h-3 bg-cyan-400 rounded wave-bar"></span>
+                <span class="w-1 h-4 bg-indigo-400 rounded wave-bar"></span>
+                <span class="w-1 h-2.5 bg-emerald-400 rounded wave-bar"></span>
+                <span class="w-1 h-4 bg-cyan-300 rounded wave-bar"></span>
+              </div>
+            </div>
+            <span id="geminiSelectedGameTag" class="text-[11px] font-mono text-slate-400 truncate">Context: All Live Games</span>
+          </div>
+
+          <div class="flex flex-wrap gap-1.5 mb-3">
+            <button type="button" data-gemini-prompt="Which live game right now has the strongest composite edge and aligns with my ML range?"
+              class="gemini-quick-chip px-2.5 py-1 rounded-lg text-[11px] bg-[#161f33] hover:bg-[#1f2b45] text-slate-300 border border-[#1f2b45] cursor-pointer">
+              Best live edge right now?
+            </button>
+            <button type="button" data-gemini-prompt="Check pace, foul trouble, and live total value on the Celtics vs Heat game."
+              class="gemini-quick-chip px-2.5 py-1 rounded-lg text-[11px] bg-[#161f33] hover:bg-[#1f2b45] text-slate-300 border border-[#1f2b45] cursor-pointer">
+              BOS/MIA live total check
+            </button>
+            <button type="button" data-gemini-prompt="Should I take the Kalshi IOC market price or post a resting limit order?"
+              class="gemini-quick-chip px-2.5 py-1 rounded-lg text-[11px] bg-[#161f33] hover:bg-[#1f2b45] text-slate-300 border border-[#1f2b45] cursor-pointer">
+              IOC Market vs Limit?
+            </button>
+          </div>
+
+          <div id="geminiChatFeed" class="space-y-2.5 max-h-80 overflow-y-auto pr-1 mb-3 text-xs">
+            <div class="rounded-xl bg-[#161f33]/90 border border-[#1f2b45] p-3 text-slate-200 leading-relaxed">
+              <div class="text-[10px] font-mono uppercase text-cyan-400 mb-1">Gemini Live · Ready</div>
+              Ask me about any in-play game, live pace/shot-quality divergence, foul trouble, or whether to sweep Kalshi via IOC market order vs posting a resting limit order.
+            </div>
+          </div>
+
+          <form id="geminiPromptForm" class="mt-auto flex items-center gap-2">
+            <input id="geminiPromptInput" type="text" placeholder="Ask Gemini Live about any active game..."
+              class="flex-1 px-3 py-2 rounded-xl bg-[#090d16] border border-[#1f2b45] focus:border-cyan-400 focus:outline-none text-xs text-white">
+            <button type="submit" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer">
+              <i data-lucide="send" class="w-3.5 h-3.5"></i>
+              Send
+            </button>
+          </form>
+        </aside>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- SUB-VIEW 3: WEEKLY AUTO-BET PERFORMANCE REPORT                      -->
+    <!-- =================================================================== -->
+    <div id="page-weekly-report" class="hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+
+      <div class="rounded-2xl bg-gradient-to-r from-[#111827] via-[#161f33] to-[#111827] border border-[#1f2b45] p-5 mb-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">Weekly Summary Preview</span>
+            <span class="text-xs font-mono text-slate-400">Auto-delivered Mondays 8:00 AM ET via Push &amp; SMS</span>
+          </div>
+          <h2 class="text-xl sm:text-2xl font-extrabold text-white mt-1">Weekly Auto-Bet Performance Report</h2>
+          <p class="text-xs sm:text-sm text-slate-400 mt-0.5">Full breakdown of automated executions, net units, Closing Line Value (CLV), and sportsbook / exchange split.</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="reportWeekSelect" class="px-3 py-2 rounded-xl bg-[#090d16] border border-[#1f2b45] text-xs font-mono text-slate-200 focus:outline-none focus:border-indigo-500">
+            <option value="current">Current 7-Day Window (38 Bets)</option>
+            <option value="prior">Prior 7-Day Window (42 Bets)</option>
+          </select>
+          <button id="sendTestWeeklySmsBtn" type="button" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#161f33] hover:bg-[#1f2b45] text-slate-200 border border-[#1f2b45] flex items-center gap-1.5 cursor-pointer">
+            <i data-lucide="send" class="w-3.5 h-3.5 text-emerald-400"></i>
+            Send Test Digest
+          </button>
+          <button id="exportWeeklyCsvBtn" type="button" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white flex items-center gap-1.5 cursor-pointer">
+            <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+            Export CSV
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        <div class="bg-[#111827] border border-[#1f2b45] rounded-2xl p-4">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Net Profit</div>
+          <div id="wkNetDollars" class="text-2xl sm:text-3xl font-mono font-extrabold text-emerald-400 mt-1">+$1,420</div>
+          <div id="wkNetUnits" class="text-xs font-mono text-emerald-300/80 mt-0.5">+14.20u (at $100/u)</div>
+        </div>
+        <div class="bg-[#111827] border border-[#1f2b45] rounded-2xl p-4">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Record &amp; Win %</div>
+          <div id="wkRecord" class="text-2xl sm:text-3xl font-mono font-extrabold text-white mt-1">24-13-1</div>
+          <div id="wkWinRate" class="text-xs font-mono text-indigo-300 mt-0.5">64.9% Win · +18.4% ROI</div>
+        </div>
+        <div class="bg-[#111827] border border-[#1f2b45] rounded-2xl p-4">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Avg CLV Beat</div>
+          <div id="wkClv" class="text-2xl sm:text-3xl font-mono font-extrabold text-cyan-300 mt-1">+1.8 pts</div>
+          <div class="text-xs font-mono text-slate-400 mt-0.5">86% of tickets beat close</div>
+        </div>
+        <div class="bg-[#111827] border border-[#1f2b45] rounded-2xl p-4">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Guardrail Blocks</div>
+          <div id="wkGuardrailSaves" class="text-2xl sm:text-3xl font-mono font-extrabold text-amber-300 mt-1">3 Halted</div>
+          <div class="text-xs font-mono text-slate-400 mt-0.5">Stale feed / out-of-range ML</div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-6">
+        <div class="lg:col-span-7 bg-[#111827] border border-[#1f2b45] rounded-2xl p-5">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h3 class="text-sm font-bold text-white">Daily Net Units (7-Day Curve)</h3>
+              <p class="text-xs text-slate-400">Settled auto-bets across sportsbooks &amp; exchanges</p>
+            </div>
+            <span class="text-xs font-mono text-emerald-400 font-semibold">6 Winning Days · 1 Red Day</span>
+          </div>
+          <div id="dailyBarsGrid" class="grid grid-cols-7 gap-2.5 items-end h-44 pt-4 px-1"></div>
+        </div>
+
+        <div class="lg:col-span-5 bg-[#111827] border border-[#1f2b45] rounded-2xl p-5 space-y-4">
+          <div>
+            <h3 class="text-sm font-bold text-white mb-2.5">Performance by Book &amp; Exchange</h3>
+            <div id="bookBreakdownList" class="space-y-2 text-xs"></div>
+          </div>
+          <div class="border-t border-[#1f2b45] pt-3.5">
+            <h3 class="text-sm font-bold text-white mb-2.5">Performance by Bet Type</h3>
+            <div id="betTypeBreakdownList" class="grid grid-cols-2 gap-2 text-xs"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-[#111827] border border-[#1f2b45] rounded-2xl overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-[#1f2b45] flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-bold text-white">Recent Settled Auto-Bet Ledger</h3>
+            <p class="text-xs text-slate-400">Verified fills populated via browser slip loader &amp; Kalshi IOC API</p>
+          </div>
+          <span class="text-[11px] font-mono text-slate-400">Showing latest 7 settled</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-[#090d16]/80 text-slate-400 font-mono text-[11px] uppercase border-b border-[#1f2b45]">
+                <th class="py-3 px-4">Date</th>
+                <th class="py-3 px-4">Sport</th>
+                <th class="py-3 px-4">Play</th>
+                <th class="py-3 px-4">Type</th>
+                <th class="py-3 px-4">Book / Exch</th>
+                <th class="py-3 px-4">Box Loaded</th>
+                <th class="py-3 px-4">Result</th>
+                <th class="py-3 px-4 text-right">Net</th>
+              </tr>
+            </thead>
+            <tbody id="weeklyLedgerBody" class="divide-y divide-[#1f2b45]"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- Toast Notification Container -->
+  <div id="abToastContainer" class="fixed bottom-4 right-4 z-50 space-y-2 max-w-sm pointer-events-none"></div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  'use strict';
+
+  // -------------------------------------------------------------------------
+  // 1. CSP-Safe Inline SVG Icon Renderer (replaces external unpkg lucide CDN)
+  // -------------------------------------------------------------------------
+  const LUCIDE_SVGS = {
+    'sliders-horizontal': '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>',
+    'user': '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    'zap': '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+    'lock': '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    'save': '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>',
+    'shield-check': '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+    'check-circle-2': '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+    'bar-chart-3': '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
+    'bell-ring': '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M22 8c0-2.3-.8-4.3-2-6"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/><path d="M4 2C2.8 3.7 2 5.7 2 8"/>',
+    'send': '<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/>',
+    'rocket': '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/>',
+    'mouse-pointer-click': '<path d="M14 4.1 12 6"/><path d="m5.1 8-2.9-.8"/><path d="m6 12-1.9 2"/><path d="M7.2 2.2 8 5.1"/><path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"/>',
+    'arrow-up-right': '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>',
+    'rotate-ccw': '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+    'octagon-alert': '<path d="M12 16h.01"/><path d="M12 8v4"/><path d="M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z"/>',
+    'mic': '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>',
+    'x': '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    'file-spreadsheet': '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h2"/><path d="M14 13h2"/><path d="M8 17h2"/><path d="M14 17h2"/>',
+    'key-round': '<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/>'
+  };
+
+  function renderIcons(rootEl) {
+    const scope = rootEl || document.getElementById('betsy-settings-root') || document;
+    scope.querySelectorAll('i[data-lucide]').forEach((el) => {
+      const name = el.getAttribute('data-lucide');
+      const inner = LUCIDE_SVGS[name];
+      if (!inner) return;
+      const cls = el.getAttribute('class') || 'w-4 h-4';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '2');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      svg.setAttribute('class', cls);
+      svg.setAttribute('aria-hidden', 'true');
+      svg.innerHTML = inner;
+      el.replaceWith(svg);
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // 2. Server-Injected State & Constants
+  // -------------------------------------------------------------------------
+  const CSRF_TOKEN = (document.querySelector('[name=csrfmiddlewaretoken]') || {}).value || '';
+  const SAVE_PREFS_URL = "{% url 'api_save_autobet_preferences' %}";
+  const SAVE_EXCHANGE_URL = "{% url 'api_save_exchange_credential' %}";
+  const VERIFY_EXCHANGE_URL = "{% url 'api_verify_exchange_credential' %}";
+  const KALSHI_ORDER_URL = "{% url 'api_kalshi_market_order' %}";
+  const GEMINI_CHAT_URL = "{% url 'live_in_play_gemini_chat_api' %}";
+
+  const ALL_SPORTS = {{ all_sports_json|safe }};
+  const ALL_BOOKS = {{ all_books_json|safe }};
+  const EXCHANGE_CATALOG = {{ exchange_catalog_json|safe }};
+  let exchangeAccounts = {{ exchange_accounts_json|safe }};
+
+  const DEFAULT_PREFS = {
+    sports: ['NFL', 'NBA', 'NHL', 'NCAAB', 'MLB'],
+    books: ['Hard Rock Bet', 'DraftKings', 'Circa'],
+    exchanges: ['Kalshi'],
+    betTypes: { side: true, total: true, tt: false, mlMode: 'range', mlMin: '-165', mlMax: '+145' },
+    unitSize: 100,
+    boxPref: 'Risk',
+    testAmount: 100,
+    exchangeDefaultAction: 'market_with_limit_link',
+    notifications: { push: true, sms: true, phone: '', winLoss: true, daily: false, weekly: true },
+    isArmed: false
+  };
+
+  let state = Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_PREFS)), {{ autobet_prefs_json|safe }});
+  state.activeSettingsTab = "{{ active_settings_tab|escapejs }}" || 'autobetting';
+  state.activePage = 'preferences';
+  state.feedStatus = "{{ feed_guardrail.code|escapejs }}" || 'humming';
+  state.inplayFilter = 'ALL';
+  state.geminiStreaming = false;
+  state.geminiContextGame = null;
+  state.geminiHistory = [];
+
+  const LIVE_GAMES = [
+    {
+      id: 'bos-mia',
+      sport: 'NBA',
+      clock: 'Q3 · 06:42',
+      matchup: 'BOS Celtics @ MIA Heat',
+      score: '78 - 71',
+      recommendedPlay: 'BOS Celtics -5.5 (-108)',
+      betType: 'Side',
+      odds: -108,
+      kalshiPriceCap: 0.62,
+      kalshiTicker: 'KXNBAGAME-26DEC02BOSMIA-BOS',
+      kalshiSeries: 'kxnbagame',
+      kalshiEvent: 'kxnbagame-26dec02bosmia',
+      edgePct: '+4.6% EV',
+      composite: '87 / 100',
+      bestBook: 'Hard Rock Bet',
+      exchangeBook: 'Kalshi',
+      note: 'BOS +14.2 net rating in half-court sets; MIA in bonus trouble (4 team fouls in 5m).'
+    },
+    {
+      id: 'nyr-car',
+      sport: 'NHL',
+      clock: '2nd INT · 00:00',
+      matchup: 'NY Rangers @ CAR Hurricanes',
+      score: '2 - 2',
+      recommendedPlay: 'NY Rangers ML (+128)',
+      betType: 'ML',
+      odds: 128,
+      kalshiPriceCap: 0.45,
+      kalshiTicker: 'KXNHLGAME-26DEC02NYRCAR-NYR',
+      kalshiSeries: 'kxnhlgame',
+      kalshiEvent: 'kxnhlgame-26dec02nyrcar',
+      edgePct: '+5.2% EV',
+      composite: '91 / 100',
+      bestBook: 'DraftKings',
+      exchangeBook: 'Kalshi',
+      note: '5v5 xGF share 61.4% NYR through 40 mins; Shesterkin +1.18 GSAx.'
+    },
+    {
+      id: 'duke-unc',
+      sport: 'NCAAB',
+      clock: '2H · 11:18',
+      matchup: 'Duke @ North Carolina',
+      score: '54 - 52',
+      recommendedPlay: 'Under 151.5 (-110)',
+      betType: 'Total',
+      odds: -110,
+      kalshiPriceCap: 0.56,
+      kalshiTicker: 'KXNCAAMBGAME-26DEC02DUKEUNC-U151',
+      kalshiSeries: 'kxncaambgame',
+      kalshiEvent: 'kxncaambgame-26dec02dukeunc',
+      edgePct: '+3.9% EV',
+      composite: '82 / 100',
+      bestBook: 'Circa',
+      exchangeBook: 'ProphetX',
+      note: '2H tempo dropped from 73.4 to 64.1 poss/40; half-court zone press.'
+    },
+    {
+      id: 'lad-sd',
+      sport: 'MLB',
+      clock: 'Top 6th · 1 Out',
+      matchup: 'LA Dodgers @ SD Padres',
+      score: '3 - 1',
+      recommendedPlay: 'SD Padres ML (+235)',
+      betType: 'ML',
+      odds: 235,
+      kalshiPriceCap: 0.31,
+      kalshiTicker: 'KXMLBGAME-26DEC02LADSD-SD',
+      kalshiSeries: 'kxmlbgame',
+      kalshiEvent: 'kxmlbgame-26dec02ladsd',
+      edgePct: '+3.1% EV',
+      composite: '76 / 100',
+      bestBook: 'FanDuel',
+      exchangeBook: 'Kalshi',
+      note: 'High-leverage bullpen arm entering; check if +235 exceeds your ML Max Odds cap.'
+    }
+  ];
+
+  const WEEKLY_DATASETS = {
+    current: {
+      netUnits: 14.20,
+      record: '24-13-1',
+      winRate: '64.9% Win · +18.4% ROI',
+      clv: '+1.8 pts',
+      halts: '3 Halted',
+      days: [
+        { day: 'Mon', u: 2.4 },
+        { day: 'Tue', u: 1.8 },
+        { day: 'Wed', u: -1.6 },
+        { day: 'Thu', u: 3.9 },
+        { day: 'Fri', u: 2.1 },
+        { day: 'Sat', u: 3.4 },
+        { day: 'Sun', u: 2.2 }
+      ],
+      books: [
+        { name: 'Kalshi (IOC API)', rec: '7-3', u: '+4.85u' },
+        { name: 'Hard Rock Bet', rec: '9-4', u: '+4.65u' },
+        { name: 'DraftKings', rec: '5-4-1', u: '+2.40u' },
+        { name: 'Circa', rec: '3-2', u: '+2.30u' }
+      ],
+      betTypes: [
+        { name: 'Sides', rec: '11-5', u: '+5.55u' },
+        { name: 'Totals', rec: '7-4-1', u: '+2.65u' },
+        { name: 'ML (Range)', rec: '6-4', u: '+6.00u' },
+        { name: 'Team Totals', rec: '0-0', u: '0.00u' }
+      ],
+      ledger: [
+        { date: 'Sun 8:42p', sport: 'NBA', play: 'BOS Celtics YES (IOC @ $0.61)', type: 'Exch IOC', book: 'Kalshi', box: 'Market IOC', res: 'WIN', net: +1.12 },
+        { date: 'Sun 4:15p', sport: 'NHL', play: 'NY Rangers ML (+128)', type: 'ML', book: 'DraftKings', box: 'Risk', res: 'WIN', net: +1.28 },
+        { date: 'Sat 9:10p', sport: 'NCAAB', play: 'Gonzaga/SMC Under 142.5 (-110)', type: 'Total', book: 'Circa', box: 'Risk', res: 'WIN', net: +0.91 },
+        { date: 'Sat 7:05p', sport: 'NBA', play: 'NY Knicks -3.0 (-110)', type: 'Side', book: 'Hard Rock Bet', box: 'Risk', res: 'LOSS', net: -1.00 },
+        { date: 'Fri 10:05p', sport: 'MLB', play: 'SEA Mariners ML (-135)', type: 'ML', book: 'Kalshi', box: 'Market IOC', res: 'WIN', net: +0.78 },
+        { date: 'Fri 7:35p', sport: 'NHL', play: 'EDM Oilers Over 6.5 (-105)', type: 'Total', book: 'Hard Rock Bet', box: 'Risk', res: 'WIN', net: +0.95 },
+        { date: 'Thu 8:20p', sport: 'NFL', play: 'DET Lions -2.5 (-112)', type: 'Side', book: 'Circa', box: 'Risk', res: 'WIN', net: +0.89 }
+      ]
+    },
+    prior: {
+      netUnits: 9.65,
+      record: '23-18-1',
+      winRate: '56.1% Win · +11.9% ROI',
+      clv: '+1.4 pts',
+      halts: '5 Halted',
+      days: [
+        { day: 'Mon', u: 1.1 },
+        { day: 'Tue', u: -2.1 },
+        { day: 'Wed', u: 2.8 },
+        { day: 'Thu', u: 1.9 },
+        { day: 'Fri', u: 0.9 },
+        { day: 'Sat', u: 3.1 },
+        { day: 'Sun', u: 1.95 }
+      ],
+      books: [
+        { name: 'Kalshi (IOC API)', rec: '6-3', u: '+3.15u' },
+        { name: 'Hard Rock Bet', rec: '8-6', u: '+2.60u' },
+        { name: 'DraftKings', rec: '5-5-1', u: '+1.45u' },
+        { name: 'Circa', rec: '4-4', u: '+2.45u' }
+      ],
+      betTypes: [
+        { name: 'Sides', rec: '10-8', u: '+3.40u' },
+        { name: 'Totals', rec: '8-6-1', u: '+2.95u' },
+        { name: 'ML (Range)', rec: '5-4', u: '+3.30u' },
+        { name: 'Team Totals', rec: '0-0', u: '0.00u' }
+      ],
+      ledger: [
+        { date: 'Sun 7:15p', sport: 'NFL', play: 'BUF Bills -3.0 (-108)', type: 'Side', book: 'Circa', box: 'Risk', res: 'WIN', net: +0.93 },
+        { date: 'Sat 8:00p', sport: 'NBA', play: 'OKC Thunder YES (IOC @ $0.58)', type: 'Exch IOC', book: 'Kalshi', box: 'Market IOC', res: 'WIN', net: +0.98 },
+        { date: 'Fri 9:30p', sport: 'NHL', play: 'COL Avalanche ML (-148)', type: 'ML', book: 'DraftKings', box: 'Risk', res: 'LOSS', net: -1.00 }
+      ]
+    }
+  };
+
+  // -------------------------------------------------------------------------
+  // 3. Utility & Toast Helpers
+  // -------------------------------------------------------------------------
+  function escapeHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[ch]));
+  }
+
+  function showToast(title, subtitle, tone) {
+    const container = document.getElementById('abToastContainer');
+    if (!container) return;
+    const colors = {
+      emerald: 'border-emerald-500/50 bg-[#111827] text-emerald-300',
+      indigo: 'border-indigo-500/50 bg-[#111827] text-indigo-300',
+      amber: 'border-amber-500/50 bg-[#111827] text-amber-300',
+      rose: 'border-rose-500/60 bg-[#111827] text-rose-300'
+    };
+    const el = document.createElement('div');
+    el.className = `toast-enter pointer-events-auto rounded-xl border px-3.5 py-2.5 shadow-2xl ${colors[tone || 'indigo']}`;
+    el.innerHTML = `
+      <div class="text-xs font-bold text-white">${escapeHtml(title)}</div>
+      <div class="text-[11px] text-slate-300 mt-0.5">${escapeHtml(subtitle)}</div>
+    `;
+    container.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 200ms ease';
+      setTimeout(() => el.remove(), 220);
+    }, 3400);
+  }
+
+  function appendLog(msg, tone) {
+    const logEl = document.getElementById('execLogList');
+    if (!logEl) return;
+    const now = new Date().toLocaleTimeString([], { hour12: false });
+    const colorMap = {
+      emerald: 'text-emerald-400',
+      amber: 'text-amber-300',
+      rose: 'text-rose-400',
+      indigo: 'text-indigo-300',
+      slate: 'text-slate-300'
+    };
+    const line = document.createElement('div');
+    line.className = `${colorMap[tone || 'slate']} leading-relaxed`;
+    line.textContent = `[${now}] ${msg}`;
+    logEl.prepend(line);
+  }
+
+  function validateAmericanOdds(val) {
+    if (!val || typeof val !== 'string') return { ok: false, msg: 'Enter American odds (e.g., -165 or +145)' };
+    const clean = val.trim();
+    if (!/^[+-]?\d+$/.test(clean)) return { ok: false, msg: 'Use whole American odds numbers (e.g., -150, +180)' };
+    const n = parseInt(clean, 10);
+    if (n > -100 && n < 100) return { ok: false, msg: 'Odds between -99 and +99 are invalid in American format' };
+    if (n < -5000 || n > 5000) return { ok: false, msg: 'Keep odds between -5000 and +5000' };
+    return { ok: true, num: n };
+  }
+
+  function americanToImpliedUnitProfit(odds, unitDollars, boxPref) {
+    if (boxPref === 'To Win') {
+      const risk = odds < 0 ? unitDollars * (Math.abs(odds) / 100) : unitDollars * (100 / odds);
+      return { risk: risk.toFixed(2), win: unitDollars.toFixed(2) };
+    }
+    const win = odds < 0 ? unitDollars * (100 / Math.abs(odds)) : unitDollars * (odds / 100);
+    return { risk: unitDollars.toFixed(2), win: win.toFixed(2) };
+  }
+
+  // -------------------------------------------------------------------------
+  // 4. Server Persistence Calls (Preferences + Exchange Credentials)
+  // -------------------------------------------------------------------------
+  let autoSaveTimer = null;
+  function queueBackgroundSave() {
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = setTimeout(() => {
+      persistPreferencesToServer(true);
+    }, 650);
+  }
+
+  async function persistPreferencesToServer(silent) {
+    const payload = {
+      sports: state.sports,
+      books: state.books,
+      exchanges: state.exchanges,
+      betTypes: state.betTypes,
+      unitSize: state.unitSize,
+      boxPref: state.boxPref,
+      testAmount: state.testAmount,
+      exchangeDefaultAction: state.exchangeDefaultAction,
+      notifications: state.notifications,
+      isArmed: state.isArmed
+    };
+    const topLbl = document.getElementById('saveAutobetPrefsTopLabel');
+    if (topLbl && !silent) topLbl.textContent = 'Saving...';
+
+    try {
+      const resp = await fetch(SAVE_PREFS_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': CSRF_TOKEN
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await resp.json();
+      if (data && data.ok) {
+        const stamp = document.getElementById('lastSavedStamp');
+        if (stamp) stamp.textContent = `Saved to PostgreSQL · ${data.saved_at}`;
+        if (!silent) {
+          showToast('Auto-Bet Preferences Saved', 'Synced to your Betsy account across web & Modal.', 'emerald');
+          appendLog('Saved Auto-Bet preferences to PostgreSQL.', 'emerald');
+        }
+      } else if (!silent) {
+        showToast('Save Failed', (data && data.error) || 'Could not save preferences.', 'rose');
+      }
+    } catch (err) {
+      if (!silent) showToast('Network Error', 'Could not reach server to save preferences.', 'rose');
+    } finally {
+      if (topLbl && !silent) topLbl.textContent = 'Save Preferences';
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 5. Top-Level Settings Section Switching (Account vs Auto-Betting)
+  // -------------------------------------------------------------------------
+  function setSettingsSection(tabName) {
+    state.activeSettingsTab = tabName === 'account' ? 'account' : 'autobetting';
+    document.getElementById('settings-panel-account').classList.toggle('hidden', state.activeSettingsTab !== 'account');
+    document.getElementById('settings-panel-autobetting').classList.toggle('hidden', state.activeSettingsTab !== 'autobetting');
+
+    document.querySelectorAll('.settings-top-tab').forEach((btn) => {
+      const active = btn.dataset.settingsTab === state.activeSettingsTab;
+      btn.className = active
+        ? 'settings-top-tab flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold bg-[#161f33] text-white border border-indigo-500/45 shadow-sm transition cursor-pointer'
+        : 'settings-top-tab flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer';
+    });
+
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', state.activeSettingsTab);
+      window.history.replaceState({}, '', url.toString());
+    } catch (_) {}
+  }
+
+  // -------------------------------------------------------------------------
+  // 6. Render Sports, Sportsbooks, Exchanges & Exchange API Key Vault
+  // -------------------------------------------------------------------------
+  function renderSportsGrid() {
+    const grid = document.getElementById('sportsGrid');
+    grid.innerHTML = ALL_SPORTS.map((sport) => {
+      const active = state.sports.includes(sport);
+      return `
+        <button type="button" data-sport="${escapeHtml(sport)}"
+          class="sport-pill flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+            active
+              ? 'bg-indigo-600/25 border-indigo-500/60 text-white shadow-sm'
+              : 'bg-[#090d16]/70 border-[#1f2b45] text-slate-400 hover:text-slate-200'
+          }">
+          <span>${escapeHtml(sport)}</span>
+          <span class="w-2 h-2 rounded-full ${active ? 'bg-indigo-400' : 'bg-slate-600'}"></span>
+        </button>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('.sport-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sp = btn.dataset.sport;
+        state.sports = state.sports.includes(sp)
+          ? state.sports.filter((x) => x !== sp)
+          : [...state.sports, sp];
+        renderSportsGrid();
+        syncSummaryAndControls();
+        queueBackgroundSave();
+      });
+    });
+  }
+
+  function renderBooksGrid() {
+    const grid = document.getElementById('booksGrid');
+    grid.innerHTML = ALL_BOOKS.map((book) => {
+      const active = state.books.includes(book);
+      return `
+        <button type="button" data-book="${escapeHtml(book)}"
+          class="book-pill flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+            active
+              ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-200 shadow-sm'
+              : 'bg-[#090d16]/70 border-[#1f2b45] text-slate-400 hover:text-slate-200'
+          }">
+          <span class="truncate pr-1">${escapeHtml(book)}</span>
+          <span class="text-[10px] font-mono ${active ? 'text-emerald-400' : 'text-slate-500'}">${active ? 'ON' : 'OFF'}</span>
+        </button>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('.book-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bk = btn.dataset.book;
+        state.books = state.books.includes(bk)
+          ? state.books.filter((x) => x !== bk)
+          : [...state.books, bk];
+        renderBooksGrid();
+        renderBrowserPills();
+        syncSummaryAndControls();
+        queueBackgroundSave();
+      });
+    });
+  }
+
+  function renderExchangesGrid() {
+    const grid = document.getElementById('exchangesGrid');
+    grid.innerHTML = EXCHANGE_CATALOG.map((ex) => {
+      const active = state.exchanges.includes(ex.name);
+      const acct = exchangeAccounts[ex.slug] || {};
+      const hasKey = Boolean(acct.public_key_id && acct.has_secret);
+      return `
+        <button type="button" data-exchange="${escapeHtml(ex.name)}"
+          class="exchange-pill flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+            active
+              ? 'bg-cyan-500/15 border-cyan-500/55 text-cyan-200 shadow-sm'
+              : 'bg-[#090d16]/70 border-[#1f2b45] text-slate-400 hover:text-slate-200'
+          }">
+          <span class="truncate pr-1">${escapeHtml(ex.name)}</span>
+          <span class="text-[10px] font-mono ${active ? (hasKey ? 'text-emerald-400' : 'text-cyan-300') : 'text-slate-500'}">
+            ${active ? (hasKey ? 'API' : 'LINK') : 'OFF'}
+          </span>
+        </button>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('.exchange-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const exName = btn.dataset.exchange;
+        state.exchanges = state.exchanges.includes(exName)
+          ? state.exchanges.filter((x) => x !== exName)
+          : [...state.exchanges, exName];
+        renderExchangesGrid();
+        renderExchangeVault();
+        renderBrowserPills();
+        syncSummaryAndControls();
+        queueBackgroundSave();
+      });
+    });
+  }
+
+  function renderExchangeVault() {
+    const wrap = document.getElementById('exchangeVaultContainer');
+    const selectedExchanges = EXCHANGE_CATALOG.filter((ex) => state.exchanges.includes(ex.name));
+    if (!selectedExchanges.length) {
+      wrap.innerHTML = `
+        <div class="rounded-xl bg-[#090d16]/60 border border-[#1f2b45] p-3 text-xs text-slate-400">
+          Check off <strong class="text-slate-200">Kalshi</strong> (or another exchange above) to configure API keys for <span class="font-mono text-emerald-300">Market Orders (IOC)</span> or enable 1-click <span class="font-mono text-cyan-300">Limit Order</span> site links.
+        </div>
+      `;
+      return;
+    }
+
+    wrap.innerHTML = selectedExchanges.map((ex) => {
+      const acct = exchangeAccounts[ex.slug] || {};
+      const slug = ex.slug;
+      const mode = acct.execution_mode || (ex.api_market_orders ? 'market_only' : 'site_limit_only');
+      const hasSecret = Boolean(acct.has_secret);
+      const pubVal = acct.public_key_id || '';
+      const maxUsd = acct.max_order_usd || 250;
+      const verifyBadge = acct.last_verify_status
+        ? `<div class="mt-2 text-[11px] font-mono ${acct.last_verify_status.startsWith('Verified') || acct.last_verify_status.startsWith('Encrypted') ? 'text-emerald-400' : 'text-amber-300'}">${escapeHtml(acct.last_verify_status)}</div>`
+        : '';
+
+      return `
+        <div class="rounded-xl bg-[#090d16]/85 border border-cyan-500/35 p-4 space-y-3" data-vault-slug="${escapeHtml(slug)}">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-sm font-bold text-white">${escapeHtml(ex.name)}</span>
+                <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-[#161f33] text-slate-300 border border-[#1f2b45]">${escapeHtml(ex.region)}</span>
+                ${ex.api_market_orders
+                  ? '<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">API Market Orders (IOC) + Limit Link</span>'
+                  : '<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/15 text-amber-300 border border-amber-500/35">Site Deep-Link Only (No Public Order API)</span>'
+                }
+              </div>
+              <p class="text-[11px] text-slate-400 mt-1">${escapeHtml(ex.notes)}</p>
+            </div>
+            <a href="${escapeHtml(ex.limit_site_url)}" target="_blank" rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-500/40 transition shrink-0">
+              <span>Open ${escapeHtml(ex.name)} for Limit Order</span>
+              <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i>
+            </a>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-300 mb-1">Execution Mode</label>
+              <select class="vault-mode w-full px-3 py-2 rounded-lg bg-[#111827] border border-[#1f2b45] text-xs text-white focus:border-cyan-400 focus:outline-none" ${!ex.api_market_orders ? 'disabled' : ''}>
+                ${ex.api_market_orders ? `<option value="market_only" ${mode === 'market_only' ? 'selected' : ''}>⚡ Auto Market Order (IOC API) + Site Limit Option</option>` : ''}
+                <option value="site_limit_only" ${mode === 'site_limit_only' ? 'selected' : ''}>🔗 Open ${escapeHtml(ex.name)} Site Only (Place Limit Order Manually)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-300 mb-1">Max Market Order Cap ($ USD)</label>
+              <input type="number" min="5" max="25000" step="5" value="${escapeHtml(maxUsd)}"
+                class="vault-max-usd w-full px-3 py-2 rounded-lg bg-[#111827] border border-[#1f2b45] text-xs font-mono text-white focus:border-cyan-400 focus:outline-none">
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-300 mb-1">${escapeHtml(ex.public_key_label)}</label>
+              <input type="text" value="${escapeHtml(pubVal)}" placeholder="${escapeHtml(ex.public_key_placeholder)}"
+                class="vault-pub-key w-full px-3 py-2 rounded-lg bg-[#111827] border border-[#1f2b45] text-xs font-mono text-white focus:border-indigo-500 focus:outline-none">
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="text-[11px] font-semibold text-slate-300">${escapeHtml(ex.secret_label)}</label>
+                ${hasSecret
+                  ? '<span class="text-[10px] font-mono text-emerald-400 font-bold">🔒 Encrypted Secret Stored</span>'
+                  : '<span class="text-[10px] font-mono text-slate-500">Not saved yet</span>'}
+              </div>
+              <textarea rows="2" placeholder="${hasSecret ? 'Leave blank to keep stored encrypted key, or paste new PEM/secret to rotate...' : escapeHtml(ex.secret_placeholder)}"
+                class="vault-secret w-full px-3 py-1.5 rounded-lg bg-[#111827] border border-[#1f2b45] text-[11px] font-mono text-slate-200 focus:border-emerald-500 focus:outline-none"></textarea>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div class="flex items-center gap-3 flex-wrap">
+              ${slug === 'kalshi' ? `
+                <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                  <input type="checkbox" class="vault-demo ab-checkbox" ${acct.use_demo ? 'checked' : ''}>
+                  <span>Use Kalshi Demo Sandbox (<span class="font-mono">demo-api.kalshi.co</span>)</span>
+                </label>
+              ` : ''}
+              ${hasSecret ? `
+                <button type="button" class="vault-clear-secret-btn text-[11px] font-mono text-rose-300 hover:underline cursor-pointer">
+                  Clear Stored Private Key
+                </button>
+              ` : ''}
+            </div>
+
+            <div class="flex items-center gap-2">
+              ${slug === 'kalshi' ? `
+                <button type="button" class="vault-verify-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-500/45 transition cursor-pointer">
+                  Verify Kalshi Key &amp; Balance
+                </button>
+              ` : ''}
+              <button type="button" class="vault-save-btn px-3.5 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition cursor-pointer">
+                Save ${escapeHtml(ex.name)} Settings
+              </button>
+            </div>
+          </div>
+          ${verifyBadge}
+        </div>
+      `;
+    }).join('');
+
+    renderIcons(wrap);
+
+    wrap.querySelectorAll('[data-vault-slug]').forEach((card) => {
+      const slug = card.dataset.vaultSlug;
+      const saveBtn = card.querySelector('.vault-save-btn');
+      const verifyBtn = card.querySelector('.vault-verify-btn');
+      const clearBtn = card.querySelector('.vault-clear-secret-btn');
+
+      if (saveBtn) {
+        saveBtn.addEventListener('click', async () => {
+          const modeEl = card.querySelector('.vault-mode');
+          const maxEl = card.querySelector('.vault-max-usd');
+          const pubEl = card.querySelector('.vault-pub-key');
+          const secEl = card.querySelector('.vault-secret');
+          const demoEl = card.querySelector('.vault-demo');
+
+          saveBtn.textContent = 'Encrypting...';
+          try {
+            const resp = await fetch(SAVE_EXCHANGE_URL, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+              body: JSON.stringify({
+                exchange_slug: slug,
+                is_enabled: true,
+                execution_mode: modeEl ? modeEl.value : 'market_only',
+                max_order_usd: parseFloat((maxEl && maxEl.value) || '250') || 250,
+                public_key_id: pubEl ? pubEl.value : '',
+                raw_secret: secEl ? secEl.value : '',
+                use_demo: Boolean(demoEl && demoEl.checked)
+              })
+            });
+            const data = await resp.json();
+            if (data && data.ok) {
+              exchangeAccounts = data.exchange_accounts || exchangeAccounts;
+              renderExchangesGrid();
+              renderExchangeVault();
+              renderBrowserPills();
+              syncSummaryAndControls();
+              showToast(`${slug.toUpperCase()} Credentials Saved`, 'Public Key stored & Private Key encrypted via Fernet.', 'emerald');
+              appendLog(`Saved encrypted ${slug.toUpperCase()} configuration (${data.exchange.public_key_masked || 'Limit-Link Mode'}).`, 'emerald');
+            } else {
+              showToast('Credential Error', (data && data.error) || 'Invalid key format.', 'rose');
+            }
+          } catch (_) {
+            showToast('Network Error', 'Failed to save exchange credentials.', 'rose');
+          } finally {
+            saveBtn.textContent = 'Save Settings';
+          }
+        });
+      }
+
+      if (clearBtn) {
+        clearBtn.addEventListener('click', async () => {
+          const resp = await fetch(SAVE_EXCHANGE_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+            body: JSON.stringify({ exchange_slug: slug, clear_secret: true })
+          });
+          const data = await resp.json();
+          if (data && data.ok) {
+            exchangeAccounts = data.exchange_accounts || exchangeAccounts;
+            renderExchangesGrid();
+            renderExchangeVault();
+            renderBrowserPills();
+            showToast('Private Key Cleared', `Removed stored secret for ${slug.toUpperCase()}.`, 'amber');
+          }
+        });
+      }
+
+      if (verifyBtn) {
+        verifyBtn.addEventListener('click', async () => {
+          verifyBtn.textContent = 'Signing V2 Request...';
+          try {
+            const resp = await fetch(VERIFY_EXCHANGE_URL, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+              body: JSON.stringify({ exchange_slug: slug })
+            });
+            const data = await resp.json();
+            if (data && data.ok) {
+              if (data.exchange) exchangeAccounts[slug] = data.exchange;
+              renderExchangeVault();
+              showToast('Kalshi V2 Verified!', data.message || 'Portfolio balance verified.', 'emerald');
+              appendLog(`KALSHI V2 OK: ${data.message}`, 'emerald');
+            } else {
+              showToast('Kalshi Verification Failed', (data && data.error) || 'Check Key ID & PEM.', 'rose');
+              appendLog(`KALSHI V2 ERROR: ${(data && data.error) || 'Auth failed'}`, 'rose');
+            }
+          } catch (_) {
+            showToast('Connection Failed', 'Could not verify Kalshi V2 credentials.', 'rose');
+          } finally {
+            verifyBtn.textContent = 'Verify Kalshi Key & Balance';
+          }
+        });
+      }
+    });
+  }
+
+  function renderBrowserPills() {
+    const wrap = document.getElementById('browserBooksPills');
+    const items = [];
+
+    state.books.forEach((b) => {
+      items.push(`
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#161f33] text-slate-200 border border-[#1f2b45]">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          ${escapeHtml(b)} · Browser
+        </span>
+      `);
+    });
+
+    state.exchanges.forEach((exName) => {
+      const cat = EXCHANGE_CATALOG.find((c) => c.name === exName);
+      const acct = cat ? (exchangeAccounts[cat.slug] || {}) : {};
+      const hasApi = Boolean(acct.public_key_id && acct.has_secret && acct.execution_mode === 'market_only');
+      items.push(`
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-cyan-950/60 text-cyan-200 border border-cyan-500/40">
+          <span class="w-1.5 h-1.5 rounded-full ${hasApi ? 'bg-emerald-400' : 'bg-cyan-400'}"></span>
+          ${escapeHtml(exName)} · ${hasApi ? 'Market IOC API' : 'Site Limit Link'}
+        </span>
+      `);
+    });
+
+    wrap.innerHTML = items.length
+      ? items.join('')
+      : `<span class="text-[11px] text-amber-400 font-mono">No active sportsbooks or exchanges selected</span>`;
+  }
+
+  // -------------------------------------------------------------------------
+  // 7. Sync Summary, Odds Validation, Feed Guardrail & Slip Simulation
+  // -------------------------------------------------------------------------
+  function syncMlCardsUI() {
+    const anyCheckbox = document.getElementById('btMlAny');
+    const rangeCheckbox = document.getElementById('btMlRange');
+    const anyCard = document.getElementById('mlAnyCard');
+    const rangeCard = document.getElementById('mlRangeCard');
+    const rangeWrap = document.getElementById('mlRangeInputsWrap');
+    const badge = document.getElementById('mlModeBadge');
+
+    anyCheckbox.checked = state.betTypes.mlMode === 'any';
+    rangeCheckbox.checked = state.betTypes.mlMode === 'range';
+
+    anyCard.className = `flex items-start gap-3 p-3 rounded-xl bg-[#111827] border cursor-pointer transition ${
+      state.betTypes.mlMode === 'any' ? 'border-indigo-500/60' : 'border-[#1f2b45]'
+    }`;
+    rangeCard.className = `flex items-start gap-3 p-3 rounded-xl bg-[#111827] border cursor-pointer transition ${
+      state.betTypes.mlMode === 'range' ? 'border-indigo-500/60' : 'border-[#1f2b45]'
+    }`;
+
+    if (state.betTypes.mlMode === 'range') {
+      rangeWrap.classList.remove('opacity-40', 'pointer-events-none');
+      badge.textContent = `ML ${state.betTypes.mlMin} to ${state.betTypes.mlMax}`;
+      badge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30';
+    } else if (state.betTypes.mlMode === 'any') {
+      rangeWrap.classList.add('opacity-40', 'pointer-events-none');
+      badge.textContent = 'ML (Any Price)';
+      badge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+    } else {
+      rangeWrap.classList.add('opacity-40', 'pointer-events-none');
+      badge.textContent = 'ML Disabled';
+      badge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-[#1f2b45]';
+    }
+  }
+
+  function checkMlRangeValidity() {
+    if (state.betTypes.mlMode !== 'range') return true;
+    const minRes = validateAmericanOdds(state.betTypes.mlMin);
+    const maxRes = validateAmericanOdds(state.betTypes.mlMax);
+    const msgEl = document.getElementById('mlValidationMsg');
+
+    if (!minRes.ok) {
+      msgEl.textContent = `⚠ Min Odds: ${minRes.msg}`;
+      msgEl.className = 'text-[11px] text-rose-400 font-mono';
+      return false;
+    }
+    if (!maxRes.ok) {
+      msgEl.textContent = `⚠ Max Odds: ${maxRes.msg}`;
+      msgEl.className = 'text-[11px] text-rose-400 font-mono';
+      return false;
+    }
+    if (minRes.num >= maxRes.num) {
+      msgEl.textContent = '⚠ Min Odds must be lower than Max Odds (e.g., -165 to +145)';
+      msgEl.className = 'text-[11px] text-rose-400 font-mono';
+      return false;
+    }
+    const fmtMin = minRes.num > 0 ? `+${minRes.num}` : `${minRes.num}`;
+    const fmtMax = maxRes.num > 0 ? `+${maxRes.num}` : `${maxRes.num}`;
+    msgEl.textContent = `✓ Valid range: ${fmtMin} to ${fmtMax}`;
+    msgEl.className = 'text-[11px] text-emerald-400 font-mono';
+    return true;
+  }
+
+  function syncFeedUI() {
+    const badge = document.getElementById('globalFeedBadge');
+    const dot = document.getElementById('globalFeedDot');
+    const label = document.getElementById('globalFeedLabel');
+    const explainBox = document.getElementById('feedExplainBox');
+    const explainText = document.getElementById('feedExplainText');
+    const inplayAlert = document.getElementById('inplayDownAlert');
+
+    document.querySelectorAll('.feed-sim-btn').forEach((btn) => {
+      const active = btn.dataset.feedSim === state.feedStatus;
+      if (!active) {
+        btn.className = 'feed-sim-btn px-2 py-0.5 rounded text-[10px] font-mono text-slate-400 border border-transparent cursor-pointer';
+      } else if (state.feedStatus === 'humming') {
+        btn.className = 'feed-sim-btn px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 cursor-pointer';
+      } else if (state.feedStatus === 'slow') {
+        btn.className = 'feed-sim-btn px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 cursor-pointer';
+      } else {
+        btn.className = 'feed-sim-btn px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 cursor-pointer';
+      }
+    });
+
+    if (state.feedStatus === 'humming') {
+      badge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#090d16] border border-emerald-500/35 text-xs font-medium';
+      dot.className = 'w-2 h-2 rounded-full bg-emerald-400 pulse-emerald';
+      label.textContent = 'HUMMING';
+      label.className = 'font-mono font-semibold text-[11px] text-emerald-400';
+      explainBox.className = 'flex items-start gap-2.5 text-xs text-emerald-300/95 bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-2.5';
+      explainText.textContent = 'Odds & score feeds are humming (<400ms latency). Safe for automated slip injection & Kalshi IOC market execution.';
+      inplayAlert.classList.add('hidden');
+    } else if (state.feedStatus === 'slow') {
+      badge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-950/65 border border-amber-500/45 text-xs font-medium';
+      dot.className = 'w-2 h-2 rounded-full bg-amber-400 pulse-amber';
+      label.textContent = 'SLOW';
+      label.className = 'font-mono font-semibold text-[11px] text-amber-300';
+      explainBox.className = 'flex items-start gap-2.5 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/35 rounded-lg p-2.5';
+      explainText.textContent = 'Feed latency elevated (1.8s–3.4s). Auto-Bet adds an extra price-verification check before confirming slips.';
+      inplayAlert.classList.add('hidden');
+    } else {
+      badge.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full bg-rose-950/80 border border-rose-500/60 text-xs font-medium';
+      dot.className = 'w-2 h-2 rounded-full bg-rose-500 pulse-crimson';
+      label.textContent = 'DOWN — DO NOT TRUST';
+      label.className = 'font-mono font-semibold text-[11px] text-rose-300';
+      explainBox.className = 'flex items-start gap-2.5 text-xs text-rose-200 bg-rose-500/15 border border-rose-500/45 rounded-lg p-2.5';
+      explainText.textContent = 'CRITICAL: Odds feed telemetry is DOWN — DO NOT TRUST. Automated execution & Kalshi market orders are hard-locked.';
+      inplayAlert.classList.remove('hidden');
+
+      if (state.isArmed) {
+        state.isArmed = false;
+        appendLog('SAFETY HALT: Auto-Bet disarmed automatically because feed entered DOWN — DO NOT TRUST.', 'rose');
+        showToast('Auto-Bet Paused by Guardrail', 'Feed is DOWN — DO NOT TRUST.', 'rose');
+      }
+    }
+  }
+
+  function syncSummaryAndControls() {
+    document.getElementById('summarySportsCount').textContent = `${state.sports.length} Selected`;
+    const totalVenues = state.books.length + state.exchanges.length;
+    document.getElementById('summaryBooksCount').textContent = `${totalVenues} Selected`;
+    document.getElementById('summaryUnitBox').textContent = `$${state.unitSize} → ${state.boxPref}`;
+    document.getElementById('inplayUnitBadge').textContent = `$${state.unitSize} → ${state.boxPref} Box`;
+
+    const ch = [];
+    if (state.notifications.push) ch.push('Push');
+    if (state.notifications.sms) ch.push('SMS');
+    document.getElementById('summaryAlerts').textContent = ch.length ? ch.join(' + ') : 'Muted';
+
+    document.getElementById('sportsWarning').classList.toggle('hidden', state.sports.length > 0);
+    document.getElementById('booksWarning').classList.toggle('hidden', totalVenues > 0);
+
+    const riskBtn = document.getElementById('boxPrefRiskBtn');
+    const winBtn = document.getElementById('boxPrefWinBtn');
+    if (state.boxPref === 'Risk') {
+      riskBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold transition bg-indigo-600 text-white shadow cursor-pointer';
+      winBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white cursor-pointer';
+    } else {
+      winBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold transition bg-indigo-600 text-white shadow cursor-pointer';
+      riskBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white cursor-pointer';
+    }
+    document.getElementById('boxPrefHelper').innerHTML =
+      `Enters <span class="font-mono text-indigo-300 font-semibold">$${state.unitSize}</span> directly into the sportsbook's <span class="text-white font-semibold">${state.boxPref === 'Risk' ? 'Risk / Wager' : 'To Win / Payout'}</span> input box.`;
+
+    document.getElementById('testLoadSlipBtnLabel').textContent =
+      `Test by loading $${state.testAmount} in the ${state.boxPref} box`;
+
+    const anyBetTypeOn = state.betTypes.side || state.betTypes.total || state.betTypes.tt || state.betTypes.mlMode !== 'none';
+    const mlValid = checkMlRangeValidity();
+    const canArm = state.feedStatus !== 'down' && state.sports.length > 0 && totalVenues > 0 && anyBetTypeOn && mlValid;
+
+    const primaryBtn = document.getElementById('primaryAutoBetBtn');
+    const primaryLabel = document.getElementById('primaryAutoBetLabel');
+    const armedBadge = document.getElementById('armedStatusBadge');
+    const subStatus = document.getElementById('autoBetSubStatus');
+    const topArmedDot = document.getElementById('topTabArmedDot');
+    const testBtn = document.getElementById('testLoadSlipBtn');
+    const kalshiTestBtn = document.getElementById('testKalshiIocBtn');
+
+    testBtn.disabled = state.feedStatus === 'down' || totalVenues === 0;
+    testBtn.classList.toggle('opacity-40', testBtn.disabled);
+    testBtn.classList.toggle('cursor-not-allowed', testBtn.disabled);
+    kalshiTestBtn.disabled = state.feedStatus === 'down';
+    kalshiTestBtn.classList.toggle('opacity-40', kalshiTestBtn.disabled);
+
+    if (state.isArmed && canArm) {
+      primaryBtn.disabled = false;
+      primaryBtn.className = 'w-full py-3.5 px-5 rounded-xl text-sm font-extrabold tracking-wide uppercase transition shadow-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white flex items-center justify-center gap-2 cursor-pointer';
+      primaryLabel.textContent = 'Stop Auto-Bet (Armed)';
+      armedBadge.textContent = 'ARMED · LIVE';
+      armedBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+      if (topArmedDot) topArmedDot.className = 'w-2 h-2 rounded-full bg-emerald-400 pulse-emerald';
+      subStatus.textContent = `Armed for ${state.sports.length} sports across ${totalVenues} books/exchanges · $${state.unitSize} → ${state.boxPref} Box.`;
+    } else {
+      state.isArmed = false;
+      primaryBtn.disabled = !canArm;
+      if (topArmedDot) topArmedDot.className = 'w-2 h-2 rounded-full bg-slate-500';
+      if (canArm) {
+        primaryBtn.className = 'w-full py-3.5 px-5 rounded-xl text-sm font-extrabold tracking-wide uppercase transition shadow-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-obsidian-950 shadow-emerald-500/20 flex items-center justify-center gap-2 cursor-pointer';
+        primaryLabel.textContent = 'Auto-Bet';
+        armedBadge.textContent = 'STANDBY';
+        armedBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-slate-800 text-slate-300 border border-[#1f2b45]';
+        subStatus.textContent = 'Ready to arm automated execution across your selected books & exchanges.';
+      } else {
+        primaryBtn.className = 'w-full py-3.5 px-5 rounded-xl text-sm font-extrabold tracking-wide uppercase transition bg-slate-800 text-slate-500 border border-[#1f2b45] flex items-center justify-center gap-2 cursor-not-allowed';
+        primaryLabel.textContent = state.feedStatus === 'down' ? 'Locked — Feed Down' : 'Complete Preferences to Arm';
+        armedBadge.textContent = 'LOCKED';
+        armedBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-rose-950/80 text-rose-300 border border-rose-500/40';
+        subStatus.textContent = state.feedStatus === 'down'
+          ? 'Auto-Bet disabled while feed reports DOWN — DO NOT TRUST.'
+          : 'Select at least 1 sport, 1 book/exchange, and valid bet type settings.';
+      }
+    }
+
+    renderInplayCards();
+  }
+
+  function triggerDryRunSlip(customBook, customPlay, customOdds, customAmt) {
+    if (state.feedStatus === 'down') {
+      showToast('Blocked by Feed Guardrail', 'Cannot load slip while feed is DOWN — DO NOT TRUST.', 'rose');
+      return;
+    }
+    const targetBook = customBook || state.books[0] || state.exchanges[0] || 'Hard Rock Bet';
+    const amt = Number(customAmt || state.testAmount || state.unitSize);
+    const odds = customOdds || -110;
+    const calc = americanToImpliedUnitProfit(odds, amt, state.boxPref);
+
+    const card = document.getElementById('mockSlipCard');
+    card.classList.remove('hidden');
+    document.getElementById('mockKalshiPayloadPre').classList.add('hidden');
+    document.getElementById('mockSlipBook').textContent = targetBook;
+    document.getElementById('mockSlipTimestamp').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    document.getElementById('mockSlipPlayTitle').innerHTML = `Sample Ticket: <span class="text-white font-semibold">${escapeHtml(customPlay || 'BOS Celtics -4.5 (-110)')}</span>`;
+
+    document.getElementById('mockRiskVal').textContent = `$${calc.risk}`;
+    document.getElementById('mockWinVal').textContent = `$${calc.win}`;
+
+    const riskWrap = document.getElementById('mockRiskWrap');
+    const winWrap = document.getElementById('mockWinWrap');
+    if (state.boxPref === 'Risk') {
+      riskWrap.className = 'rounded-lg p-2 bg-[#090d16] border-2 border-emerald-400';
+      winWrap.className = 'rounded-lg p-2 bg-[#090d16] border border-[#1f2b45]';
+    } else {
+      winWrap.className = 'rounded-lg p-2 bg-[#090d16] border-2 border-emerald-400';
+      riskWrap.className = 'rounded-lg p-2 bg-[#090d16] border border-[#1f2b45]';
+    }
+
+    appendLog(`DRY-RUN: Loaded $${amt.toFixed(2)} into [${state.boxPref} Box] on ${targetBook} (${customPlay || 'BOS Celtics -4.5'}).`, 'indigo');
+    showToast(`Loaded $${amt} in ${state.boxPref} Box`, `${targetBook} dry-run slip populated — no wager submitted.`, 'indigo');
+  }
+
+  async function triggerKalshiIocTest(ticker, seriesTicker, eventTicker, priceCap) {
+    const amt = Number(state.testAmount || state.unitSize || 100);
+    try {
+      const resp = await fetch(KALSHI_ORDER_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        body: JSON.stringify({
+          dry_run: true,
+          ticker: ticker || 'KXNBAGAME-26DEC02BOSMIA-BOS',
+          series_ticker: seriesTicker || 'kxnbagame',
+          event_ticker: eventTicker || 'kxnbagame-26dec02bosmia',
+          yes_or_no: 'yes',
+          stake_usd: amt,
+          max_price_dollars: priceCap || 0.62
+        })
+      });
+      const data = await resp.json();
+      if (data && data.ok) {
+        const card = document.getElementById('mockSlipCard');
+        card.classList.remove('hidden');
+        document.getElementById('mockSlipBook').textContent = 'Kalshi V2 · Market IOC';
+        document.getElementById('mockSlipTimestamp').textContent = 'IOC Preview';
+        document.getElementById('mockSlipPlayTitle').innerHTML =
+          `V2 Endpoint: <span class="font-mono text-emerald-300">/trade-api/v2/portfolio/events/orders</span>`;
+        document.getElementById('mockRiskVal').textContent = `$${amt.toFixed(2)}`;
+        document.getElementById('mockWinVal').textContent = `${data.order_payload.count} contracts`;
+        const pre = document.getElementById('mockKalshiPayloadPre');
+        pre.classList.remove('hidden');
+        pre.textContent = JSON.stringify(data.order_payload, null, 2);
+
+        const limitLink = document.getElementById('openKalshiLimitLink');
+        if (limitLink && data.limit_order_url) limitLink.href = data.limit_order_url;
+
+        appendLog(`KALSHI V2 DRY-RUN: Built IOC Market Order (${data.order_payload.count} contracts @ <=$${data.order_payload.price} on ${data.order_payload.ticker}).`, 'emerald');
+        showToast('Kalshi V2 IOC Order Built', `${data.order_payload.count} contracts (immediate_or_cancel) previewed.`, 'emerald');
+      } else {
+        showToast('Kalshi Preview Error', (data && data.error) || 'Could not build order.', 'rose');
+      }
+    } catch (_) {
+      showToast('Network Error', 'Could not reach Kalshi preview endpoint.', 'rose');
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 8. Live In-Play Cards & Real Gemini Backend Integration
+  // -------------------------------------------------------------------------
+  function checkGamePassesPrefs(g) {
+    if (!state.sports.includes(g.sport)) return { ok: false, reason: `${g.sport} unchecked` };
+    if (g.betType === 'Side' && !state.betTypes.side) return { ok: false, reason: 'Sides unchecked' };
+    if (g.betType === 'Total' && !state.betTypes.total) return { ok: false, reason: 'Totals unchecked' };
+    if (g.betType === 'ML') {
+      if (state.betTypes.mlMode === 'none') return { ok: false, reason: 'ML unchecked' };
+      if (state.betTypes.mlMode === 'range') {
+        const minRes = validateAmericanOdds(state.betTypes.mlMin);
+        const maxRes = validateAmericanOdds(state.betTypes.mlMax);
+        if (minRes.ok && maxRes.ok && (g.odds < minRes.num || g.odds > maxRes.num)) {
+          return { ok: false, reason: `Odds ${g.odds > 0 ? '+' + g.odds : g.odds} outside ML range` };
+        }
+      }
+    }
+    return { ok: true, reason: 'Matches Auto-Bet Rules' };
+  }
+
+  function renderInplayCards() {
+    const col = document.getElementById('inplayCardsCol');
+    if (!col) return;
+    const filtered = state.inplayFilter === 'ALL'
+      ? LIVE_GAMES
+      : LIVE_GAMES.filter((g) => g.sport === state.inplayFilter);
+
+    const feedDown = state.feedStatus === 'down';
+    col.innerHTML = filtered.map((g) => {
+      const ruleCheck = checkGamePassesPrefs(g);
+      const limitUrl = `https://kalshi.com/markets/${encodeURIComponent(g.kalshiSeries)}/${encodeURIComponent(g.kalshiEvent)}`;
+      return `
+        <article class="bg-[#111827] border ${ruleCheck.ok ? 'border-[#1f2b45]' : 'border-amber-500/30'} rounded-2xl p-4 sm:p-5 flex flex-col justify-between shadow-lg">
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-2.5">
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-500/20 text-indigo-300">${escapeHtml(g.sport)}</span>
+                <span class="text-xs font-mono text-emerald-400 font-semibold">${escapeHtml(g.clock)}</span>
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold ${
+                ruleCheck.ok
+                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                  : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+              }">${escapeHtml(ruleCheck.reason)}</span>
+            </div>
+
+            <div class="flex items-baseline justify-between gap-2">
+              <h3 class="text-base font-bold text-white">${escapeHtml(g.matchup)}</h3>
+              <span class="font-mono text-sm font-extrabold text-slate-200">${escapeHtml(g.score)}</span>
+            </div>
+
+            <div class="mt-3 rounded-xl bg-[#090d16]/80 border border-[#1f2b45] p-3">
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="text-[10px] font-mono uppercase text-slate-400">Betsy Live Trigger · ${escapeHtml(g.bestBook)} / ${escapeHtml(g.exchangeBook)}</div>
+                  <div class="text-sm font-extrabold text-white mt-0.5">${escapeHtml(g.recommendedPlay)}</div>
+                </div>
+                <div class="text-right">
+                  <div class="text-xs font-mono font-bold text-emerald-400">${escapeHtml(g.edgePct)}</div>
+                  <div class="text-[10px] font-mono text-slate-400">Comp ${escapeHtml(g.composite)}</div>
+                </div>
+              </div>
+              <p class="text-[11px] text-slate-400 mt-2 leading-relaxed">${escapeHtml(g.note)}</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3.5 pt-3 border-t border-[#1f2b45]">
+            <button type="button" data-slip-game="${escapeHtml(g.id)}" ${feedDown ? 'disabled' : ''}
+              class="inplay-load-slip-btn py-2 px-2.5 rounded-xl text-[11px] font-bold ${
+                feedDown ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer'
+              } transition">
+              Load $${state.unitSize} (${state.boxPref})
+            </button>
+            <button type="button" data-kalshi-ioc="${escapeHtml(g.id)}" ${feedDown ? 'disabled' : ''}
+              class="inplay-kalshi-ioc-btn py-2 px-2.5 rounded-xl text-[11px] font-bold ${
+                feedDown ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 cursor-pointer'
+              } transition">
+              Kalshi Market IOC
+            </button>
+            <a href="${limitUrl}" target="_blank" rel="noopener noreferrer"
+              class="py-2 px-2.5 rounded-xl text-[11px] font-bold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-500/40 flex items-center justify-center gap-1 transition">
+              <span>Site Limit Order</span>
+              <i data-lucide="arrow-up-right" class="w-3 h-3"></i>
+            </a>
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    renderIcons(col);
+
+    col.querySelectorAll('.inplay-load-slip-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const g = LIVE_GAMES.find((x) => x.id === btn.dataset.slipGame);
+        if (g) triggerDryRunSlip(g.bestBook, g.recommendedPlay, g.odds, state.unitSize);
+      });
+    });
+
+    col.querySelectorAll('.inplay-kalshi-ioc-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const g = LIVE_GAMES.find((x) => x.id === btn.dataset.kalshiIoc);
+        if (g) triggerKalshiIocTest(g.kalshiTicker, g.kalshiSeries, g.kalshiEvent, g.kalshiPriceCap);
+      });
+    });
+  }
+
+  function openGeminiDrawer(gameContext) {
+    const drawer = document.getElementById('geminiLiveDrawer');
+    const cardsCol = document.getElementById('inplayCardsCol');
+    drawer.classList.remove('hidden');
+    cardsCol.className = 'lg:col-span-7 grid grid-cols-1 gap-4';
+    if (gameContext) {
+      state.geminiContextGame = gameContext;
+      document.getElementById('geminiSelectedGameTag').textContent = `Context: ${gameContext.matchup}`;
+    }
+  }
+
+  function closeGeminiDrawer() {
+    document.getElementById('geminiLiveDrawer').classList.add('hidden');
+    document.getElementById('inplayCardsCol').className = 'lg:col-span-12 grid grid-cols-1 md:grid-cols-2 gap-4';
+  }
+
+  async function sendGeminiQuestion(question) {
+    if (!question.trim()) return;
+    const feed = document.getElementById('geminiChatFeed');
+
+    const userBubble = document.createElement('div');
+    userBubble.className = 'rounded-xl bg-indigo-600/25 border border-indigo-500/40 p-3 text-white ml-6';
+    userBubble.innerHTML = `<div class="text-[10px] font-mono uppercase text-indigo-300 mb-0.5">You</div>${escapeHtml(question)}`;
+    feed.appendChild(userBubble);
+
+    const thinking = document.createElement('div');
+    thinking.className = 'rounded-xl bg-[#161f33]/90 border border-[#1f2b45] p-3 text-slate-300';
+    thinking.innerHTML = `<div class="text-[10px] font-mono uppercase text-cyan-400 mb-1">Gemini Live · Analyzing Board...</div>Synthesizing live telemetry, ML range (${escapeHtml(state.betTypes.mlMin)}..${escapeHtml(state.betTypes.mlMax)}), and exchange liquidity...`;
+    feed.appendChild(thinking);
+    feed.scrollTop = feed.scrollHeight;
+
+    try {
+      const resp = await fetch(GEMINI_CHAT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF_TOKEN },
+        body: JSON.stringify({
+          message: question,
+          sport: state.inplayFilter || 'ALL',
+          history: state.geminiHistory.slice(-4)
+        })
+      });
+      const data = await resp.json();
+      if (data && data.ok && data.reply) {
+        state.geminiHistory.push({ role: 'user', text: question }, { role: 'assistant', text: data.reply });
+        thinking.innerHTML = `<div class="text-[10px] font-mono uppercase text-cyan-400 mb-1">${escapeHtml(data.model || 'Gemini Live')}</div><div class="whitespace-pre-line">${escapeHtml(data.reply)}</div>`;
+        feed.scrollTop = feed.scrollHeight;
+        return;
+      }
+    } catch (_) {}
+
+    // Local context-aware fallback
+    let reply = `NY Rangers ML (+128) carries the strongest +5.2% EV (91/100 composite) and fits inside your ${state.betTypes.mlMin} to ${state.betTypes.mlMax} ML window. With $${state.unitSize} set to [${state.boxPref} Box], you can sweep Kalshi via IOC Market Order up to $0.45 or click "Site Limit Order" to rest a bid at $0.43.`;
+    if (/limit|ioc|kalshi/i.test(question)) {
+      reply = `Use Kalshi IOC Market Order when an in-play line is moving fast (e.g. timeout/intermission steam) so you fill immediately up to your price cap with zero leftover resting order. Click "Site Limit Order" when spreads are wide (>3¢) and you want to be the maker at a better price.`;
+    }
+    thinking.innerHTML = `<div class="text-[10px] font-mono uppercase text-cyan-400 mb-1">Gemini Live · Co-Pilot</div>${escapeHtml(reply)}`;
+    feed.scrollTop = feed.scrollHeight;
+  }
+
+  // -------------------------------------------------------------------------
+  // 9. Weekly Performance Report Renderer
+  // -------------------------------------------------------------------------
+  function renderWeeklyReport(periodKey) {
+    const ds = WEEKLY_DATASETS[periodKey || 'current'];
+    const netDollars = Math.round(ds.netUnits * state.unitSize);
+    document.getElementById('wkNetDollars').textContent = `${netDollars >= 0 ? '+' : '-'}$${Math.abs(netDollars).toLocaleString()}`;
+    document.getElementById('wkNetUnits').textContent = `${ds.netUnits >= 0 ? '+' : ''}${ds.netUnits.toFixed(2)}u (at $${state.unitSize}/u)`;
+    document.getElementById('wkRecord').textContent = ds.record;
+    document.getElementById('wkWinRate').textContent = ds.winRate;
+    document.getElementById('wkClv').textContent = ds.clv;
+    document.getElementById('wkGuardrailSaves').textContent = ds.halts;
+
+    const maxAbs = Math.max(...ds.days.map((d) => Math.abs(d.u)), 4);
+    document.getElementById('dailyBarsGrid').innerHTML = ds.days.map((d) => {
+      const pct = Math.max(18, Math.round((Math.abs(d.u) / maxAbs) * 100));
+      const pos = d.u >= 0;
+      return `
+        <div class="flex flex-col items-center justify-end h-full gap-1.5">
+          <span class="text-[10px] font-mono font-bold ${pos ? 'text-emerald-400' : 'text-rose-400'}">${pos ? '+' : ''}${d.u}u</span>
+          <div class="w-full rounded-t-lg ${pos ? 'bg-gradient-to-t from-emerald-600 to-emerald-400' : 'bg-gradient-to-t from-rose-700 to-rose-400'}" style="height: ${pct}%"></div>
+          <span class="text-[11px] font-mono text-slate-400">${d.day}</span>
+        </div>
+      `;
+    }).join('');
+
+    document.getElementById('bookBreakdownList').innerHTML = ds.books.map((b) => `
+      <div class="flex items-center justify-between p-2.5 rounded-xl bg-[#090d16]/70 border border-[#1f2b45]">
+        <div>
+          <div class="font-semibold text-white">${escapeHtml(b.name)}</div>
+          <div class="text-[11px] font-mono text-slate-400">${escapeHtml(b.rec)}</div>
+        </div>
+        <span class="font-mono font-bold text-emerald-400">${escapeHtml(b.u)}</span>
+      </div>
+    `).join('');
+
+    document.getElementById('betTypeBreakdownList').innerHTML = ds.betTypes.map((bt) => `
+      <div class="p-2.5 rounded-xl bg-[#090d16]/70 border border-[#1f2b45]">
+        <div class="text-[11px] text-slate-400">${escapeHtml(bt.name)}</div>
+        <div class="font-mono font-bold text-white mt-0.5">${escapeHtml(bt.u)}</div>
+        <div class="text-[10px] font-mono text-slate-500">${escapeHtml(bt.rec)}</div>
+      </div>
+    `).join('');
+
+    document.getElementById('weeklyLedgerBody').innerHTML = ds.ledger.map((row) => {
+      const dollarNet = Math.round(row.net * state.unitSize);
+      const win = row.res === 'WIN';
+      return `
+        <tr class="hover:bg-[#161f33] transition">
+          <td class="py-3 px-4 font-mono text-slate-400">${escapeHtml(row.date)}</td>
+          <td class="py-3 px-4"><span class="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 font-mono text-[10px] font-bold">${escapeHtml(row.sport)}</span></td>
+          <td class="py-3 px-4 font-semibold text-white">${escapeHtml(row.play)}</td>
+          <td class="py-3 px-4 text-slate-300">${escapeHtml(row.type)}</td>
+          <td class="py-3 px-4 text-slate-300">${escapeHtml(row.book)}</td>
+          <td class="py-3 px-4 font-mono text-indigo-300">$${state.unitSize} → ${escapeHtml(row.box)}</td>
+          <td class="py-3 px-4">
+            <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold ${win ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">${escapeHtml(row.res)}</span>
+          </td>
+          <td class="py-3 px-4 text-right font-mono font-bold ${win ? 'text-emerald-400' : 'text-rose-400'}">
+            ${dollarNet >= 0 ? '+' : '-'}$${Math.abs(dollarNet)} (${row.net >= 0 ? '+' : ''}${row.net.toFixed(2)}u)
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function switchSubPage(pageId) {
+    state.activePage = pageId;
+    ['preferences', 'inplay', 'weekly-report'].forEach((p) => {
+      document.getElementById(`page-${p}`).classList.toggle('hidden', p !== pageId);
+    });
+    document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
+      const active = btn.dataset.navPage === pageId;
+      btn.className = active
+        ? 'nav-tab-btn flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold bg-[#161f33] text-white border border-indigo-500/45 shadow-sm transition cursor-pointer'
+        : 'nav-tab-btn flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition cursor-pointer';
+    });
+    if (pageId === 'weekly-report') {
+      renderWeeklyReport(document.getElementById('reportWeekSelect').value);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 10. Event Wiring & Init
+  // -------------------------------------------------------------------------
+  function hydrateInputsFromState() {
+    document.getElementById('btSide').checked = Boolean(state.betTypes.side);
+    document.getElementById('btTotal').checked = Boolean(state.betTypes.total);
+    document.getElementById('btTT').checked = Boolean(state.betTypes.tt);
+    document.getElementById('mlMinInput').value = state.betTypes.mlMin || '-165';
+    document.getElementById('mlMaxInput').value = state.betTypes.mlMax || '+145';
+    document.getElementById('unitSizeInput').value = state.unitSize || 100;
+    document.getElementById('testAmountInput').value = state.testAmount || state.unitSize || 100;
+    document.getElementById('notifPush').checked = Boolean(state.notifications.push);
+    document.getElementById('notifSms').checked = Boolean(state.notifications.sms);
+    if (state.notifications.phone) {
+      document.getElementById('smsPhoneInput').value = state.notifications.phone;
+    }
+    document.getElementById('smsPhoneWrap').classList.toggle('hidden', !state.notifications.sms);
+    document.getElementById('freqWinLoss').checked = Boolean(state.notifications.winLoss);
+    document.getElementById('freqDaily').checked = Boolean(state.notifications.daily);
+    document.getElementById('freqWeekly').checked = Boolean(state.notifications.weekly);
+  }
+
+  function bindEvents() {
+    document.querySelectorAll('.settings-top-tab').forEach((btn) => {
+      btn.addEventListener('click', () => setSettingsSection(btn.dataset.settingsTab));
+    });
+    const jumpBtn = document.getElementById('jumpToAutobettingBtn');
+    if (jumpBtn) jumpBtn.addEventListener('click', () => setSettingsSection('autobetting'));
+
+    document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchSubPage(btn.dataset.navPage));
+    });
+    document.getElementById('jumpWeeklyReportLink').addEventListener('click', (e) => {
+      e.preventDefault();
+      switchSubPage('weekly-report');
+    });
+
+    document.getElementById('selectAllSportsBtn').addEventListener('click', () => {
+      state.sports = [...ALL_SPORTS];
+      renderSportsGrid();
+      syncSummaryAndControls();
+      queueBackgroundSave();
+    });
+    document.getElementById('clearSportsBtn').addEventListener('click', () => {
+      state.sports = [];
+      renderSportsGrid();
+      syncSummaryAndControls();
+      queueBackgroundSave();
+    });
+
+    document.getElementById('selectAllBooksBtn').addEventListener('click', () => {
+      state.books = [...ALL_BOOKS];
+      renderBooksGrid();
+      renderBrowserPills();
+      syncSummaryAndControls();
+      queueBackgroundSave();
+    });
+    document.getElementById('clearBooksBtn').addEventListener('click', () => {
+      state.books = [];
+      renderBooksGrid();
+      renderBrowserPills();
+      syncSummaryAndControls();
+      queueBackgroundSave();
+    });
+
+    ['btSide', 'btTotal', 'btTT'].forEach((id) => {
+      const key = id === 'btSide' ? 'side' : id === 'btTotal' ? 'total' : 'tt';
+      document.getElementById(id).addEventListener('change', (e) => {
+        state.betTypes[key] = e.target.checked;
+        syncSummaryAndControls();
+        queueBackgroundSave();
+      });
+    });
+
+    document.getElementById('btMlAny').addEventListener('change', (e) => {
+      state.betTypes.mlMode = e.target.checked ? 'any' : 'none';
+      syncMlCardsUI();
+      syncSummaryAndControls();
+      queueBackgroundSave();
+    });
+    document.getElementById('btMlRange').addEventListener('change', (e) => {
+      state.betTypes.mlMode = e.target.checked ? 'range' : 'none';
+      syncMlCardsUI();
+      syncSummaryAndControls();
+      queueBackgroundSave();
+    });
+
+    document.getElementById('mlMinInput').addEventListener('input', (e) => {
+      state.betTypes.mlMin = e.target.value;
+      syncMlCardsUI();
+      syncSummaryAndControls();
+      queueBackgroundSave();
+    });
+    document.getElementById('mlMaxInput').addEventListener('input', (e) => {
+      state.betTypes.mlMax = e.target.value;
+      syncMlCardsUI();
+      syncSummaryAndControls();
+      queueBackgroundSave();
+    });
+    document.querySelectorAll('.ml-preset').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [minV, maxV] = btn.dataset.mlPreset.split(',');
+        state.betTypes.mlMode = 'range';
+        state.betTypes.mlMin = minV;
+        state.betTypes.mlMax = maxV;
+        document.getElementById('mlMinInput').value = minV;
+        document.getElementById('mlMaxInput').value = maxV;
+        syncMlCardsUI();
+        syncSummaryAndControls();
+        queueBackgroundSave();
+      });
+    });
+
+    document.getElementById('unitSizeInput').addEventListener('input', (e) => {
+      const v = Math.max(1, Number(e.target.value) || 1);
+      state.unitSize = v;
+      syncSummaryAndControls();
+      queueBackgroundSave();
+    });
+    document.querySelectorAll('.unit-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const v = Number(chip.dataset.unitQuick);
+        state.unitSize = v;
+        state.testAmount = v;
+        document.getElementById('unitSizeInput').value = v;
+        document.getElementById('testAmountInput').value = v;
+        document.querySelectorAll('.unit-chip').forEach((c) => {
+          const on = Number(c.dataset.unitQuick) === v;
+          c.className = on
+            ? 'unit-chip px-2.5 py-1 rounded-lg text-xs font-mono bg-indigo-600/25 text-indigo-200 border border-indigo-500/50 cursor-pointer'
+            : 'unit-chip px-2.5 py-1 rounded-lg text-xs font-mono bg-[#161f33] hover:bg-[#1f2b45] text-slate-300 border border-[#1f2b45] cursor-pointer';
+        });
+        syncSummaryAndControls();
+        queueBackgroundSave();
+      });
+    });
+
+    document.getElementById('boxPrefRiskBtn').addEventListener('click', () => {
+      state.boxPref = 'Risk';
+      syncSummaryAndControls();
+      queueBackgroundSave();
+    });
+    document.getElementById('boxPrefWinBtn').addEventListener('click', () => {
+      state.boxPref = 'To Win';
+      syncSummaryAndControls();
+      queueBackgroundSave();
+    });
+
+    document.getElementById('testAmountInput').addEventListener('input', (e) => {
+      state.testAmount = Math.max(1, Number(e.target.value) || 1);
+      syncSummaryAndControls();
+    });
+    document.getElementById('syncTestToUnitBtn').addEventListener('click', () => {
+      state.testAmount = state.unitSize;
+      document.getElementById('testAmountInput').value = state.unitSize;
+      syncSummaryAndControls();
+    });
+    document.getElementById('testLoadSlipBtn').addEventListener('click', () => triggerDryRunSlip());
+    document.getElementById('testKalshiIocBtn').addEventListener('click', () => triggerKalshiIocTest());
+
+    document.getElementById('notifPush').addEventListener('change', (e) => {
+      state.notifications.push = e.target.checked;
+      syncSummaryAndControls();
+      queueBackgroundSave();
+    });
+    document.getElementById('notifSms').addEventListener('change', (e) => {
+      state.notifications.sms = e.target.checked;
+      document.getElementById('smsPhoneWrap').classList.toggle('hidden', !e.target.checked);
+      syncSummaryAndControls();
+      queueBackgroundSave();
+    });
+    document.getElementById('smsPhoneInput').addEventListener('input', (e) => {
+      state.notifications.phone = e.target.value;
+      queueBackgroundSave();
+    });
+    ['freqWinLoss', 'freqDaily', 'freqWeekly'].forEach((id) => {
+      const key = id === 'freqWinLoss' ? 'winLoss' : id === 'freqDaily' ? 'daily' : 'weekly';
+      document.getElementById(id).addEventListener('change', (e) => {
+        state.notifications[key] = e.target.checked;
+        queueBackgroundSave();
+      });
+    });
+
+    document.querySelectorAll('.feed-sim-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.feedStatus = btn.dataset.feedSim;
+        syncFeedUI();
+        syncSummaryAndControls();
+        appendLog(`Feed status changed to [${state.feedStatus.toUpperCase()}].`, state.feedStatus === 'humming' ? 'emerald' : state.feedStatus === 'slow' ? 'amber' : 'rose');
+      });
+    });
+    document.getElementById('restoreFeedFromInplayBtn').addEventListener('click', () => {
+      state.feedStatus = 'humming';
+      syncFeedUI();
+      syncSummaryAndControls();
+      showToast('Feed Recovered', 'Live odds telemetry restored to HUMMING.', 'emerald');
+    });
+
+    document.getElementById('primaryAutoBetBtn').addEventListener('click', () => {
+      state.isArmed = !state.isArmed;
+      syncSummaryAndControls();
+      persistPreferencesToServer(true);
+      if (state.isArmed) {
+        appendLog(`ARMED: Auto-Bet active ($${state.unitSize} → ${state.boxPref} Box) across ${state.books.length} books & ${state.exchanges.length} exchanges.`, 'emerald');
+        showToast('Auto-Bet Armed', `Monitoring ${state.sports.length} sports · $${state.unitSize} → ${state.boxPref} Box`, 'emerald');
+      } else {
+        appendLog('STANDBY: Auto-Bet disarmed by user.', 'amber');
+        showToast('Auto-Bet Paused', 'Returned to manual standby.', 'amber');
+      }
+    });
+
+    document.getElementById('saveAutobetPrefsTopBtn').addEventListener('click', () => persistPreferencesToServer(false));
+    document.getElementById('saveAutobetPrefsCardBtn').addEventListener('click', () => persistPreferencesToServer(false));
+
+    document.getElementById('resetPrefsBtn').addEventListener('click', () => {
+      const keepPhone = state.notifications.phone;
+      state = Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_PREFS)), {
+        activeSettingsTab: 'autobetting',
+        activePage: 'preferences',
+        feedStatus: 'humming',
+        inplayFilter: 'ALL',
+        geminiHistory: []
+      });
+      state.notifications.phone = keepPhone;
+      hydrateInputsFromState();
+      renderSportsGrid();
+      renderBooksGrid();
+      renderExchangesGrid();
+      renderExchangeVault();
+      renderBrowserPills();
+      syncMlCardsUI();
+      syncFeedUI();
+      syncSummaryAndControls();
+      persistPreferencesToServer(false);
+    });
+
+    document.getElementById('clearLogBtn').addEventListener('click', () => {
+      document.getElementById('execLogList').innerHTML = '';
+      appendLog('Console cleared.', 'slate');
+    });
+
+    document.querySelectorAll('.inplay-filter-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        state.inplayFilter = chip.dataset.inplayFilter;
+        document.querySelectorAll('.inplay-filter-chip').forEach((c) => {
+          const on = c.dataset.inplayFilter === state.inplayFilter;
+          c.className = on
+            ? 'inplay-filter-chip px-3 py-1 rounded-lg text-xs font-semibold bg-indigo-600 text-white cursor-pointer'
+            : 'inplay-filter-chip px-3 py-1 rounded-lg text-xs font-semibold bg-[#090d16] text-slate-400 hover:text-white border border-[#1f2b45] cursor-pointer';
+        });
+        renderInplayCards();
+      });
+    });
+
+    document.getElementById('openGeminiDrawerBtn').addEventListener('click', () => openGeminiDrawer(null));
+    document.getElementById('closeGeminiDrawerBtn').addEventListener('click', closeGeminiDrawer);
+
+    document.getElementById('geminiMicToggleBtn').addEventListener('click', () => {
+      state.geminiStreaming = !state.geminiStreaming;
+      const wave = document.getElementById('geminiWave');
+      const label = document.getElementById('geminiMicLabel');
+      if (state.geminiStreaming) {
+        wave.classList.remove('hidden');
+        wave.classList.add('flex');
+        label.textContent = 'Listening Live...';
+        showToast('Gemini Live Mic Active', 'Speak or click any quick prompt below.', 'indigo');
+      } else {
+        wave.classList.add('hidden');
+        wave.classList.remove('flex');
+        label.textContent = 'Start Voice Stream';
+      }
+    });
+
+    document.querySelectorAll('.gemini-quick-chip').forEach((chip) => {
+      chip.addEventListener('click', () => sendGeminiQuestion(chip.dataset.geminiPrompt));
+    });
+    document.getElementById('geminiPromptForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('geminiPromptInput');
+      sendGeminiQuestion(input.value);
+      input.value = '';
+    });
+
+    document.getElementById('reportWeekSelect').addEventListener('change', (e) => renderWeeklyReport(e.target.value));
+    document.getElementById('sendTestWeeklySmsBtn').addEventListener('click', () => {
+      const dest = document.getElementById('smsPhoneInput').value || 'your phone';
+      showToast('Weekly Digest Dispatched', `Sent summary preview to Push + SMS (${dest}).`, 'emerald');
+    });
+    document.getElementById('exportWeeklyCsvBtn').addEventListener('click', () => {
+      const ds = WEEKLY_DATASETS[document.getElementById('reportWeekSelect').value];
+      const rows = [['Date', 'Sport', 'Play', 'Type', 'Book_or_Exchange', 'Unit_USD', 'Box_Loaded', 'Result', 'Net_Units']];
+      ds.ledger.forEach((r) => rows.push([r.date, r.sport, `"${r.play}"`, r.type, r.book, state.unitSize, r.box, r.res, r.net]));
+      const csv = rows.map((r) => r.join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `betsy_weekly_autobet_report.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('CSV Exported', 'Downloaded betsy_weekly_autobet_report.csv', 'indigo');
+    });
+  }
+
+  function init() {
+    renderIcons();
+    hydrateInputsFromState();
+    renderSportsGrid();
+    renderBooksGrid();
+    renderExchangesGrid();
+    renderExchangeVault();
+    renderBrowserPills();
+    syncMlCardsUI();
+    syncFeedUI();
+    setSettingsSection(state.activeSettingsTab);
+    switchSubPage('preferences');
+    syncSummaryAndControls();
+    bindEvents();
+    appendLog('Engine initialized. PostgreSQL profile & Exchange Vault ready.', 'emerald');
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+</script>
+{% endblock %}

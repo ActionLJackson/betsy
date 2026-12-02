@@ -1928,7 +1928,7 @@ def build_analysis_queue_model_correlation(days=30):
     }
 
 
-def build_manual_analysis_alert_message(snapshot, username="user", comments=None, base_url="https://betsy.gpt-bet.com"):
+def build_manual_analysis_alert_message(snapshot, username="user", comments=None, base_url="https://gpt-bet.com"):
     """
     Builds the formatted Slack alert text string for a Manual Analysis snapshot alert.
     """
@@ -2073,7 +2073,7 @@ def build_manual_analysis_alert_message(snapshot, username="user", comments=None
     return "\n".join(msg_parts)
 
 
-def post_manual_analysis_to_slack(snapshot, username="user", comments=None, channel="betsy", base_url="https://betsy.gpt-bet.com"):
+def post_manual_analysis_to_slack(snapshot, username="user", comments=None, channel="betsy", base_url="https://gpt-bet.com"):
     message = build_manual_analysis_alert_message(
         snapshot, username=username, comments=comments, base_url=base_url
     )
@@ -2085,7 +2085,7 @@ def post_manual_analysis_to_slack(snapshot, username="user", comments=None, chan
     return {"ok": True, "channel": channel, "output": res.stdout}
 
 
-def build_live_in_play_alert_message(live_obj, username="user", comments=None, base_url="https://betsy.gpt-bet.com"):
+def build_live_in_play_alert_message(live_obj, username="user", comments=None, base_url="https://gpt-bet.com"):
     """
     Builds the Slack alert message payload for live in-play analysis runs.
     Formatted to be parsed by post_slack.py with --alert (Block Kit).
@@ -2167,7 +2167,7 @@ def build_live_in_play_alert_message(live_obj, username="user", comments=None, b
     return "\n".join(msg_parts)
 
 
-def post_live_analysis_to_slack(live_obj, username="user", comments=None, channel="betsy-live", base_url="https://betsy.gpt-bet.com"):
+def post_live_analysis_to_slack(live_obj, username="user", comments=None, channel="betsy-live", base_url="https://gpt-bet.com"):
     """
     Posts a live in-play analysis card to Slack (defaulting to #betsy-live)
     using post_slack.py with Slack Block Kit formatting.

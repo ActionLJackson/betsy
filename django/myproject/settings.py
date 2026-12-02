@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 
 import os
 import secrets
+import sys
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -39,17 +40,16 @@ DEBUG = (not PUBLIC_PREVIEW) if _env_debug is None else (_env_debug == '1')
 ALLOWED_HOSTS = [
     'localhost',
     '127.0.0.1',
+    '[::1]',
     'testserver',
-    'betsy.gpt-bet.com',
+    'betsy',
+    'gpt-bet.com',
     '.gpt-bet.com',
-    '.trycloudflare.com',
-    '*',
 ]
 
 CSRF_TRUSTED_ORIGINS = [
-    'https://betsy.gpt-bet.com',
+    'https://gpt-bet.com',
     'https://*.gpt-bet.com',
-    'https://*.trycloudflare.com',
     'http://betsy:8001',
 ]
 
@@ -96,9 +96,9 @@ SECURE_CSP = {
     "default-src": ["'self'"],
     "script-src": ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
     "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-    "img-src": ["'self'", "data:", "https://a.espncdn.com", "https://*.trycloudflare.com"],
+    "img-src": ["'self'", "data:", "https://a.espncdn.com"],
     "font-src": ["'self'", "https://fonts.gstatic.com", "data:"],
-    "connect-src": ["'self'", "https://*.gpt-bet.com", "https://*.trycloudflare.com"],
+    "connect-src": ["'self'", "https://*.gpt-bet.com"],
     "frame-ancestors": ["'self'"],
 }
 
@@ -133,6 +133,8 @@ DATABASES = {
         'USER': 'postgres',
         'HOST': os.environ.get('DB_HOST', os.environ.get('PGHOST', 'localhost')),
         'PORT': os.environ.get('DB_PORT', os.environ.get('PGPORT', '5432')),
+        'CONN_MAX_AGE': 0 if 'test' in sys.argv else int(os.environ.get('DB_CONN_MAX_AGE', '60')),
+        'CONN_HEALTH_CHECKS': True,
     }
 }
 
@@ -197,8 +199,8 @@ AUTHENTICATION_BACKENDS = [
     'django.contrib.auth.backends.ModelBackend',
 ]
 
-AXES_FAILURE_LIMIT = 5                      # Lock out after 5 failed login attempts
-AXES_COOLOFF_TIME = 'sports.middleware.get_axes_intelligent_cooloff'  # Escalating: 5->30m, 10->4h, 15->24h, 20+->7d
+AXES_FAILURE_LIMIT = 'sports.middleware.get_axes_failure_limit'  # Non-admins: 3 failed attempts; Admins: 5
+AXES_COOLOFF_TIME = 'sports.middleware.get_axes_intelligent_cooloff'  # Escalating: 3/5->30m, 10->4h, 15->24h, 20+->7d
 AXES_ENABLE_RETRY_AFTER_HEADER = True       # Include Retry-After header on 429 lockout responses
 AXES_RESET_ON_SUCCESS = True                # Reset failure count on successful login
 AXES_RESET_COOL_OFF_ON_FAILURE_DURING_LOCKOUT = True  # Escalate/extend if hammered while locked

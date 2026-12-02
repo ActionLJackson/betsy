@@ -1,0 +1,481 @@
+/* ==========================================================================
+   Betsy User Settings & Auto-Betting Scoped Stylesheet (CSP-Safe, Zero CDN)
+   Scoped strictly to #betsy-settings-root so global base.html chrome is untouched.
+   ========================================================================== */
+#betsy-settings-root {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  box-sizing: border-box;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+#betsy-settings-root *, #betsy-settings-root *::before, #betsy-settings-root *::after {
+  box-sizing: border-box;
+  border-width: 0;
+  border-style: solid;
+  border-color: #1f2b45;
+}
+#betsy-settings-root button,
+#betsy-settings-root input,
+#betsy-settings-root select,
+#betsy-settings-root textarea {
+  font-family: inherit;
+  font-size: 100%;
+  margin: 0;
+  background-color: transparent;
+  color: inherit;
+}
+#betsy-settings-root a {
+  color: inherit;
+  text-decoration: none;
+}
+#betsy-settings-root h1, #betsy-settings-root h2, #betsy-settings-root h3,
+#betsy-settings-root p, #betsy-settings-root pre, #betsy-settings-root ul {
+  margin: 0;
+}
+#betsy-settings-root ul {
+  list-style: none;
+  padding: 0;
+}
+#betsy-settings-root ::selection {
+  background: rgba(99, 102, 241, 0.3);
+  color: #c7d2fe;
+}
+#betsy-settings-root ::-webkit-scrollbar { width: 7px; height: 7px; }
+#betsy-settings-root ::-webkit-scrollbar-track { background: #090d16; }
+#betsy-settings-root ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 9999px; }
+
+/* Custom Checkboxes */
+#betsy-settings-root input.ab-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 0.32rem;
+  border: 1.5px solid #334155;
+  background-color: #090d16;
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 140ms ease;
+}
+#betsy-settings-root input.ab-checkbox:checked {
+  background-color: #4f46e5;
+  border-color: #6366f1;
+}
+#betsy-settings-root input.ab-checkbox:checked::before {
+  content: "";
+  width: 0.55rem;
+  height: 0.32rem;
+  border-left: 2px solid #ffffff;
+  border-bottom: 2px solid #ffffff;
+  transform: rotate(-45deg) translate(0.5px, -0.5px);
+}
+
+/* Pulse & Voice Waveform Animations */
+@keyframes abPulseEmerald {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+  50% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
+}
+@keyframes abPulseAmber {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55); }
+  50% { box-shadow: 0 0 0 7px rgba(245, 158, 11, 0); }
+}
+@keyframes abPulseCrimson {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.65); }
+  50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); }
+}
+#betsy-settings-root .pulse-emerald { animation: abPulseEmerald 2s infinite; }
+#betsy-settings-root .pulse-amber { animation: abPulseAmber 2s infinite; }
+#betsy-settings-root .pulse-crimson { animation: abPulseCrimson 1.35s infinite; }
+
+@keyframes abWaveBar {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1.15); }
+}
+#betsy-settings-root .wave-bar { animation: abWaveBar 0.9s ease-in-out infinite; }
+#betsy-settings-root .wave-bar:nth-child(2) { animation-delay: 0.15s; }
+#betsy-settings-root .wave-bar:nth-child(3) { animation-delay: 0.3s; }
+#betsy-settings-root .wave-bar:nth-child(4) { animation-delay: 0.45s; }
+
+@keyframes abToastIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+#betsy-settings-root .toast-enter { animation: abToastIn 0.2s ease-out forwards; }
+
+
+/* Base Utilities */
+#betsy-settings-root .-translate-y-1\/2 { transform: translateY(-50%); }
+#betsy-settings-root .absolute { position: absolute; }
+#betsy-settings-root .bg-\[\#090d16\] { background-color: #090d16; }
+#betsy-settings-root .bg-\[\#090d16\]\/60 { background-color: rgba(9, 13, 22, 0.6); }
+#betsy-settings-root .bg-\[\#090d16\]\/70 { background-color: rgba(9, 13, 22, 0.7); }
+#betsy-settings-root .bg-\[\#090d16\]\/75 { background-color: rgba(9, 13, 22, 0.75); }
+#betsy-settings-root .bg-\[\#090d16\]\/80 { background-color: rgba(9, 13, 22, 0.8); }
+#betsy-settings-root .bg-\[\#090d16\]\/85 { background-color: rgba(9, 13, 22, 0.85); }
+#betsy-settings-root .bg-\[\#090d16\]\/95 { background-color: rgba(9, 13, 22, 0.95); }
+#betsy-settings-root .bg-\[\#111827\] { background-color: #111827; }
+#betsy-settings-root .bg-\[\#111827\]\/95 { background-color: rgba(17, 24, 39, 0.95); }
+#betsy-settings-root .bg-\[\#161f33\] { background-color: #161f33; }
+#betsy-settings-root .bg-\[\#161f33\]\/90 { background-color: rgba(22, 31, 51, 0.9); }
+#betsy-settings-root .bg-amber-400 { background-color: #fbbf24; }
+#betsy-settings-root .bg-amber-500\/10 { background-color: rgba(245, 158, 11, 0.1); }
+#betsy-settings-root .bg-amber-500\/15 { background-color: rgba(245, 158, 11, 0.15); }
+#betsy-settings-root .bg-amber-500\/20 { background-color: rgba(245, 158, 11, 0.2); }
+#betsy-settings-root .bg-amber-950\/65 { background-color: rgba(69, 26, 3, 0.65); }
+#betsy-settings-root .bg-cyan-300 { background-color: #67e8f9; }
+#betsy-settings-root .bg-cyan-400 { background-color: #22d3ee; }
+#betsy-settings-root .bg-cyan-500\/15 { background-color: rgba(6, 182, 212, 0.15); }
+#betsy-settings-root .bg-cyan-500\/20 { background-color: rgba(6, 182, 212, 0.2); }
+#betsy-settings-root .bg-cyan-950\/60 { background-color: rgba(8, 51, 68, 0.6); }
+#betsy-settings-root .bg-emerald-400 { background-color: #34d399; }
+#betsy-settings-root .bg-emerald-500\/10 { background-color: rgba(16, 185, 129, 0.1); }
+#betsy-settings-root .bg-emerald-500\/15 { background-color: rgba(16, 185, 129, 0.15); }
+#betsy-settings-root .bg-emerald-500\/20 { background-color: rgba(16, 185, 129, 0.2); }
+#betsy-settings-root .bg-gradient-to-br { background-image: linear-gradient(to bottom right, var(--ab-grad-stops)); }
+#betsy-settings-root .bg-gradient-to-r { background-image: linear-gradient(to right, var(--ab-grad-stops)); }
+#betsy-settings-root .bg-gradient-to-t { background-image: linear-gradient(to top, var(--ab-grad-stops)); }
+#betsy-settings-root .bg-indigo-400 { background-color: #818cf8; }
+#betsy-settings-root .bg-indigo-500\/15 { background-color: rgba(99, 102, 241, 0.15); }
+#betsy-settings-root .bg-indigo-500\/20 { background-color: rgba(99, 102, 241, 0.2); }
+#betsy-settings-root .bg-indigo-600 { background-color: #4f46e5; }
+#betsy-settings-root .bg-indigo-600\/25 { background-color: rgba(79, 70, 229, 0.25); }
+#betsy-settings-root .bg-rose-500 { background-color: #f43f5e; }
+#betsy-settings-root .bg-rose-500\/15 { background-color: rgba(244, 63, 94, 0.15); }
+#betsy-settings-root .bg-rose-500\/20 { background-color: rgba(244, 63, 94, 0.2); }
+#betsy-settings-root .bg-rose-950\/80 { background-color: rgba(76, 5, 25, 0.8); }
+#betsy-settings-root .bg-rose-950\/85 { background-color: rgba(76, 5, 25, 0.85); }
+#betsy-settings-root .bg-slate-500 { background-color: #64748b; }
+#betsy-settings-root .bg-slate-600 { background-color: #475569; }
+#betsy-settings-root .bg-slate-800 { background-color: #1e293b; }
+#betsy-settings-root .bg-white\/15 { background-color: rgba(255, 255, 255, 0.15); }
+#betsy-settings-root .block { display: block; }
+#betsy-settings-root .border { border-width: 1px; border-style: solid; }
+#betsy-settings-root .border-2 { border-width: 2px; border-style: solid; }
+#betsy-settings-root .border-\[\#1f2b45\] { border-color: #1f2b45; }
+#betsy-settings-root .border-amber-500\/30 { border-color: rgba(245, 158, 11, 0.3); }
+#betsy-settings-root .border-amber-500\/35 { border-color: rgba(245, 158, 11, 0.35); }
+#betsy-settings-root .border-amber-500\/40 { border-color: rgba(245, 158, 11, 0.4); }
+#betsy-settings-root .border-amber-500\/45 { border-color: rgba(245, 158, 11, 0.45); }
+#betsy-settings-root .border-amber-500\/50 { border-color: rgba(245, 158, 11, 0.5); }
+#betsy-settings-root .border-b { border-bottom-width: 1px; border-bottom-style: solid; }
+#betsy-settings-root .border-collapse { border-collapse: collapse; }
+#betsy-settings-root .border-cyan-400\/40 { border-color: rgba(34, 211, 238, 0.4); }
+#betsy-settings-root .border-cyan-500\/30 { border-color: rgba(6, 182, 212, 0.3); }
+#betsy-settings-root .border-cyan-500\/35 { border-color: rgba(6, 182, 212, 0.35); }
+#betsy-settings-root .border-cyan-500\/40 { border-color: rgba(6, 182, 212, 0.4); }
+#betsy-settings-root .border-cyan-500\/55 { border-color: rgba(6, 182, 212, 0.55); }
+#betsy-settings-root .border-emerald-400 { border-color: #34d399; }
+#betsy-settings-root .border-emerald-500\/30 { border-color: rgba(16, 185, 129, 0.3); }
+#betsy-settings-root .border-emerald-500\/35 { border-color: rgba(16, 185, 129, 0.35); }
+#betsy-settings-root .border-emerald-500\/40 { border-color: rgba(16, 185, 129, 0.4); }
+#betsy-settings-root .border-emerald-500\/45 { border-color: rgba(16, 185, 129, 0.45); }
+#betsy-settings-root .border-emerald-500\/50 { border-color: rgba(16, 185, 129, 0.5); }
+#betsy-settings-root .border-indigo-500\/30 { border-color: rgba(99, 102, 241, 0.3); }
+#betsy-settings-root .border-indigo-500\/35 { border-color: rgba(99, 102, 241, 0.35); }
+#betsy-settings-root .border-indigo-500\/40 { border-color: rgba(99, 102, 241, 0.4); }
+#betsy-settings-root .border-indigo-500\/45 { border-color: rgba(99, 102, 241, 0.45); }
+#betsy-settings-root .border-indigo-500\/50 { border-color: rgba(99, 102, 241, 0.5); }
+#betsy-settings-root .border-indigo-500\/60 { border-color: rgba(99, 102, 241, 0.6); }
+#betsy-settings-root .border-rose-400\/50 { border-color: rgba(251, 113, 133, 0.5); }
+#betsy-settings-root .border-rose-500\/40 { border-color: rgba(244, 63, 94, 0.4); }
+#betsy-settings-root .border-rose-500\/45 { border-color: rgba(244, 63, 94, 0.45); }
+#betsy-settings-root .border-rose-500\/60 { border-color: rgba(244, 63, 94, 0.6); }
+#betsy-settings-root .border-rose-500\/70 { border-color: rgba(244, 63, 94, 0.7); }
+#betsy-settings-root .border-t { border-top-width: 1px; border-top-style: solid; }
+#betsy-settings-root .border-transparent { border-color: transparent; }
+#betsy-settings-root .bottom-4 { bottom: 1rem; }
+#betsy-settings-root .cursor-not-allowed { cursor: not-allowed; }
+#betsy-settings-root .cursor-pointer { cursor: pointer; }
+#betsy-settings-root .divide-\[\#1f2b45\] > :not([hidden]) ~ :not([hidden]) { border-color: #1f2b45; }
+#betsy-settings-root .divide-y > :not([hidden]) ~ :not([hidden]) { border-top-width: 1px; border-top-style: solid; }
+#betsy-settings-root .fixed { position: fixed; }
+#betsy-settings-root .flex { display: flex; }
+#betsy-settings-root .flex-1 { flex: 1 1 0%; }
+#betsy-settings-root .flex-col { flex-direction: column; }
+#betsy-settings-root .flex-wrap { flex-wrap: wrap; }
+#betsy-settings-root .focus\:border-cyan-400:focus { border-color: #22d3ee; }
+#betsy-settings-root .focus\:border-emerald-500:focus { border-color: #10b981; }
+#betsy-settings-root .focus\:border-indigo-400:focus { border-color: #818cf8; }
+#betsy-settings-root .focus\:border-indigo-500:focus { border-color: #6366f1; }
+#betsy-settings-root .focus\:outline-none:focus { outline: none; }
+#betsy-settings-root .font-bold { font-weight: 700; }
+#betsy-settings-root .font-extrabold { font-weight: 800; }
+#betsy-settings-root .font-medium { font-weight: 500; }
+#betsy-settings-root .font-mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+#betsy-settings-root .font-semibold { font-weight: 600; }
+#betsy-settings-root .from-\[\#111827\] { --ab-from: #111827; --ab-to: rgba(0,0,0,0); --ab-grad-stops: var(--ab-from), var(--ab-to); }
+#betsy-settings-root .from-\[\#161f33\] { --ab-from: #161f33; --ab-to: rgba(0,0,0,0); --ab-grad-stops: var(--ab-from), var(--ab-to); }
+#betsy-settings-root .from-emerald-500 { --ab-from: #10b981; --ab-to: rgba(0,0,0,0); --ab-grad-stops: var(--ab-from), var(--ab-to); }
+#betsy-settings-root .from-emerald-600 { --ab-from: #059669; --ab-to: rgba(0,0,0,0); --ab-grad-stops: var(--ab-from), var(--ab-to); }
+#betsy-settings-root .from-indigo-500 { --ab-from: #6366f1; --ab-to: rgba(0,0,0,0); --ab-grad-stops: var(--ab-from), var(--ab-to); }
+#betsy-settings-root .from-indigo-600 { --ab-from: #4f46e5; --ab-to: rgba(0,0,0,0); --ab-grad-stops: var(--ab-from), var(--ab-to); }
+#betsy-settings-root .from-rose-600 { --ab-from: #e11d48; --ab-to: rgba(0,0,0,0); --ab-grad-stops: var(--ab-from), var(--ab-to); }
+#betsy-settings-root .from-rose-700 { --ab-from: #be123c; --ab-to: rgba(0,0,0,0); --ab-grad-stops: var(--ab-from), var(--ab-to); }
+#betsy-settings-root .gap-1 { gap: 0.25rem; }
+#betsy-settings-root .gap-1\.5 { gap: 0.375rem; }
+#betsy-settings-root .gap-2 { gap: 0.5rem; }
+#betsy-settings-root .gap-2\.5 { gap: 0.625rem; }
+#betsy-settings-root .gap-3 { gap: 0.75rem; }
+#betsy-settings-root .gap-4 { gap: 1rem; }
+#betsy-settings-root .gap-5 { gap: 1.25rem; }
+#betsy-settings-root .gap-6 { gap: 1.5rem; }
+#betsy-settings-root .grid { display: grid; }
+#betsy-settings-root .grid-cols-1 { grid-template-columns: repeat(1, minmax(0, 1fr)); }
+#betsy-settings-root .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#betsy-settings-root .grid-cols-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+#betsy-settings-root .h-1\.5 { height: 0.375rem; }
+#betsy-settings-root .h-10 { height: 2.5rem; }
+#betsy-settings-root .h-2 { height: 0.5rem; }
+#betsy-settings-root .h-2\.5 { height: 0.625rem; }
+#betsy-settings-root .h-3 { height: 0.75rem; }
+#betsy-settings-root .h-3\.5 { height: 0.875rem; }
+#betsy-settings-root .h-4 { height: 1rem; }
+#betsy-settings-root .h-44 { height: 11rem; }
+#betsy-settings-root .h-5 { height: 1.25rem; }
+#betsy-settings-root .h-8 { height: 2rem; }
+#betsy-settings-root .h-full { height: 100%; }
+#betsy-settings-root .hidden { display: none !important; }
+#betsy-settings-root .hover\:bg-\[\#161f33\]:hover { background-color: #161f33; }
+#betsy-settings-root .hover\:bg-\[\#1f2b45\]:hover { background-color: #1f2b45; }
+#betsy-settings-root .hover\:bg-cyan-500\/25:hover { background-color: rgba(6, 182, 212, 0.25); }
+#betsy-settings-root .hover\:bg-cyan-500\/30:hover { background-color: rgba(6, 182, 212, 0.3); }
+#betsy-settings-root .hover\:bg-emerald-500\/25:hover { background-color: rgba(16, 185, 129, 0.25); }
+#betsy-settings-root .hover\:bg-emerald-500\/30:hover { background-color: rgba(16, 185, 129, 0.3); }
+#betsy-settings-root .hover\:bg-indigo-500:hover { background-color: #6366f1; }
+#betsy-settings-root .hover\:bg-rose-500\/35:hover { background-color: rgba(244, 63, 94, 0.35); }
+#betsy-settings-root .hover\:border-indigo-500\/40:hover { border-color: rgba(99, 102, 241, 0.4); }
+#betsy-settings-root .hover\:border-indigo-500\/50:hover { border-color: rgba(99, 102, 241, 0.5); }
+#betsy-settings-root .hover\:from-emerald-400:hover { --ab-from: #34d399; --ab-to: rgba(0,0,0,0); --ab-grad-stops: var(--ab-from), var(--ab-to); }
+#betsy-settings-root .hover\:from-indigo-500:hover { --ab-from: #6366f1; --ab-to: rgba(0,0,0,0); --ab-grad-stops: var(--ab-from), var(--ab-to); }
+#betsy-settings-root .hover\:from-rose-500:hover { --ab-from: #f43f5e; --ab-to: rgba(0,0,0,0); --ab-grad-stops: var(--ab-from), var(--ab-to); }
+#betsy-settings-root .hover\:text-amber-300:hover { color: #fcd34d; }
+#betsy-settings-root .hover\:text-rose-300:hover { color: #fda4af; }
+#betsy-settings-root .hover\:text-slate-200:hover { color: #e2e8f0; }
+#betsy-settings-root .hover\:text-slate-300:hover { color: #cbd5e1; }
+#betsy-settings-root .hover\:text-white:hover { color: #ffffff; }
+#betsy-settings-root .hover\:to-cyan-500:hover { --ab-to: #06b6d4; }
+#betsy-settings-root .hover\:to-emerald-500:hover { --ab-to: #10b981; }
+#betsy-settings-root .hover\:to-red-500:hover { --ab-to: #ef4444; }
+#betsy-settings-root .hover\:underline:hover { text-decoration: underline; }
+#betsy-settings-root .hover\:via-violet-500:hover { --ab-to: rgba(0,0,0,0); --ab-grad-stops: var(--ab-from), #8b5cf6, var(--ab-to); }
+#betsy-settings-root .inline-flex { display: inline-flex; }
+#betsy-settings-root .items-baseline { align-items: baseline; }
+#betsy-settings-root .items-center { align-items: center; }
+#betsy-settings-root .items-end { align-items: flex-end; }
+#betsy-settings-root .items-start { align-items: flex-start; }
+#betsy-settings-root .justify-between { justify-content: space-between; }
+#betsy-settings-root .justify-center { justify-content: center; }
+#betsy-settings-root .justify-end { justify-content: flex-end; }
+#betsy-settings-root .leading-relaxed { line-height: 1.625; }
+#betsy-settings-root .left-2\.5 { left: 0.625rem; }
+#betsy-settings-root .left-3\.5 { left: 0.875rem; }
+#betsy-settings-root .max-h-48 { max-height: 12rem; }
+#betsy-settings-root .max-h-80 { max-height: 20rem; }
+#betsy-settings-root .max-w-7xl { max-width: 80rem; }
+#betsy-settings-root .max-w-sm { max-width: 24rem; }
+#betsy-settings-root .mb-0\.5 { margin-bottom: 0.125rem; }
+#betsy-settings-root .mb-1 { margin-bottom: 0.25rem; }
+#betsy-settings-root .mb-1\.5 { margin-bottom: 0.375rem; }
+#betsy-settings-root .mb-2 { margin-bottom: 0.5rem; }
+#betsy-settings-root .mb-2\.5 { margin-bottom: 0.625rem; }
+#betsy-settings-root .mb-3 { margin-bottom: 0.75rem; }
+#betsy-settings-root .mb-3\.5 { margin-bottom: 0.875rem; }
+#betsy-settings-root .mb-4 { margin-bottom: 1rem; }
+#betsy-settings-root .mb-5 { margin-bottom: 1.25rem; }
+#betsy-settings-root .mb-6 { margin-bottom: 1.5rem; }
+#betsy-settings-root .ml-6 { margin-left: 1.5rem; }
+#betsy-settings-root .mt-0\.5 { margin-top: 0.125rem; }
+#betsy-settings-root .mt-1 { margin-top: 0.25rem; }
+#betsy-settings-root .mt-1\.5 { margin-top: 0.375rem; }
+#betsy-settings-root .mt-2 { margin-top: 0.5rem; }
+#betsy-settings-root .mt-2\.5 { margin-top: 0.625rem; }
+#betsy-settings-root .mt-3 { margin-top: 0.75rem; }
+#betsy-settings-root .mt-3\.5 { margin-top: 0.875rem; }
+#betsy-settings-root .mt-4 { margin-top: 1rem; }
+#betsy-settings-root .mt-auto { margin-top: auto; }
+#betsy-settings-root .mx-auto { margin-left: auto; margin-right: auto; }
+#betsy-settings-root .my-3 { margin-top: 0.75rem; margin-bottom: 0.75rem; }
+#betsy-settings-root .opacity-40 { opacity: 0.4; }
+#betsy-settings-root .overflow-hidden { overflow: hidden; }
+#betsy-settings-root .overflow-x-auto { overflow-x: auto; }
+#betsy-settings-root .overflow-y-auto { overflow-y: auto; }
+#betsy-settings-root .p-1 { padding: 0.25rem; }
+#betsy-settings-root .p-1\.5 { padding: 0.375rem; }
+#betsy-settings-root .p-2 { padding: 0.5rem; }
+#betsy-settings-root .p-2\.5 { padding: 0.625rem; }
+#betsy-settings-root .p-3 { padding: 0.75rem; }
+#betsy-settings-root .p-3\.5 { padding: 0.875rem; }
+#betsy-settings-root .p-4 { padding: 1rem; }
+#betsy-settings-root .p-5 { padding: 1.25rem; }
+#betsy-settings-root .pb-2 { padding-bottom: 0.5rem; }
+#betsy-settings-root .pb-3 { padding-bottom: 0.75rem; }
+#betsy-settings-root .pl-6 { padding-left: 1.5rem; }
+#betsy-settings-root .pl-8 { padding-left: 2rem; }
+#betsy-settings-root .pointer-events-auto { pointer-events: auto; }
+#betsy-settings-root .pointer-events-none { pointer-events: none; }
+#betsy-settings-root .pr-1 { padding-right: 0.25rem; }
+#betsy-settings-root .pr-2 { padding-right: 0.5rem; }
+#betsy-settings-root .pr-4 { padding-right: 1rem; }
+#betsy-settings-root .pt-1 { padding-top: 0.25rem; }
+#betsy-settings-root .pt-2 { padding-top: 0.5rem; }
+#betsy-settings-root .pt-3 { padding-top: 0.75rem; }
+#betsy-settings-root .pt-3\.5 { padding-top: 0.875rem; }
+#betsy-settings-root .pt-4 { padding-top: 1rem; }
+#betsy-settings-root .px-1 { padding-left: 0.25rem; padding-right: 0.25rem; }
+#betsy-settings-root .px-1\.5 { padding-left: 0.375rem; padding-right: 0.375rem; }
+#betsy-settings-root .px-2 { padding-left: 0.5rem; padding-right: 0.5rem; }
+#betsy-settings-root .px-2\.5 { padding-left: 0.625rem; padding-right: 0.625rem; }
+#betsy-settings-root .px-3 { padding-left: 0.75rem; padding-right: 0.75rem; }
+#betsy-settings-root .px-3\.5 { padding-left: 0.875rem; padding-right: 0.875rem; }
+#betsy-settings-root .px-4 { padding-left: 1rem; padding-right: 1rem; }
+#betsy-settings-root .px-5 { padding-left: 1.25rem; padding-right: 1.25rem; }
+#betsy-settings-root .py-0\.5 { padding-top: 0.125rem; padding-bottom: 0.125rem; }
+#betsy-settings-root .py-1 { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+#betsy-settings-root .py-1\.5 { padding-top: 0.375rem; padding-bottom: 0.375rem; }
+#betsy-settings-root .py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+#betsy-settings-root .py-2\.5 { padding-top: 0.625rem; padding-bottom: 0.625rem; }
+#betsy-settings-root .py-3 { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+#betsy-settings-root .py-3\.5 { padding-top: 0.875rem; padding-bottom: 0.875rem; }
+#betsy-settings-root .py-4 { padding-top: 1rem; padding-bottom: 1rem; }
+#betsy-settings-root .py-6 { padding-top: 1.5rem; padding-bottom: 1.5rem; }
+#betsy-settings-root .relative { position: relative; }
+#betsy-settings-root .right-3 { right: 0.75rem; }
+#betsy-settings-root .right-4 { right: 1rem; }
+#betsy-settings-root .rounded { border-radius: 0.25rem; }
+#betsy-settings-root .rounded-2xl { border-radius: 1rem; }
+#betsy-settings-root .rounded-full { border-radius: 9999px; }
+#betsy-settings-root .rounded-lg { border-radius: 0.5rem; }
+#betsy-settings-root .rounded-md { border-radius: 0.375rem; }
+#betsy-settings-root .rounded-t-lg { border-top-left-radius: 0.5rem; border-top-right-radius: 0.5rem; }
+#betsy-settings-root .rounded-xl { border-radius: 0.75rem; }
+#betsy-settings-root .self-start { align-self: flex-start; }
+#betsy-settings-root .shadow { box-shadow: 0 1px 3px 0 rgba(0,0,0,.35); }
+#betsy-settings-root .shadow-2xl { box-shadow: 0 25px 50px -12px rgba(0,0,0,.55); }
+#betsy-settings-root .shadow-emerald-500\/20 { box-shadow: 0 10px 24px -4px rgba(16, 185, 129, 0.24); }
+#betsy-settings-root .shadow-indigo-500\/25 { box-shadow: 0 10px 22px -4px rgba(99, 102, 241, 0.28); }
+#betsy-settings-root .shadow-indigo-600\/25 { box-shadow: 0 8px 18px -4px rgba(79, 70, 229, 0.28); }
+#betsy-settings-root .shadow-indigo-600\/30 { box-shadow: 0 10px 22px -4px rgba(79, 70, 229, 0.32); }
+#betsy-settings-root .shadow-lg { box-shadow: 0 10px 18px -3px rgba(0,0,0,.4); }
+#betsy-settings-root .shadow-md { box-shadow: 0 4px 8px -1px rgba(0,0,0,.35); }
+#betsy-settings-root .shadow-sm { box-shadow: 0 1px 2px 0 rgba(0,0,0,.3); }
+#betsy-settings-root .shadow-xl { box-shadow: 0 20px 25px -5px rgba(0,0,0,.45); }
+#betsy-settings-root .shrink-0 { flex-shrink: 0; }
+#betsy-settings-root .space-y-1\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.375rem; }
+#betsy-settings-root .space-y-2 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.5rem; }
+#betsy-settings-root .space-y-2\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.625rem; }
+#betsy-settings-root .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; }
+#betsy-settings-root .space-y-4 > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem; }
+#betsy-settings-root .space-y-5 > :not([hidden]) ~ :not([hidden]) { margin-top: 1.25rem; }
+#betsy-settings-root .text-2xl { font-size: 1.5rem; line-height: 2rem; }
+#betsy-settings-root .text-\[10px\] { font-size: 10px; line-height: 14px; }
+#betsy-settings-root .text-\[11px\] { font-size: 11px; line-height: 16px; }
+#betsy-settings-root .text-amber-200 { color: #fde68a; }
+#betsy-settings-root .text-amber-300 { color: #fcd34d; }
+#betsy-settings-root .text-amber-400 { color: #fbbf24; }
+#betsy-settings-root .text-base { font-size: 1rem; line-height: 1.5rem; }
+#betsy-settings-root .text-center { text-align: center; }
+#betsy-settings-root .text-cyan-200 { color: #a5f3fc; }
+#betsy-settings-root .text-cyan-300 { color: #67e8f9; }
+#betsy-settings-root .text-cyan-400 { color: #22d3ee; }
+#betsy-settings-root .text-emerald-200 { color: #a7f3d0; }
+#betsy-settings-root .text-emerald-300 { color: #6ee7b7; }
+#betsy-settings-root .text-emerald-300\/80 { color: rgba(110, 231, 183, 0.8); }
+#betsy-settings-root .text-emerald-300\/95 { color: rgba(110, 231, 183, 0.95); }
+#betsy-settings-root .text-emerald-400 { color: #34d399; }
+#betsy-settings-root .text-indigo-200 { color: #c7d2fe; }
+#betsy-settings-root .text-indigo-300 { color: #a5b4fc; }
+#betsy-settings-root .text-indigo-400 { color: #818cf8; }
+#betsy-settings-root .text-left { text-align: left; }
+#betsy-settings-root .text-lg { font-size: 1.125rem; line-height: 1.75rem; }
+#betsy-settings-root .text-obsidian-950 { color: #090d16; }
+#betsy-settings-root .text-right { text-align: right; }
+#betsy-settings-root .text-rose-100 { color: #ffe4e6; }
+#betsy-settings-root .text-rose-200 { color: #fecdd3; }
+#betsy-settings-root .text-rose-200\/85 { color: rgba(254, 205, 211, 0.85); }
+#betsy-settings-root .text-rose-300 { color: #fda4af; }
+#betsy-settings-root .text-rose-400 { color: #fb7185; }
+#betsy-settings-root .text-slate-100 { color: #f1f5f9; }
+#betsy-settings-root .text-slate-200 { color: #e2e8f0; }
+#betsy-settings-root .text-slate-300 { color: #cbd5e1; }
+#betsy-settings-root .text-slate-400 { color: #94a3b8; }
+#betsy-settings-root .text-slate-500 { color: #64748b; }
+#betsy-settings-root .text-sm { font-size: 0.875rem; line-height: 1.25rem; }
+#betsy-settings-root .text-white { color: #ffffff; }
+#betsy-settings-root .text-xl { font-size: 1.25rem; line-height: 1.75rem; }
+#betsy-settings-root .text-xs { font-size: 0.75rem; line-height: 1rem; }
+#betsy-settings-root .to-\[\#090d16\] { --ab-to: #090d16; }
+#betsy-settings-root .to-\[\#111827\] { --ab-to: #111827; }
+#betsy-settings-root .to-cyan-400 { --ab-to: #22d3ee; }
+#betsy-settings-root .to-cyan-600 { --ab-to: #0891b2; }
+#betsy-settings-root .to-emerald-400 { --ab-to: #34d399; }
+#betsy-settings-root .to-emerald-500 { --ab-to: #10b981; }
+#betsy-settings-root .to-emerald-600 { --ab-to: #059669; }
+#betsy-settings-root .to-red-600 { --ab-to: #dc2626; }
+#betsy-settings-root .to-rose-400 { --ab-to: #fb7185; }
+#betsy-settings-root .top-1\/2 { top: 50%; }
+#betsy-settings-root .tracking-tight { letter-spacing: -0.025em; }
+#betsy-settings-root .tracking-wide { letter-spacing: 0.025em; }
+#betsy-settings-root .tracking-wider { letter-spacing: 0.05em; }
+#betsy-settings-root .tracking-widest { letter-spacing: 0.1em; }
+#betsy-settings-root .transition { transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1); }
+#betsy-settings-root .transition-all { transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1); }
+#betsy-settings-root .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#betsy-settings-root .uppercase { text-transform: uppercase; }
+#betsy-settings-root .via-\[\#161f33\] { --ab-to: rgba(0,0,0,0); --ab-grad-stops: var(--ab-from), #161f33, var(--ab-to); }
+#betsy-settings-root .via-indigo-500 { --ab-to: rgba(0,0,0,0); --ab-grad-stops: var(--ab-from), #6366f1, var(--ab-to); }
+#betsy-settings-root .via-indigo-950\/50 { --ab-to: rgba(0,0,0,0); --ab-grad-stops: var(--ab-from), rgba(30, 27, 75, 0.5), var(--ab-to); }
+#betsy-settings-root .via-violet-600 { --ab-to: rgba(0,0,0,0); --ab-grad-stops: var(--ab-from), #7c3aed, var(--ab-to); }
+#betsy-settings-root .w-1 { width: 0.25rem; }
+#betsy-settings-root .w-1\.5 { width: 0.375rem; }
+#betsy-settings-root .w-10 { width: 2.5rem; }
+#betsy-settings-root .w-2 { width: 0.5rem; }
+#betsy-settings-root .w-28 { width: 7rem; }
+#betsy-settings-root .w-3 { width: 0.75rem; }
+#betsy-settings-root .w-3\.5 { width: 0.875rem; }
+#betsy-settings-root .w-4 { width: 1rem; }
+#betsy-settings-root .w-5 { width: 1.25rem; }
+#betsy-settings-root .w-8 { width: 2rem; }
+#betsy-settings-root .w-full { width: 100%; }
+#betsy-settings-root .whitespace-pre-line { white-space: pre-line; }
+#betsy-settings-root .z-50 { z-index: 50; }
+
+@media (min-width: 640px) {
+  #betsy-settings-root .sm\:flex-row { flex-direction: row; }
+  #betsy-settings-root .sm\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #betsy-settings-root .sm\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #betsy-settings-root .sm\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #betsy-settings-root .sm\:inline-flex { display: inline-flex; }
+  #betsy-settings-root .sm\:items-center { align-items: center; }
+  #betsy-settings-root .sm\:p-5 { padding: 1.25rem; }
+  #betsy-settings-root .sm\:p-6 { padding: 1.5rem; }
+  #betsy-settings-root .sm\:px-3\.5 { padding-left: 0.875rem; padding-right: 0.875rem; }
+  #betsy-settings-root .sm\:px-6 { padding-left: 1.5rem; padding-right: 1.5rem; }
+  #betsy-settings-root .sm\:py-8 { padding-top: 2rem; padding-bottom: 2rem; }
+  #betsy-settings-root .sm\:self-auto { align-self: auto; }
+  #betsy-settings-root .sm\:text-2xl { font-size: 1.5rem; line-height: 2rem; }
+  #betsy-settings-root .sm\:text-3xl { font-size: 1.875rem; line-height: 2.25rem; }
+  #betsy-settings-root .sm\:text-lg { font-size: 1.125rem; line-height: 1.75rem; }
+  #betsy-settings-root .sm\:text-sm { font-size: 0.875rem; line-height: 1.25rem; }
+  #betsy-settings-root .sm\:text-xl { font-size: 1.25rem; line-height: 1.75rem; }
+}
+
+@media (min-width: 768px) {
+  #betsy-settings-root .md\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1024px) {
+  #betsy-settings-root .lg\:col-span-12 { grid-column: span 12 / span 12; }
+  #betsy-settings-root .lg\:col-span-5 { grid-column: span 5 / span 5; }
+  #betsy-settings-root .lg\:col-span-7 { grid-column: span 7 / span 7; }
+  #betsy-settings-root .lg\:flex-row { flex-direction: row; }
+  #betsy-settings-root .lg\:grid-cols-12 { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  #betsy-settings-root .lg\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #betsy-settings-root .lg\:items-center { align-items: center; }
+  #betsy-settings-root .lg\:justify-between { justify-content: space-between; }
+  #betsy-settings-root .lg\:px-8 { padding-left: 2rem; padding-right: 2rem; }
+  #betsy-settings-root .lg\:sticky { position: sticky; }
+  #betsy-settings-root .lg\:top-28 { top: 7rem; }
+  #betsy-settings-root .lg\:w-auto { width: auto; }
+}

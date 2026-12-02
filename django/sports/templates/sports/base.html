@@ -734,11 +734,24 @@
                         </div>
                         {% endif %}
                     {% endif %}
-                    <span class="user-chip" style="font-size: 0.76rem;">{{ user.get_username }}</span>
-                    <form method="post" action="{% url 'logout' %}" style="margin: 0;">
-                        {% csrf_token %}
-                        <button class="glass-dd-btn" type="submit">Sign Out</button>
-                    </form>
+                    <div class="glass-dd">
+                        <button type="button" class="glass-dd-btn" style="border-color: rgba(129, 140, 248, 0.42); color: #e0e7ff;" onclick="toggleHeaderDropdown('hdr-dd-user', event)">
+                            <span>⚙️</span>
+                            <span>{{ user.get_username }}</span>
+                            <span style="font-size: 0.65rem; opacity: 0.85;">▾</span>
+                        </button>
+                        <div id="hdr-dd-user" class="glass-dd-menu">
+                            <div class="glass-dd-hdr">Account &amp; Automation</div>
+                            <a href="{% url 'user_settings' %}" class="glass-dd-item {% if request.resolver_match.url_name == 'user_settings' %}is-active{% endif %}"><span>⚙️ User Settings</span><span style="color: #94a3b8; font-size: 0.68rem;">Profile</span></a>
+                            <a href="{% url 'user_autobetting_settings' %}" class="glass-dd-item {% if request.resolver_match.url_name == 'user_autobetting_settings' %}is-active{% endif %}"><span>⚡ Auto-Betting</span><span style="color: #34d399; font-size: 0.68rem; font-weight: 800;">KALSHI</span></a>
+                            <a href="{% url 'password_change' %}" class="glass-dd-item"><span>🔑 Change Password</span></a>
+                            <div class="glass-dd-sep"></div>
+                            <form method="post" action="{% url 'logout' %}" style="margin: 0;">
+                                {% csrf_token %}
+                                <button type="submit" class="glass-dd-item" style="width: 100%; background: transparent; border: none; cursor: pointer; color: #fda4af; text-align: left;"><span>Sign Out</span></button>
+                            </form>
+                        </div>
+                    </div>
                 {% else %}
                     <a class="glass-dd-btn" href="{% url 'signup' %}" style="text-decoration: none;">Sign Up</a>
                     <a class="glass-dd-btn" href="{% url 'login' %}" style="text-decoration: none;">Sign In</a>
@@ -769,6 +782,10 @@
                 <a href="{% url 'ops_dashboard' %}" class="glass-dd-item"><span>🖥️ Watchdog Ops</span></a>
                 <a href="{% url 'user_management' %}" class="glass-dd-item"><span>👥 User Admin</span></a>
             {% endif %}
+            <div class="glass-dd-sep"></div>
+            <div class="glass-dd-hdr">User Settings</div>
+            <a href="{% url 'user_settings' %}" class="glass-dd-item"><span>⚙️ Account &amp; SMS Settings</span></a>
+            <a href="{% url 'user_autobetting_settings' %}" class="glass-dd-item"><span>⚡ Auto-Betting &amp; Keys</span><span style="color:#34d399;">NEW</span></a>
             <div class="glass-dd-sep"></div>
             <form method="post" action="{% url 'logout' %}" style="margin: 0;">
                 {% csrf_token %}

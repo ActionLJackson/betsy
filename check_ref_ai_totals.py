@@ -178,7 +178,7 @@ def run_live_upcoming_scan(within_minutes: int = 90, channel: str = "ref-ai-tota
                 f"• *Matchup*: {r['away_team']} @ {r['home_team']} ({r['date'].strftime('%I:%M %p EST').lstrip('0')})\n"
                 f"• *Official Crew*: {crew_names} — *Covers O/U: {r['crew_over_pct']:.1f}% Over* ({r['crew_games']} crew games{fouls_tag})\n"
                 f"• *Market + AI Alignment*: {' • '.join(sig['confirmations'])}\n"
-                f"• *Board Link*: https://betsy.gpt-bet.com/betsy/games/{r['id']}/total/{sig['direction'].lower()}/"
+                f"• *Board Link*: https://gpt-bet.com/betsy/games/{r['id']}/total/{sig['direction'].lower()}/"
             )
             print(msg)
             if post_to_slack(msg, channel=channel, dry_run=dry_run) and not dry_run:
