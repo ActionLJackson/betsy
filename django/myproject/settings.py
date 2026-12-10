@@ -39,19 +39,22 @@ DEBUG = (not PUBLIC_PREVIEW) if _env_debug is None else (_env_debug == '1')
 ALLOWED_HOSTS = [
     'localhost',
     '127.0.0.1',
+    '[::1]',
     'testserver',
+    'betsy',
     'betsy.gpt-bet.com',
     '.gpt-bet.com',
-    '.trycloudflare.com',
-    '*',
 ]
 
 CSRF_TRUSTED_ORIGINS = [
     'https://betsy.gpt-bet.com',
     'https://*.gpt-bet.com',
-    'https://*.trycloudflare.com',
     'http://betsy:8001',
 ]
+
+# Cap request payload memory and form field count to prevent oversized-POST / hash-collision DDoS
+DATA_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024  # 2 MB
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 250
 
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 USE_X_FORWARDED_HOST = True
@@ -77,6 +80,7 @@ MIDDLEWARE = [
     'sports.middleware.HttpsRedirectMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
+    'sports.middleware.DDoSProtectionMiddleware',
     'django.middleware.csp.ContentSecurityPolicyMiddleware',
     'sports.middleware.CrossSubdomainSessionMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -96,9 +100,9 @@ SECURE_CSP = {
     "default-src": ["'self'"],
     "script-src": ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
     "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-    "img-src": ["'self'", "data:", "https://a.espncdn.com", "https://*.trycloudflare.com"],
+    "img-src": ["'self'", "data:", "https://a.espncdn.com"],
     "font-src": ["'self'", "https://fonts.gstatic.com", "data:"],
-    "connect-src": ["'self'", "https://*.gpt-bet.com", "https://*.trycloudflare.com"],
+    "connect-src": ["'self'", "https://*.gpt-bet.com"],
     "frame-ancestors": ["'self'"],
 }
 
@@ -191,20 +195,19 @@ LOGOUT_REDIRECT_URL = 'login'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-# Brute-force Login Protection (django-axes 9.x — Strictly Non-IP Intelligent Escalating Ban)
+# Brute-force & Lockout-DoS Protection (django-axes 9.x — Quick 5m Lockout per [username, ip_address])
 AUTHENTICATION_BACKENDS = [
     'axes.backends.AxesStandaloneBackend',
     'django.contrib.auth.backends.ModelBackend',
 ]
 
-AXES_FAILURE_LIMIT = 5                      # Lock out after 5 failed login attempts
-AXES_COOLOFF_TIME = 'sports.middleware.get_axes_intelligent_cooloff'  # Escalating: 5->30m, 10->4h, 15->24h, 20+->7d
+AXES_FAILURE_LIMIT = 4                      # Quick lockout after 4 failed login attempts from an IP
+AXES_COOLOFF_TIME = 'sports.middleware.get_axes_intelligent_cooloff'  # Quick lockout: 4->5m, 8->15m, 12->60m, 20+->4h
 AXES_ENABLE_RETRY_AFTER_HEADER = True       # Include Retry-After header on 429 lockout responses
 AXES_RESET_ON_SUCCESS = True                # Reset failure count on successful login
-AXES_RESET_COOL_OFF_ON_FAILURE_DURING_LOCKOUT = True  # Escalate/extend if hammered while locked
+AXES_RESET_COOL_OFF_ON_FAILURE_DURING_LOCKOUT = True  # Extend per-IP ban if attacker keeps hammering while locked
 AXES_USE_ATTEMPT_EXPIRATION = True          # Persist per-attempt lockout expiration cleanly
-AXES_LOCKOUT_PARAMETERS = ["username"]      # Non-IP: tracks failures by account across ALL IPs/proxies
-SILENCED_SYSTEM_CHECKS = ['axes.W006']      # Intentional non-IP lockout; client cookie/fingerprint guard handled by IntelligentLoginBanMiddleware
+AXES_LOCKOUT_PARAMETERS = [["username", "ip_address"]]  # Per IP+username: prevents attackers from globally DoS-locking admin accounts
 AXES_USERNAME_CALLABLE = 'sports.middleware.get_normalized_axes_username'
 AXES_LOCKOUT_CALLABLE = 'sports.middleware.axes_lockout_response'
 AXES_ENABLE_ACCESS_FAILURE_LOG = True       # Keep permanent audit trail of failed logins
@@ -216,6 +219,7 @@ AXES_SENSITIVE_PARAMETERS = [
 ]
 AXES_IPWARE_META_PRECEDENCE_ORDER = [
     'HTTP_CF_CONNECTING_IP',
+    'HTTP_TRUE_CLIENT_IP',
     'HTTP_X_FORWARDED_FOR',
     'REMOTE_ADDR',
 ]

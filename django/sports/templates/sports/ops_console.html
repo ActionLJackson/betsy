@@ -478,16 +478,51 @@
         </section>
     </div>
 
-    <!-- Security & Audit Section: Active Sessions, Login IPs & Recent Analysis Triggers -->
+    {% if one_time_rotated_secret %}
+    <div class="ops-card" style="margin-bottom: 16px; border: 1px solid rgba(34, 197, 94, 0.55); background: rgba(6, 78, 59, 0.35); padding: 14px 18px;">
+        <div style="font-weight: 800; color: #86efac; font-size: 0.92rem; margin-bottom: 6px;">
+            🔑 One-Time High-Entropy Password Generated for <code>{{ one_time_rotated_secret.username }}</code>
+            (~{{ one_time_rotated_secret.entropy_bits }} bits{{ one_time_rotated_secret.sync_note }})
+        </div>
+        <div style="font-size: 0.8rem; color: #cbd5e1; margin-bottom: 8px;">
+            Copy and save this password in your password manager now. It is never stored in logs, sessions, or disk and will not be shown again:
+        </div>
+        <code style="display: inline-block; padding: 8px 12px; border-radius: 8px; background: #0b1120; color: #fde047; font-size: 0.95rem; font-family: ui-monospace, monospace; user-select: all; border: 1px solid rgba(250, 204, 21, 0.35);">{{ one_time_rotated_secret.password }}</code>
+    </div>
+    {% endif %}
+
+    <!-- Security & Audit Section: DDoS Shield, Active Sessions, Login IPs & Recent Analysis Triggers -->
     <div class="ops-grid">
         <section class="ops-card">
-            <div class="ops-card-head">
-                <h2 class="ops-card-title">🔐 Active Logged-In Sessions &amp; Login IP History</h2>
-                <form method="post" style="margin: 0;" onsubmit="return confirm('Revoke ALL active sessions for every user except this current session?');">
-                    {% csrf_token %}
-                    <input type="hidden" name="action" value="revoke_all_sessions">
-                    <button type="submit" class="btn-danger" style="padding: 4px 10px; font-size: 0.75rem;">🚨 Revoke All Except Current</button>
-                </form>
+            <div class="ops-card-head" style="flex-wrap: wrap; gap: 8px;">
+                <h2 class="ops-card-title">🛡️ DDoS Shield, Quick Lockouts &amp; Active Sessions</h2>
+                <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center;">
+                    <form method="post" style="margin: 0;" onsubmit="return confirm('Clear all active DDoS IP bans and failed-login lockouts?');">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="clear_lockouts_and_ddos_bans">
+                        <button type="submit" class="btn-ops" style="padding: 4px 10px; font-size: 0.74rem;">🧹 Clear Lockouts ({{ security.total_active_lockouts }})</button>
+                    </form>
+                    {% if request.user.is_superuser %}
+                    <form method="post" style="margin: 0;" onsubmit="return confirm('Rotate admin user joe to a fresh 36-char (~225-bit) high-entropy password and revoke all other joe sessions?');">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="rotate_joe_password">
+                        <button type="submit" class="btn-ops" style="padding: 4px 10px; font-size: 0.74rem; border-color: rgba(250, 204, 21, 0.45); color: #fde047;">🔑 Rotate joe PW</button>
+                    </form>
+                    {% endif %}
+                    <form method="post" style="margin: 0;" onsubmit="return confirm('Revoke ALL active sessions for every user except this current session?');">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="revoke_all_sessions">
+                        <button type="submit" class="btn-danger" style="padding: 4px 10px; font-size: 0.74rem;">🚨 Revoke All Except Current</button>
+                    </form>
+                </div>
+            </div>
+            <div style="padding: 8px 14px; font-size: 0.76rem; color: #94a3b8; border-bottom: 1px solid rgba(148,163,184,0.15); display: flex; flex-wrap: wrap; gap: 14px;">
+                <span>Quick Lockout Window: <strong style="color: #e2e8f0;">{{ security.ddos_shield.quick_lockout_s }}s (5m)</strong></span>
+                <span>Edge IP Bans: <strong style="color: #fca5a5;">{{ security.ddos_shield.active_ban_count }}</strong></span>
+                <span>Auth Guard Bans: <strong style="color: #fca5a5;">{{ security.guard_active_bans }}</strong></span>
+                <span>Axes Lockouts: <strong style="color: #fca5a5;">{{ security.axes_active_lockouts }}</strong></span>
+                <span>Blocked Flood Packets: <strong style="color: #fbbf24;">{{ security.ddos_shield.blocked_total }}</strong></span>
+                <span>Surge Mode: <strong style="color: {% if security.ddos_shield.surge_active %}#ef4444{% else %}#4ade80{% endif %};">{% if security.ddos_shield.surge_active %}ACTIVE ({{ security.ddos_shield.surge_remaining_s }}s){% else %}Normal ({{ security.ddos_shield.anon_req_10s }} anon/10s){% endif %}</strong></span>
             </div>
             <div style="overflow-x: auto;">
                 <table class="ops-table">

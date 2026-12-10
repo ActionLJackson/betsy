@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 import django
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import get_user_model
+from django.contrib.auth import get_user_model, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.sessions.models import Session
 from django.db import connection
@@ -26,7 +26,12 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from .middleware import get_axes_client_ip, parse_browser_type
+from .middleware import (
+    get_axes_client_ip,
+    get_ddos_shield_snapshot,
+    parse_browser_type,
+    reset_ddos_shield_state,
+)
 from .views import is_admin_user, is_betsy_picks_visible
 
 EASTERN_TZ = ZoneInfo("America/New_York")
@@ -607,6 +612,29 @@ def _collect_security_and_audit(request) -> dict:
     except Exception:
         pass
 
+    ddos_shield = get_ddos_shield_snapshot()
+    guard_active_bans = 0
+    try:
+        with connection.cursor() as cur:
+            cur.execute(
+                "SELECT COUNT(*) FROM sports_login_guard WHERE banned_until IS NOT NULL AND banned_until > %s",
+                [datetime.utcnow()],
+            )
+            row = cur.fetchone()
+            guard_active_bans = int(row[0] or 0) if row else 0
+    except Exception:
+        guard_active_bans = 0
+
+    axes_active_lockouts = 0
+    try:
+        from axes.models import AccessAttempt
+        limit = int(getattr(settings, "AXES_FAILURE_LIMIT", 4))
+        axes_active_lockouts = AccessAttempt.objects.filter(failures_since_start__gte=limit).count()
+    except Exception:
+        axes_active_lockouts = 0
+
+    total_active_lockouts = int(ddos_shield.get("active_ban_count", 0)) + guard_active_bans + axes_active_lockouts
+
     return {
         "client_ip": client_ip,
         "django_version": django.get_version(),
@@ -614,6 +642,34 @@ def _collect_security_and_audit(request) -> dict:
         "active_sessions": active_sessions,
         "axes_logs": axes_logs[:12],
         "recent_analyses": recent_analyses,
+        "ddos_shield": ddos_shield,
+        "guard_active_bans": guard_active_bans,
+        "axes_active_lockouts": axes_active_lockouts,
+        "total_active_lockouts": total_active_lockouts,
+    }
+
+
+def _clear_all_local_lockouts() -> dict:
+    ddos_cleared = reset_ddos_shield_state(clear_shared_file=True)
+    guard_cleared = 0
+    try:
+        with connection.cursor() as cur:
+            cur.execute("DELETE FROM sports_login_guard")
+            if cur.rowcount and cur.rowcount > 0:
+                guard_cleared = int(cur.rowcount)
+    except Exception:
+        pass
+    axes_cleared = 0
+    try:
+        from axes.models import AccessAttempt
+        axes_cleared, _ = AccessAttempt.objects.all().delete()
+    except Exception:
+        pass
+    return {
+        "ok": True,
+        "ddos_cleared": ddos_cleared,
+        "guard_cleared": guard_cleared,
+        "axes_cleared": int(axes_cleared or 0),
     }
 
 
@@ -629,6 +685,25 @@ def ops_studio_node_api(request):
         qs = Session.objects.exclude(session_key=keep_key) if keep_key else Session.objects.all()
         deleted_cnt, _ = qs.delete()
         return JsonResponse({"ok": True, "revoked": deleted_cnt})
+
+    if mode == "clear_lockouts" and request.method == "POST":
+        return JsonResponse(_clear_all_local_lockouts())
+
+    if mode == "sync_user_password_hash" and request.method == "POST":
+        try:
+            body = json.loads(request.body.decode("utf-8") or "{}")
+            from .management.commands.rotate_admin_password import apply_encoded_password_hash
+            res = apply_encoded_password_hash(
+                username=(body.get("username") or "joe").strip(),
+                encoded_hash=(body.get("encoded_hash") or "").strip(),
+                ensure_admin=True,
+                keep_session_key=(body.get("keep_session_key") or "").strip() or None,
+                revoke_sessions=True,
+                clear_lockouts=True,
+            )
+            return JsonResponse({"ok": True, **res})
+        except Exception as exc:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
 
     if mode == "set_vsin_paused" and request.method == "POST":
         try:
@@ -888,6 +963,85 @@ def ops_dashboard(request):
                         s.delete()
                 messages.success(request, f"Revoked session {target_prefix}…")
             return redirect("ops_dashboard")
+        elif action == "clear_lockouts_and_ddos_bans" and is_admin_user(request.user):
+            local_res = _clear_all_local_lockouts()
+            studio_note = ""
+            if not _is_mac_studio():
+                s_res = _post_to_studio_tunnel({"mode": "clear_lockouts"}, body={}, timeout=5.0)
+                if s_res and s_res.get("ok"):
+                    studio_note = " (and synced on Mac Studio)"
+            messages.success(
+                request,
+                f"Cleared active lockouts{studio_note}: {local_res['ddos_cleared']} edge IP ban(s), "
+                f"{local_res['guard_cleared']} auth guard record(s), and {local_res['axes_cleared']} Axes lockout(s).",
+            )
+            return redirect("ops_dashboard")
+        elif action == "rotate_joe_password" and request.user.is_superuser:
+            if not request.session.session_key:
+                request.session.save()
+            current_key = request.session.session_key
+            from .management.commands.rotate_admin_password import rotate_user_password
+            rot = rotate_user_password(
+                username="joe",
+                length=36,
+                ensure_admin=True,
+                create_if_missing=True,
+                keep_session_key=current_key,
+                revoke_sessions=True,
+                clear_lockouts=True,
+            )
+            User = get_user_model()
+            joe_user = User.objects.filter(username__iexact="joe").first()
+            if joe_user and request.user.pk == joe_user.pk:
+                update_session_auth_hash(request, joe_user)
+
+            sync_note = ""
+            if not _is_mac_studio():
+                s_res = _post_to_studio_tunnel(
+                    {"mode": "sync_user_password_hash"},
+                    body={
+                        "username": rot["username"],
+                        "encoded_hash": rot["encoded_hash"],
+                        "keep_session_key": current_key,
+                    },
+                    timeout=5.0,
+                )
+                if s_res and s_res.get("ok"):
+                    sync_note = ", synced hash to Mac Studio"
+                else:
+                    sync_note = ", local updated (Mac Studio tunnel unreachable — run ./rotate_joe_password.sh on Mac Studio)"
+
+            one_time_rotated_secret = {
+                "username": rot["username"],
+                "password": rot["password"],
+                "entropy_bits": rot["entropy_bits"],
+                "sync_note": sync_note,
+            }
+            messages.success(
+                request,
+                f"Rotated '{rot['username']}' to a fresh 36-char (~{rot['entropy_bits']}-bit) password "
+                f"and revoked {rot['revoked_sessions']} stale session(s){sync_note}.",
+            )
+            # Render directly without redirecting so the one-time secret never enters session storage
+            if _is_mac_studio():
+                studio_data = _collect_local_studio_status()
+            else:
+                studio_data = _fetch_from_studio_tunnel({"mode": "status"}) or {"ok": False, "agents": [], "scraper_logs": []}
+            context = {
+                "raw_is_admin": True,
+                "show_betsy_picks": is_betsy_picks_visible(),
+                "user_role": "Admin",
+                "is_mac_local": _is_mac_studio(),
+                "studio": studio_data,
+                "lightsail_services": _collect_lightsail_or_local_services(),
+                "security": _collect_security_and_audit(request),
+                "all_log_choices": [{"key": k, "title": t, "node": n} for k, t, _, n in SCRAPER_LOGS_CATALOG],
+                "initial_log_key": request.GET.get("log") or "web_stdout",
+                "one_time_rotated_secret": one_time_rotated_secret,
+            }
+            resp = render(request, "sports/ops_console.html", context)
+            resp["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+            return resp
         elif action in ("force_vsin_unpause", "refresh_dk_circa_now", "set_vsin_paused") and is_admin_user(request.user):
             want_paused = (action == "set_vsin_paused")
             want_refresh = action in ("force_vsin_unpause", "refresh_dk_circa_now")

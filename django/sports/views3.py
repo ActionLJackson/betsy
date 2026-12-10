@@ -135,7 +135,7 @@ def clamp_int(value, default, min_val=None, max_val=None):
 
 
 def signup(request):
-    from .middleware import is_reserved_username
+    from .middleware import is_reserved_username, record_intelligent_login_failure
     if request.user.is_authenticated:
         if is_public_paid_request(request):
             return redirect("betsy_picks")
@@ -144,6 +144,9 @@ def signup(request):
         form = UserCreationForm(request.POST)
         raw_username = (request.POST.get("username") or "").strip()
         if is_reserved_username(raw_username):
+            request._betsy_guard_result = record_intelligent_login_failure(
+                request, attempted_username=raw_username, path=request.path
+            )
             form.add_error("username", "This username is reserved and cannot be registered.")
         elif form.is_valid():
             user = form.save()
@@ -363,6 +366,19 @@ def reset_password(request):
         ).order_by("-created_at").first()
 
         if not reset_obj or not reset_obj.is_valid():
+            from .middleware import record_intelligent_login_failure
+            request._betsy_guard_result = record_intelligent_login_failure(
+                request, attempted_username=user.username, path=request.path
+            )
+            bad_tries = int(request.session.get("reset_failed_attempts") or 0) + 1
+            request.session["reset_failed_attempts"] = bad_tries
+            if bad_tries >= 4:
+                PasswordResetCode.objects.filter(user=user, is_used=False).update(is_used=True)
+                request.session.pop("reset_user_id", None)
+                request.session.pop("reset_code_id", None)
+                request.session.pop("reset_failed_attempts", None)
+                messages.error(request, "Too many invalid verification code attempts. Please request a new code.")
+                return redirect("forgot_password")
             error = "Invalid or expired 6-digit verification code. Please check and try again."
         elif not new_password:
             error = "Please enter a new password."
@@ -381,6 +397,7 @@ def reset_password(request):
             request.session.pop("reset_code_id", None)
             request.session.pop("reset_demo_code", None)
             request.session.pop("reset_delivery", None)
+            request.session.pop("reset_failed_attempts", None)
 
             messages.success(request, "Your password has been successfully reset! Please sign in with your new password.")
             return redirect("login")

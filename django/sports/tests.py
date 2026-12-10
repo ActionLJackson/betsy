@@ -8536,6 +8536,237 @@ class CompositeScorePickPipelineTests(TestCase):
         mock_queue.assert_called_once_with(snap_mock, vip_u)
 
 
+class DDoSQuickLockoutAndHighEntropyPasswordTests(TestCase):
+    def setUp(self):
+        from django.db import connection
+        from sports.middleware import reset_ddos_shield_state
+        from axes.models import AccessAttempt
+
+        reset_ddos_shield_state(clear_shared_file=True)
+        AccessAttempt.objects.all().delete()
+        try:
+            with connection.cursor() as cur:
+                cur.execute("DELETE FROM sports_login_guard")
+        except Exception:
+            pass
+
+    def tearDown(self):
+        from sports.middleware import reset_ddos_shield_state
+        reset_ddos_shield_state(clear_shared_file=True)
+
+    def test_high_entropy_password_rotation_for_joe_revokes_sessions_and_clears_lockouts(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from django.contrib.sessions.models import Session
+        from axes.models import AccessAttempt
+        from sports.management.commands.rotate_admin_password import (
+            calculate_entropy_bits,
+            generate_high_entropy_password,
+            rotate_user_password,
+        )
+
+        joe = User.objects.create_superuser(username="joe", email="joe@example.com", password="OldWeakPassword1!")
+
+        # Create a logged-in session for joe that must be invalidated upon password rotation
+        other_client = Client()
+        other_client.force_login(joe)
+        old_sess_key = other_client.session.session_key
+        self.assertTrue(Session.objects.filter(session_key=old_sess_key).exists())
+
+        # Simulate an active Axes lockout row on joe
+        AccessAttempt.objects.create(username="joe", ip_address="203.0.113.77", failures_since_start=5)
+
+        pw = generate_high_entropy_password(length=36, user=joe)
+        self.assertEqual(len(pw), 36)
+        self.assertGreaterEqual(calculate_entropy_bits(pw), 210.0)
+
+        res = rotate_user_password(username="joe", length=36)
+        joe.refresh_from_db()
+        self.assertFalse(joe.check_password("OldWeakPassword1!"))
+        self.assertTrue(joe.check_password(res["password"]))
+        self.assertGreaterEqual(res["entropy_bits"], 210.0)
+        self.assertTrue(joe.is_superuser)
+        self.assertTrue(joe.is_staff)
+        self.assertEqual(joe.profile.role, "ADMIN")
+        self.assertFalse(Session.objects.filter(session_key=old_sess_key).exists())
+        self.assertEqual(AccessAttempt.objects.filter(username="joe").count(), 0)
+
+        # Also test CLI management command with --apply-hash-stdin
+        out = StringIO()
+        new_pw_2 = generate_high_entropy_password(length=38, user=joe)
+        with patch("sys.stdin", StringIO(new_pw_2)):
+            call_command("rotate_admin_password", "--username", "joe", "--stdin", "--quiet-secret", stdout=out)
+        joe.refresh_from_db()
+        self.assertTrue(joe.check_password(new_pw_2))
+        self.assertNotIn(new_pw_2, out.getvalue())
+
+    def test_quick_lockout_blocks_attacker_ip_without_dos_locking_joe_from_legitimate_ip(self):
+        from sports.management.commands.rotate_admin_password import rotate_user_password
+
+        User.objects.create_superuser(username="joe", email="joe@example.com", password="InitialPassword123!")
+        rot = rotate_user_password(username="joe", length=36)
+        real_pw = rot["password"]
+
+        attacker_client = Client()
+        attacker_headers = {"HTTP_CF_CONNECTING_IP": "203.0.113.99", "HTTP_USER_AGENT": "Mozilla/5.0 Attacker"}
+
+        # Reserved admin username 'joe' carries +2 risk points per failure -> 3rd bad try hits 6 >= 5 -> quick 5m lockout!
+        r1 = attacker_client.post("/accounts/login/", {"username": "joe", "password": "wrong1"}, **attacker_headers)
+        self.assertNotEqual(r1.status_code, 429)
+        r2 = attacker_client.post("/accounts/login/", {"username": "joe", "password": "wrong2"}, **attacker_headers)
+        self.assertNotEqual(r2.status_code, 429)
+        r3 = attacker_client.post("/accounts/login/", {"username": "joe", "password": "wrong3"}, **attacker_headers)
+        self.assertEqual(r3.status_code, 429)
+        retry_s = int(r3["Retry-After"])
+        # Quick lockout period must be ~5 minutes (<= 300s), NOT 30m / 4h / 7d!
+        self.assertLessEqual(retry_s, 300)
+        self.assertGreaterEqual(retry_s, 240)
+
+        # CRITICAL ANTI-DOS CHECK: Joe logging in from his legitimate IP MUST still succeed immediately!
+        joe_client = Client()
+        joe_headers = {"HTTP_CF_CONNECTING_IP": "198.51.100.10", "HTTP_USER_AGENT": "Mozilla/5.0 (Macintosh; Mac OS X)"}
+        r_joe = joe_client.post("/accounts/login/", {"username": "joe", "password": real_pw}, **joe_headers)
+        self.assertEqual(r_joe.status_code, 302)
+        self.assertIn("_auth_user_id", joe_client.session)
+
+    def test_cookie_stripping_and_ua_rotating_bot_over_ipv6_64_still_triggers_quick_lockout(self):
+        User.objects.create_superuser(username="joe", email="joe@example.com", password="StrongAdminPassword!234")
+
+        # Attacker uses fresh cookieless clients, rotating BOTH User-Agent AND IPv6 host bits inside 2001:db8:cafe:42::/64
+        for idx in (1, 2):
+            bot = Client()
+            resp = bot.post(
+                "/accounts/login/",
+                {"username": "joe", "password": f"bad-{idx}"},
+                HTTP_CF_CONNECTING_IP=f"2001:db8:cafe:42::{idx}",
+                HTTP_USER_AGENT=f"RotatingBot/{idx}.0",
+            )
+            self.assertNotEqual(resp.status_code, 429)
+
+        bot3 = Client()
+        resp3 = bot3.post(
+            "/accounts/login/",
+            {"username": "joe", "password": "bad-3"},
+            HTTP_CF_CONNECTING_IP="2001:db8:cafe:42::9999",
+            HTTP_USER_AGENT="RotatingBot/3.0",
+        )
+        self.assertEqual(resp3.status_code, 429)
+
+    def test_ddos_shield_blocks_scanner_probes_oversized_payloads_and_http_floods_before_db(self):
+        from sports.middleware import DDOS_ANON_BURST_10S, get_ddos_shield_snapshot
+
+        # 1. Oversized auth POST (> 32 KB) rejected immediately with HTTP 413
+        c_big = Client()
+        big_resp = c_big.post(
+            "/accounts/login/",
+            data="username=joe&password=" + ("A" * 40000),
+            content_type="application/x-www-form-urlencoded",
+            HTTP_CF_CONNECTING_IP="198.51.100.50",
+        )
+        self.assertEqual(big_resp.status_code, 413)
+
+        # 2. Exploit / scanner probe (/.env, /wp-login.php) triggers instant quick IP lockout (HTTP 429)
+        c_scan = Client()
+        scan_resp = c_scan.get("/.env", HTTP_CF_CONNECTING_IP="203.0.113.200", HTTP_USER_AGENT="curl/8.4.0")
+        self.assertEqual(scan_resp.status_code, 429)
+        # Subsequent request from that banned scanner IP to /accounts/login/ is dropped immediately at edge
+        follow_resp = c_scan.get("/accounts/login/", HTTP_CF_CONNECTING_IP="203.0.113.200", HTTP_USER_AGENT="Mozilla/5.0")
+        self.assertEqual(follow_resp.status_code, 429)
+
+        # 3. Anonymous HTTP burst flood (> DDOS_ANON_BURST_10S requests in 10s) triggers quick lockout
+        c_flood = Client()
+        last_status = 200
+        for _ in range(DDOS_ANON_BURST_10S + 2):
+            r = c_flood.get("/accounts/login/", HTTP_CF_CONNECTING_IP="203.0.113.211", HTTP_USER_AGENT="python-requests/2.31")
+            last_status = r.status_code
+        self.assertEqual(last_status, 429)
+        snap = get_ddos_shield_snapshot()
+        self.assertGreaterEqual(snap["active_ban_count"], 2)
+
+    def test_ddos_auth_post_burst_and_distributed_username_pbkdf2_shield(self):
+        from sports.middleware import DDOS_AUTH_POST_BURST_15S, DDOS_DISTRIBUTED_USER_POST_30S
+
+        # 1. Single-IP rapid auth POST burst (>5 POSTs in 15s across distinct non-admin usernames)
+        c_burst = Client()
+        statuses = []
+        for i in range(DDOS_AUTH_POST_BURST_15S + 2):
+            r = c_burst.post(
+                "/accounts/login/",
+                {"username": f"regularuser{i}", "password": "pw"},
+                HTTP_CF_CONNECTING_IP="203.0.113.155",
+                HTTP_USER_AGENT="curl/8.0",
+            )
+            statuses.append(r.status_code)
+        self.assertEqual(statuses[-1], 429)
+
+        # 2. Multi-IP distributed botnet hammering 'joe' across 15 distinct IPs in <30s gets short-circuited before PBKDF2
+        dist_statuses = []
+        for idx in range(DDOS_DISTRIBUTED_USER_POST_30S + 2):
+            c_bot = Client()
+            r = c_bot.post(
+                "/accounts/login/",
+                {"username": "joe", "password": "botnet-spray-attempt"},
+                HTTP_CF_CONNECTING_IP=f"192.0.2.{idx + 10}",
+                HTTP_USER_AGENT="Mozilla/5.0 BotnetNode",
+            )
+            dist_statuses.append(r.status_code)
+        self.assertEqual(dist_statuses[-1], 429)
+
+    def test_reset_password_otp_bruteforce_invalidates_code_after_four_bad_guesses(self):
+        from .models import PasswordResetCode
+
+        u = User.objects.create_user(username="otpuser", email="otp@example.com", password="OldPassword123!")
+        resp = self.client.post(reverse("forgot_password"), {"identifier": "otp@example.com", "delivery_method": "email"})
+        self.assertEqual(resp.status_code, 302)
+
+        code_obj = PasswordResetCode.objects.filter(user=u, is_used=False).first()
+        self.assertIsNotNone(code_obj)
+
+        for attempt in range(4):
+            bad_resp = self.client.post(
+                reverse("reset_password"),
+                {"code": "000000", "new_password": "NewPassword123!", "confirm_password": "NewPassword123!"},
+            )
+            if attempt < 3:
+                self.assertEqual(bad_resp.status_code, 200)
+            else:
+                self.assertEqual(bad_resp.status_code, 302)
+
+        code_obj.refresh_from_db()
+        self.assertTrue(code_obj.is_used)
+
+    @patch("sports.ops_console._is_mac_studio", return_value=True)
+    def test_ops_dashboard_one_click_rotate_joe_password_and_clear_lockouts(self, _mock_mac):
+        from .models import UserProfile
+
+        joe = User.objects.create_superuser(username="joe", email="joe@example.com", password="BeforeRotatePassword1!")
+        UserProfile.objects.update_or_create(user=joe, defaults={"role": "ADMIN"})
+        self.client.force_login(joe)
+
+        # Trigger a DDoS ban on an external attacker IP
+        attacker = Client()
+        attacker.get("/.env", HTTP_CF_CONNECTING_IP="203.0.113.88")
+
+        # 1. Rotate joe's password via /betsy/ops/ while signed in as joe
+        rot_resp = self.client.post(reverse("ops_dashboard"), {"action": "rotate_joe_password"})
+        self.assertEqual(rot_resp.status_code, 200)
+        self.assertEqual(rot_resp["Cache-Control"], "no-store, no-cache, must-revalidate, private")
+        html = rot_resp.content.decode("utf-8")
+        self.assertIn("One-Time High-Entropy Password Generated", html)
+
+        joe.refresh_from_db()
+        self.assertFalse(joe.check_password("BeforeRotatePassword1!"))
+        # Current session for joe must remain authenticated!
+        chk_resp = self.client.get(reverse("ops_dashboard"))
+        self.assertEqual(chk_resp.status_code, 200)
+
+        # 2. Clear active lockouts & DDoS bans via /betsy/ops/
+        clr_resp = self.client.post(reverse("ops_dashboard"), {"action": "clear_lockouts_and_ddos_bans"})
+        self.assertEqual(clr_resp.status_code, 302)
+        from sports.middleware import get_ddos_shield_snapshot
+        self.assertEqual(get_ddos_shield_snapshot()["active_ban_count"], 0)
+
+
 
 
 

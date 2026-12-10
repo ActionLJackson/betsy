@@ -1,8 +1,17 @@
-import hashlib
-import logging
-import secrets
-import threading
+from collections import OrderedDict, deque
 from datetime import datetime, timedelta
+import hashlib
+import ipaddress
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import secrets
+import tempfile
+import threading
+import time
+import urllib.parse
 
 from django.contrib.auth.signals import user_logged_in, user_login_failed
 from django.core import signing
@@ -31,24 +40,158 @@ RESERVED_ADMIN_USERNAMES = frozenset({
 CLIENT_ID_COOKIE_NAME = "betsy_cid"
 CLIENT_ID_COOKIE_SALT = "betsy.login.guard.cid.v1"
 CLIENT_ID_COOKIE_MAX_AGE = 60 * 60 * 24 * 30  # 30 days
-GUARD_FAILURE_DECAY_WINDOW = timedelta(minutes=60)
+GUARD_FAILURE_DECAY_WINDOW = timedelta(minutes=15)
 GUARD_PROTECTED_PATHS = frozenset({
     "/accounts/login/",
     "/admin/login/",
     "/forgot-password/",
     "/accounts/forgot-password/",
+    "/betsy/forgot-password/",
+    "/reset-password/",
+    "/accounts/reset-password/",
+    "/betsy/reset-password/",
+    "/signup/",
+    "/accounts/signup/",
+    "/betsy/signup/",
+    "/accounts/password_reset/",
 })
 
-# Intelligent escalating ban tiers triggered starting at 5 error points (non-IP based)
+# Quick lockout tiers (5m initial lockout for fast protection & quick legitimate recovery,
+# escalating per-client/per-IP only if an attacker keeps hammering while locked out):
 INTELLIGENT_BAN_TIERS = (
-    (20, timedelta(days=7), 4),
-    (15, timedelta(hours=24), 3),
-    (10, timedelta(hours=4), 2),
-    (5, timedelta(minutes=30), 1),
+    (25, timedelta(hours=4), 4),
+    (15, timedelta(minutes=60), 3),
+    (9, timedelta(minutes=15), 2),
+    (5, timedelta(minutes=5), 1),
+)
+
+# ---------------------------------------------------------------------------
+# Early-Stage Zero-DB Edge DDoS & Burst Flood Shield Configuration
+# ---------------------------------------------------------------------------
+DDOS_QUICK_LOCKOUT_SECONDS = int(os.environ.get("BETSY_QUICK_LOCKOUT_SECONDS", "300"))      # 5 min default quick lockout
+DDOS_SHORT_COOLDOWN_SECONDS = int(os.environ.get("BETSY_SHORT_COOLDOWN_SECONDS", "180"))    # 3 min burst cooldown
+DDOS_AUTH_USER_COOLDOWN_SECONDS = int(os.environ.get("BETSY_USER_COOLDOWN_SECONDS", "120")) # 2 min signed-in burst cooldown
+
+DDOS_AUTH_POST_BURST_15S = int(os.environ.get("BETSY_DDOS_AUTH_BURST_15S", "5"))
+DDOS_AUTH_POST_SUSTAINED_60S = int(os.environ.get("BETSY_DDOS_AUTH_SUSTAINED_60S", "10"))
+DDOS_DISTRIBUTED_USER_POST_30S = int(os.environ.get("BETSY_DDOS_USER_FLOOD_30S", "12"))
+
+DDOS_ANON_BURST_10S = int(os.environ.get("BETSY_DDOS_ANON_BURST_10S", "30"))
+DDOS_ANON_SUSTAINED_60S = int(os.environ.get("BETSY_DDOS_ANON_SUSTAINED_60S", "90"))
+
+DDOS_AUTH_USER_BURST_10S = int(os.environ.get("BETSY_DDOS_USER_BURST_10S", "80"))
+DDOS_AUTH_USER_SUSTAINED_60S = int(os.environ.get("BETSY_DDOS_USER_SUSTAINED_60S", "240"))
+
+DDOS_HEAVY_ENDPOINT_60S = int(os.environ.get("BETSY_DDOS_HEAVY_60S", "15"))
+DDOS_HEAVY_ANON_POST_60S = int(os.environ.get("BETSY_DDOS_HEAVY_ANON_POST_60S", "2"))
+
+DDOS_SURGE_ANON_10S_THRESHOLD = int(os.environ.get("BETSY_DDOS_SURGE_ANON_10S", "500"))
+DDOS_SURGE_DURATION_SECONDS = int(os.environ.get("BETSY_DDOS_SURGE_DURATION_S", "60"))
+DDOS_SURGE_COOKIELESS_BURST_10S = int(os.environ.get("BETSY_DDOS_SURGE_BURST_10S", "6"))
+
+DDOS_MAX_BODY_BYTES = int(os.environ.get("BETSY_MAX_BODY_BYTES", str(2 * 1024 * 1024)))
+DDOS_MAX_AUTH_BODY_BYTES = int(os.environ.get("BETSY_MAX_AUTH_BODY_BYTES", "32768"))
+DDOS_MAX_TRACKED_KEYS = 10000
+
+SCANNER_TRAP_PREFIXES = (
+    "/.env",
+    "/.git",
+    "/.aws",
+    "/wp-admin",
+    "/wp-login.php",
+    "/wp-includes",
+    "/xmlrpc.php",
+    "/phpmyadmin",
+    "/pma/",
+    "/vendor/phpunit",
+    "/cgi-bin/",
+    "/boaform/",
+    "/actuator/",
+    "/HNAP1",
+)
+
+HEAVY_COMPUTE_PATH_TOKENS = (
+    "/run-model/",
+    "/run-live-in-play/",
+    "/ai-grade-good-candidates/",
+    "/continue-conversation/",
+    "/gemini-chat/",
+    "/regenerate-summary/",
+    "/refresh-data/",
+    "/vsin/refresh/",
+    "/scores/refresh/",
+    "/props/sync-dk/",
+    "/similar-games/",
+    "/search-matching-data/",
+    "/pattern-compare/",
+    "/ask-antigravity/",
+)
+
+BOT_PLAIN_UA_TOKENS = (
+    "curl/",
+    "python-requests",
+    "python-urllib",
+    "httpx/",
+    "aiohttp/",
+    "go-http-client",
+    "scrapy",
+    "wget/",
+    "libwww-perl",
+    "masscan",
+    "nmap",
+    "zgrab",
+    "nuclei",
+    "nikto",
+    "sqlmap",
 )
 
 _GUARD_TABLE_READY = False
 _GUARD_TABLE_LOCK = threading.Lock()
+
+# Process-local O(1) DDoS & Quick-Lockout structures (zero database queries)
+_DDOS_LOCK = threading.Lock()
+_DDOS_IP_WINDOWS: "OrderedDict[str, deque]" = OrderedDict()
+_DDOS_AUTH_POST_WINDOWS: "OrderedDict[str, deque]" = OrderedDict()
+_DDOS_HEAVY_WINDOWS: "OrderedDict[str, deque]" = OrderedDict()
+_DDOS_TARGET_USER_WINDOWS: "OrderedDict[str, deque]" = OrderedDict()
+_DDOS_ACTIVE_BANS: "OrderedDict[str, dict]" = OrderedDict()  # key -> {"until": float, "strikes": int, "reason": str, "logged": bool}
+_DDOS_GLOBAL_ANON_10S: deque = deque()
+_DDOS_SURGE_UNTIL: float = 0.0
+_DDOS_BLOCKED_TOTAL: int = 0
+
+_SHARED_BAN_FILE = (
+    Path("/dev/shm/betsy_ddos_bans.json")
+    if os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK)
+    else Path(tempfile.gettempdir()) / "betsy_ddos_bans.json"
+)
+_SHARED_BAN_LAST_SYNC: float = 0.0
+_SHARED_BAN_LAST_MTIME: float = 0.0
+
+
+def normalize_auth_path(path: str) -> str:
+    stripped = (path or "").strip()
+    if not stripped or stripped == "/":
+        return "/"
+    core = stripped.strip("/").lower()
+    return f"/{core}/" if core else "/"
+
+
+def is_auth_protected_path(path: str) -> bool:
+    return normalize_auth_path(path) in GUARD_PROTECTED_PATHS
+
+
+def is_heavy_compute_path(path: str, method: str = "GET") -> bool:
+    low = (path or "").lower()
+    if any(tok in low for tok in HEAVY_COMPUTE_PATH_TOKENS):
+        return True
+    if method == "POST" and low.endswith("/run/") and "/api/" in low:
+        return True
+    return False
+
+
+def is_scanner_trap_path(path: str) -> bool:
+    low = (path or "").lower()
+    return any(low.startswith(prefix.lower()) for prefix in SCANNER_TRAP_PREFIXES)
 
 
 def is_reserved_username(username: str) -> bool:
@@ -63,13 +206,291 @@ def is_reserved_username(username: str) -> bool:
     return False
 
 
-def _ensure_login_guard_table() -> bool:
-    """Idempotently creates the non-IP login guard table in PostgreSQL or SQLite."""
+def get_axes_client_ip(request):
+    """
+    Resolve real client IP address behind Cloudflare Tunnel / reverse proxies.
+    Checks HTTP_CF_CONNECTING_IP first (set authoritatively by Cloudflare edge),
+    then HTTP_TRUE_CLIENT_IP, HTTP_X_FORWARDED_FOR, and REMOTE_ADDR.
+    """
+    if request is None or not hasattr(request, "META"):
+        return None
+    cf_ip = (request.META.get("HTTP_CF_CONNECTING_IP") or "").strip()
+    if cf_ip:
+        return cf_ip.split(",")[0].strip()
+    true_ip = (request.META.get("HTTP_TRUE_CLIENT_IP") or "").strip()
+    if true_ip:
+        return true_ip.split(",")[0].strip()
+    xff = (request.META.get("HTTP_X_FORWARDED_FOR") or "").strip()
+    if xff:
+        return xff.split(",")[0].strip()
+    return (request.META.get("REMOTE_ADDR") or "").strip() or None
+
+
+def normalize_client_ip_bucket(ip_str: str | None) -> str | None:
+    """
+    Normalizes an IP address into a canonical rate-limit bucket:
+      - IPv4 -> 'ip4:a.b.c.d'
+      - IPv6 -> 'ip6:xxxx:xxxx:xxxx:xxxx::/64' (defeats IPv6 /64 address-rotation floods)
+    """
+    raw = (ip_str or "").strip()
+    if not raw:
+        return None
+    # Strip optional :port on IPv4 literals
+    if raw.count(":") == 1 and "." in raw:
+        raw = raw.split(":", 1)[0]
+    try:
+        addr = ipaddress.ip_address(raw)
+        if isinstance(addr, ipaddress.IPv6Address):
+            if addr.ipv4_mapped:
+                return f"ip4:{addr.ipv4_mapped}"
+            net64 = ipaddress.IPv6Network((addr, 64), strict=False)
+            return f"ip6:{net64.network_address}/64"
+        return f"ip4:{addr}"
+    except ValueError:
+        return f"ipraw:{raw[:64]}"
+
+
+def is_trusted_internal_loopback(request) -> bool:
+    """
+    Returns True ONLY for genuine local loopback requests (e.g. betsy_web_watchdog.py,
+    betsy_watchdog.py, Mac Studio reverse-tunnel ops node, or Django test client without
+    proxy headers). Requests arriving through cloudflared carry HTTP_CF_CONNECTING_IP
+    and/or HTTP_X_FORWARDED_FOR and are NOT exempt.
+    """
+    if request is None or not hasattr(request, "META"):
+        return False
+    if (request.META.get("HTTP_CF_CONNECTING_IP") or "").strip():
+        return False
+    if (request.META.get("HTTP_TRUE_CLIENT_IP") or "").strip():
+        return False
+    if (request.META.get("HTTP_X_FORWARDED_FOR") or "").strip():
+        return False
+    remote = (request.META.get("REMOTE_ADDR") or "").strip().lower()
+    return remote in {"127.0.0.1", "::1", "localhost", ""}
+
+
+def _lru_touch_window(store: "OrderedDict[str, deque]", key: str, now_ts: float, max_window_s: float) -> deque:
+    dq = store.get(key)
+    if dq is not None:
+        store.move_to_end(key)
+    else:
+        if len(store) >= DDOS_MAX_TRACKED_KEYS:
+            store.popitem(last=False)
+        dq = deque()
+        store[key] = dq
+    cutoff = now_ts - max_window_s
+    while dq and dq[0] <= cutoff:
+        dq.popleft()
+    return dq
+
+
+def _count_since(dq: deque, cutoff: float) -> int:
+    if not dq:
+        return 0
+    # Fast count from right since timestamps are monotonic
+    cnt = 0
+    for ts in reversed(dq):
+        if ts > cutoff:
+            cnt += 1
+        else:
+            break
+    return cnt
+
+
+def _sync_shared_bans_locked(now_ts: float, force_write: bool = False) -> None:
+    """
+    Synchronizes active DDoS IP/client bans across multi-worker Gunicorn processes via
+    an atomic tmpfs JSON file (/dev/shm/betsy_ddos_bans.json) with zero DB queries.
+    """
+    global _SHARED_BAN_LAST_SYNC, _SHARED_BAN_LAST_MTIME
+    if not force_write and (now_ts - _SHARED_BAN_LAST_SYNC) < 1.0:
+        return
+    _SHARED_BAN_LAST_SYNC = now_ts
+
+    # Purge expired local bans
+    expired = [k for k, v in _DDOS_ACTIVE_BANS.items() if v.get("until", 0) <= now_ts]
+    for k in expired:
+        _DDOS_ACTIVE_BANS.pop(k, None)
+
+    try:
+        if _SHARED_BAN_FILE.exists():
+            st_mtime = _SHARED_BAN_FILE.stat().st_mtime
+            if force_write or st_mtime > _SHARED_BAN_LAST_MTIME:
+                raw = _SHARED_BAN_FILE.read_text(encoding="utf-8")
+                shared = json.loads(raw) if raw else {}
+                if isinstance(shared, dict):
+                    for k, entry in shared.items():
+                        if not isinstance(entry, dict):
+                            continue
+                        until = float(entry.get("until") or 0)
+                        if until > now_ts:
+                            cur = _DDOS_ACTIVE_BANS.get(k)
+                            if cur is None or until > cur.get("until", 0):
+                                if len(_DDOS_ACTIVE_BANS) >= DDOS_MAX_TRACKED_KEYS:
+                                    _DDOS_ACTIVE_BANS.popitem(last=False)
+                                _DDOS_ACTIVE_BANS[k] = {
+                                    "until": until,
+                                    "strikes": max(int(entry.get("strikes") or 1), int((cur or {}).get("strikes") or 0)),
+                                    "reason": str(entry.get("reason") or "ddos_rate_limit")[:64],
+                                    "logged": True,
+                                }
+                _SHARED_BAN_LAST_MTIME = st_mtime
+    except Exception:
+        pass
+
+    if force_write:
+        try:
+            serializable = {
+                k: {
+                    "until": round(v["until"], 2),
+                    "strikes": v.get("strikes", 1),
+                    "reason": v.get("reason", "ddos_rate_limit"),
+                }
+                for k, v in list(_DDOS_ACTIVE_BANS.items())[-2000:]
+                if v.get("until", 0) > now_ts
+            }
+            tmp_path = _SHARED_BAN_FILE.with_suffix(f".tmp.{os.getpid()}")
+            tmp_path.write_text(json.dumps(serializable), encoding="utf-8")
+            os.replace(tmp_path, _SHARED_BAN_FILE)
+            _SHARED_BAN_LAST_MTIME = _SHARED_BAN_FILE.stat().st_mtime
+        except Exception:
+            pass
+
+
+def _activate_ddos_ban_locked(key: str, now_ts: float, base_seconds: int, reason: str) -> tuple[int, int]:
+    """
+    Sets or escalates an in-memory + cross-worker DDoS lockout on `key`.
+    Initial lockout uses the configured quick lockout duration (e.g., 3-5 minutes),
+    escalating smoothly if an attacking IP keeps flooding while banned.
+    Returns (retry_after_seconds, strikes).
+    """
+    existing = _DDOS_ACTIVE_BANS.get(key)
+    strikes = int(existing.get("strikes", 0)) + 1 if existing else 1
+    if strikes <= 1:
+        dur = base_seconds
+    elif strikes == 2:
+        dur = min(1800, base_seconds * 2)
+    elif strikes == 3:
+        dur = min(3600, base_seconds * 4)
+    else:
+        dur = min(7200, base_seconds * 8)
+
+    candidate_until = now_ts + max(30, int(dur))
+    prev_until = float(existing.get("until", 0)) if existing else 0.0
+    final_until = max(prev_until, candidate_until)
+
+    if key in _DDOS_ACTIVE_BANS:
+        _DDOS_ACTIVE_BANS.move_to_end(key)
+    elif len(_DDOS_ACTIVE_BANS) >= DDOS_MAX_TRACKED_KEYS:
+        _DDOS_ACTIVE_BANS.popitem(last=False)
+
+    already_logged = bool(existing and existing.get("logged") and prev_until > now_ts)
+    _DDOS_ACTIVE_BANS[key] = {
+        "until": final_until,
+        "strikes": strikes,
+        "reason": reason[:64],
+        "logged": True,
+    }
+    _sync_shared_bans_locked(now_ts, force_write=True)
+
+    retry_after = max(1, int(final_until - now_ts))
+    if not already_logged:
+        security_log.warning(
+            "[DDOS-SHIELD] Quick lockout activated key=%s reason=%s strikes=%s retry_s=%s",
+            key,
+            reason,
+            strikes,
+            retry_after,
+        )
+        print(
+            f"[DDOS-SHIELD] Quick lockout activated key={key} reason={reason} strikes={strikes} retry={retry_after}s",
+            flush=True,
+        )
+    return retry_after, strikes
+
+
+def clear_ddos_username_throttle(username: str) -> None:
+    norm = (username or "").strip().lower()
+    if not norm:
+        return
+    with _DDOS_LOCK:
+        _DDOS_TARGET_USER_WINDOWS.pop(norm, None)
+
+
+def clear_ddos_ban_for_ip(ip_str: str | None) -> bool:
+    bucket = normalize_client_ip_bucket(ip_str)
+    if not bucket:
+        return False
+    now_ts = time.time()
+    with _DDOS_LOCK:
+        removed = _DDOS_ACTIVE_BANS.pop(bucket, None) is not None
+        _DDOS_IP_WINDOWS.pop(bucket, None)
+        _DDOS_AUTH_POST_WINDOWS.pop(bucket, None)
+        _DDOS_HEAVY_WINDOWS.pop(bucket, None)
+        if removed:
+            _sync_shared_bans_locked(now_ts, force_write=True)
+        return removed
+
+
+def reset_ddos_shield_state(clear_shared_file: bool = True, keep_ip_buckets: set[str] | None = None) -> int:
+    """Clears active in-memory (and optional shared tmpfs) DDoS bans & sliding windows."""
+    global _DDOS_SURGE_UNTIL
+    now_ts = time.time()
+    with _DDOS_LOCK:
+        cleared_cnt = len(_DDOS_ACTIVE_BANS)
+        _DDOS_ACTIVE_BANS.clear()
+        _DDOS_IP_WINDOWS.clear()
+        _DDOS_AUTH_POST_WINDOWS.clear()
+        _DDOS_HEAVY_WINDOWS.clear()
+        _DDOS_TARGET_USER_WINDOWS.clear()
+        _DDOS_GLOBAL_ANON_10S.clear()
+        _DDOS_SURGE_UNTIL = 0.0
+        if clear_shared_file:
+            try:
+                _SHARED_BAN_FILE.unlink(missing_ok=True)
+            except Exception:
+                _sync_shared_bans_locked(now_ts, force_write=True)
+    return cleared_cnt
+
+
+def get_ddos_shield_snapshot() -> dict:
+    """Returns live telemetry for the /betsy/ops/ security console."""
+    now_ts = time.time()
+    with _DDOS_LOCK:
+        _sync_shared_bans_locked(now_ts, force_write=False)
+        cutoff_10s = now_ts - 10.0
+        while _DDOS_GLOBAL_ANON_10S and _DDOS_GLOBAL_ANON_10S[0] <= cutoff_10s:
+            _DDOS_GLOBAL_ANON_10S.popleft()
+
+        active_bans = []
+        for k, v in reversed(list(_DDOS_ACTIVE_BANS.items())):
+            rem = int(v.get("until", 0) - now_ts)
+            if rem > 0:
+                active_bans.append({
+                    "key": k,
+                    "remaining_s": rem,
+                    "strikes": v.get("strikes", 1),
+                    "reason": v.get("reason", "ddos_rate_limit"),
+                })
+        return {
+            "active_ban_count": len(active_bans),
+            "active_bans": active_bans[:25],
+            "tracked_ips": len(_DDOS_IP_WINDOWS),
+            "anon_req_10s": len(_DDOS_GLOBAL_ANON_10S),
+            "surge_active": _DDOS_SURGE_UNTIL > now_ts,
+            "surge_remaining_s": max(0, int(_DDOS_SURGE_UNTIL - now_ts)),
+            "blocked_total": _DDOS_BLOCKED_TOTAL,
+            "quick_lockout_s": DDOS_QUICK_LOCKOUT_SECONDS,
+        }
+
+
+def _ensure_login_guard_table(force: bool = False) -> bool:
+    """Idempotently creates the login guard table in PostgreSQL or SQLite."""
     global _GUARD_TABLE_READY
-    if _GUARD_TABLE_READY:
+    if _GUARD_TABLE_READY and not force:
         return True
     with _GUARD_TABLE_LOCK:
-        if _GUARD_TABLE_READY:
+        if _GUARD_TABLE_READY and not force:
             return True
         try:
             with connection.cursor() as cur:
@@ -92,6 +513,7 @@ def _ensure_login_guard_table() -> bool:
             _GUARD_TABLE_READY = True
             return True
         except Exception as exc:
+            _GUARD_TABLE_READY = False
             security_log.warning("[SECURITY-GUARD] Could not initialize sports_login_guard: %s", exc)
             return False
 
@@ -110,7 +532,7 @@ def _resolve_ban_tier(failure_score: int):
 
 def _compute_client_fingerprint(request) -> str:
     """
-    Computes a strictly non-IP browser/client header fingerprint used ONLY when a POST
+    Computes a composite browser/client header fingerprint used when a POST
     arrives without a valid signed `betsy_cid` cookie (e.g., curl/scripts/cookie-stripping bots).
     """
     parts = [
@@ -142,7 +564,7 @@ def _extract_signed_client_id(request):
 def _resolve_guard_identity(request):
     """
     Returns (guard_key, key_type, client_token_to_set_or_None).
-    Strictly non-IP: uses cryptographically signed browser token cookie when present,
+    Uses cryptographically signed browser token cookie when present,
     falling back to composite header fingerprint when cookies are stripped/absent.
     """
     existing_token = _extract_signed_client_id(request)
@@ -154,8 +576,21 @@ def _resolve_guard_identity(request):
     return f"fp:{fp}", "cookieless_fp", new_token
 
 
-def _render_lockout_response(request, retry_after_seconds: int = 1800, reason: str = "Too many failed login attempts"):
-    retry_after = max(60, int(retry_after_seconds or 1800))
+def _resolve_ip_guard_key(request) -> str | None:
+    """Returns a guard_key for the client's normalized IPv4 or IPv6 /64 bucket (if external)."""
+    if is_trusted_internal_loopback(request):
+        return None
+    bucket = normalize_client_ip_bucket(get_axes_client_ip(request))
+    return f"ip:{bucket}" if bucket else None
+
+
+def _render_lockout_response(
+    request,
+    retry_after_seconds: int = DDOS_QUICK_LOCKOUT_SECONDS,
+    reason: str = "Too many failed login attempts",
+    compact_for_bots: bool = True,
+):
+    retry_after = max(30, int(retry_after_seconds or DDOS_QUICK_LOCKOUT_SECONDS))
     mins = max(1, (retry_after + 59) // 60)
     if mins >= 120:
         wait_label = f"{mins // 60} hour(s)"
@@ -163,16 +598,30 @@ def _render_lockout_response(request, retry_after_seconds: int = 1800, reason: s
         wait_label = f"{mins} minute(s)"
 
     accept = (request.META.get("HTTP_ACCEPT") or "").lower()
-    if "application/json" in accept and "text/html" not in accept:
+    ua_low = (request.META.get("HTTP_USER_AGENT") or "").lower()
+
+    if ("application/json" in accept and "text/html" not in accept) or (request.path or "").startswith(("/api/", "/betsy/api/")):
         resp = JsonResponse(
             {
-                "error": "account_or_client_locked",
-                "detail": f"Access temporarily locked due to repeated authentication failures. Please try again in {wait_label}.",
+                "error": "rate_limited_or_locked",
+                "detail": f"{reason}. Please try again in {wait_label}.",
                 "retry_after_seconds": retry_after,
             },
             status=429,
         )
         resp["Retry-After"] = str(retry_after)
+        resp["Cache-Control"] = "no-store"
+        return resp
+
+    # Return ultra-lightweight plain response to CLI bots/scanners during floods to save CPU & bandwidth
+    if compact_for_bots and (not ua_low or any(tok in ua_low for tok in BOT_PLAIN_UA_TOKENS)):
+        resp = HttpResponse(
+            f"429 Too Many Requests. Retry after {retry_after}s.\n",
+            status=429,
+            content_type="text/plain; charset=utf-8",
+        )
+        resp["Retry-After"] = str(retry_after)
+        resp["Cache-Control"] = "no-store"
         return resp
 
     html = f"""<!DOCTYPE html>
@@ -196,21 +645,278 @@ def _render_lockout_response(request, retry_after_seconds: int = 1800, reason: s
 <body>
   <div class="card">
     <span class="badge">Security Lockout (HTTP 429)</span>
-    <h1>Authentication Temporarily Locked</h1>
-    <p>{reason}. For account protection, login access has been temporarily suspended.</p>
+    <h1>Temporarily Rate-Limited</h1>
+    <p>{reason}. Access from this client has been paused for a quick security cooldown.</p>
     <p>Please wait <span class="wait">{wait_label}</span> before trying again.</p>
   </div>
 </body>
 </html>"""
     resp = HttpResponse(html, status=429, content_type="text/html; charset=utf-8")
     resp["Retry-After"] = str(retry_after)
+    resp["Cache-Control"] = "no-store"
     return resp
+
+
+class DDoSProtectionMiddleware:
+    """
+    Zero-DB O(1) Edge DDoS & Quick-Lockout Shield Middleware.
+    Runs BEFORE SessionMiddleware, CsrfViewMiddleware, AuthenticationMiddleware,
+    PostgreSQL queries, and PBKDF2 password hashing:
+      1. Rejects oversized POST bodies (HTTP 413) and instant-bans exploit/scanner probes.
+      2. Enforces per-IP (IPv4 /32, IPv6 /64) sliding-window burst & sustained rate limits
+         for anonymous traffic, authenticated browsers, expensive AI/DB triggers, and auth POSTs.
+      3. Protects against PBKDF2 CPU-exhaustion floods on login/reset endpoints (both single-IP
+         and distributed multi-IP credential stuffing targeting a single username).
+      4. Activates global Surge Shield mode automatically during multi-IP anonymous botnet floods
+         while allowing signed-in users through unimpeded.
+      5. Syncs active quick lockouts across Gunicorn worker processes via tmpfs (/dev/shm).
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        global _DDOS_SURGE_UNTIL, _DDOS_BLOCKED_TOTAL
+
+        path = request.path or "/"
+        method = (request.method or "GET").upper()
+        is_auth_path = is_auth_protected_path(path)
+
+        # 1. Payload size guard (protects memory/CPU even on loopback or proxied requests)
+        content_len_raw = request.META.get("CONTENT_LENGTH")
+        if content_len_raw:
+            try:
+                content_len = int(content_len_raw)
+            except (TypeError, ValueError):
+                content_len = 0
+            max_allowed = DDOS_MAX_AUTH_BODY_BYTES if (is_auth_path and method == "POST") else DDOS_MAX_BODY_BYTES
+            if content_len > max_allowed:
+                return HttpResponse(
+                    "413 Payload Too Large\n",
+                    status=413,
+                    content_type="text/plain; charset=utf-8",
+                )
+
+        # 2. Exempt genuine local loopback (watchdogs, Mac Studio ops tunnel, standard local tests)
+        if is_trusted_internal_loopback(request):
+            return self.get_response(request)
+
+        client_ip = get_axes_client_ip(request)
+        ip_bucket = normalize_client_ip_bucket(client_ip) or "ipraw:unknown"
+        now_ts = time.time()
+
+        from django.conf import settings
+        session_cookie_name = getattr(settings, "SESSION_COOKIE_NAME", "sessionid")
+        has_session_cookie = bool(request.COOKIES.get(session_cookie_name))
+        has_signed_cid = bool(_extract_signed_client_id(request))
+
+        with _DDOS_LOCK:
+            _sync_shared_bans_locked(now_ts, force_write=False)
+
+            # 3. Check active IP quick lockout before touching any DB/session/view
+            ban_entry = _DDOS_ACTIVE_BANS.get(ip_bucket)
+            if ban_entry and ban_entry.get("until", 0) > now_ts:
+                _DDOS_BLOCKED_TOTAL += 1
+                request._betsy_ddos_suppressed_log = True
+                # If attacker keeps hammering heavily while banned, escalate strike counter periodically
+                dq_check = _lru_touch_window(_DDOS_IP_WINDOWS, ip_bucket, now_ts, 60.0)
+                dq_check.append(now_ts)
+                if len(dq_check) in (25, 60, 120):
+                    retry_s, _ = _activate_ddos_ban_locked(
+                        ip_bucket, now_ts, DDOS_QUICK_LOCKOUT_SECONDS, ban_entry.get("reason", "ddos_flood_escalation")
+                    )
+                else:
+                    retry_s = max(1, int(ban_entry["until"] - now_ts))
+                return _render_lockout_response(
+                    request,
+                    retry_after_seconds=retry_s,
+                    reason="Automated traffic or rate-limit lockout active for this network address",
+                )
+
+            # 4. Instant lockout for exploit / vulnerability scanner paths (/.env, /wp-login.php, etc.)
+            if is_scanner_trap_path(path):
+                _DDOS_BLOCKED_TOTAL += 1
+                request._betsy_ddos_suppressed_log = True
+                retry_s, _ = _activate_ddos_ban_locked(
+                    ip_bucket, now_ts, DDOS_QUICK_LOCKOUT_SECONDS, "exploit_scanner_probe"
+                )
+                return _render_lockout_response(
+                    request,
+                    retry_after_seconds=retry_s,
+                    reason="Blocked automated vulnerability scanner probe",
+                )
+
+            # 5. Track global anonymous request velocity for Multi-IP Botnet Surge Shield
+            if not has_session_cookie:
+                cutoff_10s = now_ts - 10.0
+                while _DDOS_GLOBAL_ANON_10S and _DDOS_GLOBAL_ANON_10S[0] <= cutoff_10s:
+                    _DDOS_GLOBAL_ANON_10S.popleft()
+                _DDOS_GLOBAL_ANON_10S.append(now_ts)
+                if len(_DDOS_GLOBAL_ANON_10S) >= DDOS_SURGE_ANON_10S_THRESHOLD:
+                    if _DDOS_SURGE_UNTIL <= now_ts:
+                        security_log.warning(
+                            "[DDOS-SHIELD] Multi-IP Surge Mode activated (%s anon req/10s)!",
+                            len(_DDOS_GLOBAL_ANON_10S),
+                        )
+                        print(
+                            f"[DDOS-SHIELD] Multi-IP Surge Mode activated ({len(_DDOS_GLOBAL_ANON_10S)} anon req/10s)",
+                            flush=True,
+                        )
+                    _DDOS_SURGE_UNTIL = max(_DDOS_SURGE_UNTIL, now_ts + DDOS_SURGE_DURATION_SECONDS)
+
+            surge_active = _DDOS_SURGE_UNTIL > now_ts
+
+            # 6. Sliding-window general HTTP flood protection (10s burst & 60s sustained)
+            ip_dq = _lru_touch_window(_DDOS_IP_WINDOWS, ip_bucket, now_ts, 60.0)
+            ip_dq.append(now_ts)
+            req_60s = len(ip_dq)
+            req_10s = _count_since(ip_dq, now_ts - 10.0)
+
+            if has_session_cookie:
+                if req_10s > DDOS_AUTH_USER_BURST_10S or req_60s > DDOS_AUTH_USER_SUSTAINED_60S:
+                    _DDOS_BLOCKED_TOTAL += 1
+                    retry_s, _ = _activate_ddos_ban_locked(
+                        ip_bucket, now_ts, DDOS_AUTH_USER_COOLDOWN_SECONDS, "authenticated_http_flood"
+                    )
+                    return _render_lockout_response(
+                        request,
+                        retry_after_seconds=retry_s,
+                        reason="Excessive request rate detected",
+                    )
+            else:
+                # Under global multi-IP botnet surge, cookieless clients face strict burst limits & POST block
+                if surge_active and not has_signed_cid:
+                    if method == "POST" or req_10s > DDOS_SURGE_COOKIELESS_BURST_10S:
+                        _DDOS_BLOCKED_TOTAL += 1
+                        request._betsy_ddos_suppressed_log = True
+                        retry_s, _ = _activate_ddos_ban_locked(
+                            ip_bucket, now_ts, DDOS_SHORT_COOLDOWN_SECONDS, "surge_cookieless_flood"
+                        )
+                        return _render_lockout_response(
+                            request,
+                            retry_after_seconds=retry_s,
+                            reason="DDoS Surge Protection active — high anonymous traffic volume",
+                        )
+
+                if req_10s > DDOS_ANON_BURST_10S:
+                    _DDOS_BLOCKED_TOTAL += 1
+                    retry_s, _ = _activate_ddos_ban_locked(
+                        ip_bucket, now_ts, DDOS_SHORT_COOLDOWN_SECONDS, "anon_burst_flood"
+                    )
+                    return _render_lockout_response(
+                        request,
+                        retry_after_seconds=retry_s,
+                        reason="Burst request rate limit exceeded",
+                    )
+                if req_60s > DDOS_ANON_SUSTAINED_60S:
+                    _DDOS_BLOCKED_TOTAL += 1
+                    retry_s, _ = _activate_ddos_ban_locked(
+                        ip_bucket, now_ts, DDOS_QUICK_LOCKOUT_SECONDS, "anon_sustained_flood"
+                    )
+                    return _render_lockout_response(
+                        request,
+                        retry_after_seconds=retry_s,
+                        reason="Sustained request rate limit exceeded",
+                    )
+
+            # 7. Expensive compute / AI / heavy DB trigger endpoint protection
+            if is_heavy_compute_path(path, method=method):
+                heavy_dq = _lru_touch_window(_DDOS_HEAVY_WINDOWS, ip_bucket, now_ts, 60.0)
+                heavy_dq.append(now_ts)
+                if not has_session_cookie and method == "POST" and len(heavy_dq) > DDOS_HEAVY_ANON_POST_60S:
+                    _DDOS_BLOCKED_TOTAL += 1
+                    retry_s, _ = _activate_ddos_ban_locked(
+                        ip_bucket, now_ts, DDOS_QUICK_LOCKOUT_SECONDS, "anon_heavy_compute_abuse"
+                    )
+                    return _render_lockout_response(
+                        request,
+                        retry_after_seconds=retry_s,
+                        reason="Unauthenticated compute endpoint flood blocked",
+                    )
+                if len(heavy_dq) > DDOS_HEAVY_ENDPOINT_60S:
+                    _DDOS_BLOCKED_TOTAL += 1
+                    retry_s, _ = _activate_ddos_ban_locked(
+                        ip_bucket, now_ts, DDOS_SHORT_COOLDOWN_SECONDS, "heavy_endpoint_rate_limit"
+                    )
+                    return _render_lockout_response(
+                        request,
+                        retry_after_seconds=retry_s,
+                        reason="Too many compute/refresh requests in a short window",
+                    )
+
+            # 8. Auth POST burst shield (cuts off PBKDF2 hashing floods BEFORE hitting Django auth or Postgres)
+            if is_auth_path and method == "POST":
+                auth_dq = _lru_touch_window(_DDOS_AUTH_POST_WINDOWS, ip_bucket, now_ts, 60.0)
+                auth_dq.append(now_ts)
+                auth_15s = _count_since(auth_dq, now_ts - 15.0)
+                auth_60s = len(auth_dq)
+                if auth_15s > DDOS_AUTH_POST_BURST_15S or auth_60s > DDOS_AUTH_POST_SUSTAINED_60S:
+                    _DDOS_BLOCKED_TOTAL += 1
+                    retry_s, _ = _activate_ddos_ban_locked(
+                        ip_bucket, now_ts, DDOS_QUICK_LOCKOUT_SECONDS, "auth_post_burst_flood"
+                    )
+                    return _render_lockout_response(
+                        request,
+                        retry_after_seconds=retry_s,
+                        reason="Too many rapid authentication submissions",
+                    )
+
+        # 9. Distributed Multi-IP Credential-Stuffing PBKDF2 Shield (supports urlencoded, multipart, and JSON)
+        if is_auth_path and method == "POST" and not has_session_cookie:
+            target_u = _extract_auth_post_target_username(request)
+            if target_u:
+                with _DDOS_LOCK:
+                    u_dq = _lru_touch_window(_DDOS_TARGET_USER_WINDOWS, target_u, now_ts, 30.0)
+                    u_dq.append(now_ts)
+                    if len(u_dq) > DDOS_DISTRIBUTED_USER_POST_30S:
+                        _DDOS_BLOCKED_TOTAL += 1
+                        return _render_lockout_response(
+                            request,
+                            retry_after_seconds=DDOS_AUTH_USER_COOLDOWN_SECONDS,
+                            reason="High-velocity login flood detected targeting this account",
+                        )
+
+        return self.get_response(request)
+
+
+_MULTIPART_USER_RE = re.compile(
+    r'name="(?:username|identifier)"(?:\s*;[^\r\n]*)?\r?\n\r?\n([^\r\n]{1,64})',
+    re.IGNORECASE,
+)
+
+
+def _extract_auth_post_target_username(request) -> str:
+    """Lightweight pre-CSRF extraction of username/identifier from <=8 KB auth POST body."""
+    ctype = (request.META.get("CONTENT_TYPE") or "").lower()
+    try:
+        raw_text = request.body[:8192].decode("utf-8", errors="ignore")
+    except Exception:
+        return ""
+    if not raw_text:
+        return ""
+    try:
+        if "application/x-www-form-urlencoded" in ctype:
+            parsed = urllib.parse.parse_qs(raw_text, keep_blank_values=False)
+            val = ((parsed.get("username") or parsed.get("identifier") or [""])[0] or "").strip()
+            return val.lower()[:64]
+        if "multipart/form-data" in ctype:
+            m = _MULTIPART_USER_RE.search(raw_text)
+            if m:
+                return m.group(1).strip().lower()[:64]
+        if "application/json" in ctype:
+            data = json.loads(raw_text)
+            if isinstance(data, dict):
+                val = str(data.get("username") or data.get("identifier") or "").strip()
+                return val.lower()[:64]
+    except Exception:
+        return ""
+    return ""
 
 
 def get_normalized_axes_username(request, credentials=None):
     """
-    Normalizes username for django-axes non-IP lockout tracking (strip + lowercase)
-    so 'Joe', 'JOE', and 'joe ' share a single 5-error lockout counter.
+    Normalizes username for django-axes lockout tracking (strip + lowercase)
+    so 'Joe', 'JOE', and 'joe ' share a consistent normalized identifier.
     """
     raw = None
     if credentials:
@@ -225,34 +931,41 @@ def get_normalized_axes_username(request, credentials=None):
 
 def get_axes_intelligent_cooloff(request=None):
     """
-    Progressive escalating cooloff for django-axes non-IP username lockouts:
-      - 5..9 failures   -> 30 minutes
-      - 10..14 failures -> 4 hours
-      - 15..19 failures -> 24 hours
-      - 20+ failures    -> 7 days
+    Quick lockout cooloff for django-axes (username + ip_address) lockouts:
+      - 4..7 failures   -> 5 minutes (quick lockout period!)
+      - 8..11 failures  -> 15 minutes
+      - 12..19 failures -> 60 minutes
+      - 20+ failures    -> 4 hours
+    Scoped per (username, ip_address) so external attackers can NEVER globally lock out an admin.
     """
     failures = getattr(request, "axes_failures_since_start", None) if request is not None else None
     if failures is None and request is not None:
         try:
-            from django.db.models import Sum
+            from django.db.models import Max
             from axes.models import AccessAttempt
             uname = get_normalized_axes_username(request)
+            ip_addr = get_axes_client_ip(request)
+            qs = AccessAttempt.objects.all()
             if uname:
-                failures = (
-                    AccessAttempt.objects.filter(username=uname).aggregate(Sum("failures_since_start"))[
-                        "failures_since_start__sum"
-                    ]
-                    or 0
-                )
+                qs = qs.filter(username=uname)
+            if ip_addr:
+                qs = qs.filter(ip_address=ip_addr)
+            failures = qs.aggregate(Max("failures_since_start"))["failures_since_start__max"] or 0
         except Exception:
             failures = 0
-    dur, _ = _resolve_ban_tier(int(failures or 5))
-    return dur or timedelta(minutes=30)
+    f_cnt = int(failures or 4)
+    if f_cnt >= 20:
+        return timedelta(hours=4)
+    if f_cnt >= 12:
+        return timedelta(minutes=60)
+    if f_cnt >= 8:
+        return timedelta(minutes=15)
+    return timedelta(minutes=5)
 
 
 def axes_lockout_response(request, credentials=None, *args, **kwargs):
-    """Custom HTTP 429 response for django-axes non-IP progressive lockouts."""
-    retry_sec = 1800
+    """Custom HTTP 429 response for django-axes quick lockouts."""
+    retry_sec = DDOS_QUICK_LOCKOUT_SECONDS
     try:
         from axes.helpers import get_cool_off
         cooloff = get_cool_off(request)
@@ -260,56 +973,174 @@ def axes_lockout_response(request, credentials=None, *args, **kwargs):
             retry_sec = int(cooloff.total_seconds())
     except Exception:
         pass
-    uname = get_normalized_axes_username(request, credentials) or "<unknown>"
+    ip_addr = get_axes_client_ip(request) or "unknown"
     security_log.warning(
-        "[SECURITY-BAN][AXES] Account lockout enforced path=%s failures=%s retry_s=%s",
+        "[SECURITY-BAN][AXES] Quick lockout enforced ip=%s path=%s failures=%s retry_s=%s",
+        ip_addr,
         getattr(request, "path", "?"),
         getattr(request, "axes_failures_since_start", "?"),
         retry_sec,
     )
     print(
-        f"[SECURITY-BAN][AXES] Locked out login attempt (non-IP username rule, "
+        f"[SECURITY-BAN][AXES] Locked out login attempt (ip={ip_addr}, "
         f"failures={getattr(request, 'axes_failures_since_start', '?')}, retry={retry_sec}s, path={getattr(request, 'path', '?')})",
         flush=True,
     )
     return _render_lockout_response(
         request,
         retry_after_seconds=retry_sec,
-        reason="Too many failed login attempts for this account",
+        reason="Too many failed login attempts from this network address",
     )
 
 
-def _check_guard_ban(guard_key: str):
-    """Returns (is_banned, remaining_seconds, ban_tier) for a non-IP guard key."""
-    if not _ensure_login_guard_table():
+def _is_missing_guard_table_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return "sports_login_guard" in msg and ("no such table" in msg or "does not exist" in msg)
+
+
+def _check_guard_ban_keys(guard_keys: list[str]):
+    """Returns (is_banned, remaining_seconds, ban_tier) across one or more guard keys."""
+    valid_keys = [k for k in guard_keys if k]
+    if not valid_keys or not _ensure_login_guard_table():
         return False, 0, 0
     now = _now_naive_utc()
-    try:
-        with connection.cursor() as cur:
-            cur.execute(
-                "SELECT failure_score, banned_until, ban_tier FROM sports_login_guard WHERE guard_key = %s",
-                [guard_key],
-            )
-            row = cur.fetchone()
-            if not row:
-                return False, 0, 0
-            score, banned_until, ban_tier = row
-            if banned_until and banned_until > now:
-                remaining = int((banned_until - now).total_seconds())
-                return True, max(1, remaining), int(ban_tier or 1)
-    except Exception as exc:
-        security_log.warning("[SECURITY-GUARD] Ban lookup failed: %s", exc)
+    for attempt in range(2):
+        try:
+            placeholders = ",".join(["%s"] * len(valid_keys))
+            with connection.cursor() as cur:
+                cur.execute(
+                    f"SELECT guard_key, failure_score, banned_until, ban_tier FROM sports_login_guard WHERE guard_key IN ({placeholders})",
+                    valid_keys,
+                )
+                max_rem = 0
+                max_tier = 0
+                for _gk, _score, banned_until, ban_tier in cur.fetchall():
+                    if banned_until and banned_until > now:
+                        rem = max(1, int((banned_until - now).total_seconds()))
+                        if rem > max_rem:
+                            max_rem = rem
+                            max_tier = int(ban_tier or 1)
+                if max_rem > 0:
+                    return True, max_rem, max_tier
+            return False, 0, 0
+        except Exception as exc:
+            if attempt == 0 and _is_missing_guard_table_error(exc) and _ensure_login_guard_table(force=True):
+                continue
+            security_log.warning("[SECURITY-GUARD] Ban lookup failed: %s", exc)
+            return False, 0, 0
     return False, 0, 0
+
+
+def _record_single_guard_key_failure(
+    cur,
+    guard_key: str,
+    key_type: str,
+    norm_user: str,
+    req_path: str,
+    now: datetime,
+) -> dict:
+    cur.execute(
+        """
+        SELECT failure_score, failure_count, distinct_usernames,
+               first_failure_at, last_failure_at, banned_until, ban_tier
+        FROM sports_login_guard
+        WHERE guard_key = %s
+        """,
+        [guard_key],
+    )
+    row = cur.fetchone()
+
+    if row:
+        prev_score, prev_count, prev_users_raw, first_at, last_at, prev_banned_until, _prev_tier = row
+        if (not prev_banned_until or prev_banned_until <= now) and last_at and (now - last_at) > GUARD_FAILURE_DECAY_WINDOW:
+            prev_score = 0
+            prev_count = 0
+            prev_users = []
+            first_at = now
+        else:
+            prev_users = [u for u in (prev_users_raw or "").split(",") if u]
+    else:
+        prev_score = 0
+        prev_count = 0
+        prev_users = []
+        first_at = now
+        prev_banned_until = None
+
+    is_new_distinct = bool(norm_user and norm_user not in prev_users)
+    if is_new_distinct:
+        prev_users = (prev_users + [norm_user])[-20:]
+
+    weight = 1
+    reasons = []
+    if is_reserved_username(norm_user):
+        weight = max(weight, 2)
+        reasons.append("reserved_admin_probe")
+    if len(prev_users) >= 3 and is_new_distinct:
+        weight = max(weight, 2)
+        reasons.append(f"username_spray({len(prev_users)})")
+
+    new_score = int(prev_score) + weight
+    new_count = int(prev_count) + 1
+    duration, tier = _resolve_ban_tier(new_score)
+
+    banned_until = prev_banned_until
+    if duration is not None:
+        candidate_until = now + duration
+        if banned_until is None or candidate_until > banned_until:
+            banned_until = candidate_until
+
+    distinct_str = ",".join(prev_users)
+    if row:
+        cur.execute(
+            """
+            UPDATE sports_login_guard
+            SET key_type = %s,
+                failure_score = %s,
+                failure_count = %s,
+                distinct_usernames = %s,
+                first_failure_at = %s,
+                last_failure_at = %s,
+                banned_until = %s,
+                ban_tier = %s,
+                last_path = %s
+            WHERE guard_key = %s
+            """,
+            [key_type, new_score, new_count, distinct_str, first_at, now, banned_until, tier, req_path, guard_key],
+        )
+    else:
+        cur.execute(
+            """
+            INSERT INTO sports_login_guard (
+                guard_key, key_type, failure_score, failure_count,
+                distinct_usernames, first_failure_at, last_failure_at,
+                banned_until, ban_tier, last_path
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            [guard_key, key_type, new_score, new_count, distinct_str, first_at, now, banned_until, tier, req_path],
+        )
+
+    is_banned = bool(banned_until and banned_until > now)
+    retry_after = int((banned_until - now).total_seconds()) if is_banned else 0
+    return {
+        "banned": is_banned,
+        "score": new_score,
+        "count": new_count,
+        "distinct_users": len(prev_users),
+        "retry_after": retry_after,
+        "tier": tier,
+        "reasons": reasons,
+    }
 
 
 def record_intelligent_login_failure(request, attempted_username: str = "", path: str = "") -> dict:
     """
-    Records a failed auth attempt against the non-IP client identity (signed cookie or
-    cookieless header fingerprint) using intelligent risk scoring:
+    Records a failed auth attempt against BOTH the client identity (signed cookie or
+    cookieless header fingerprint) AND the client's normalized IP/subnet bucket (when external):
       - Normal failure: +1 point
-      - Reserved/legacy admin bait username (joe, admin, root, etc.): +2 points
-      - Username spraying (3+ distinct usernames within decay window): +2 points
-    Bans trigger at 5 points and escalate across tiers: 30m -> 4h -> 24h -> 7d.
+      - Reserved/admin username (joe, admin, root, etc.): +2 points (locks out on 3rd bad try!)
+      - Username spraying (3+ distinct usernames within 15m decay window): +2 points
+    Quick lockout triggers at 5 points for 5 minutes, escalating to 15m -> 60m -> 4h if hammered.
+    Also activates the zero-DB DDoS edge ban on the IP so follow-up floods drop before hitting DB!
     """
     if request is None or not _ensure_login_guard_table():
         return {"banned": False, "score": 0, "retry_after": 0, "tier": 0}
@@ -323,123 +1154,66 @@ def record_intelligent_login_failure(request, attempted_username: str = "", path
         if new_tok:
             request._betsy_new_cid_token = new_tok
 
+    ip_guard_key = _resolve_ip_guard_key(request)
     norm_user = (attempted_username or "").strip().lower()[:64]
     req_path = (path or getattr(request, "path", "") or "")[:128]
     now = _now_naive_utc()
 
-    try:
-        with connection.cursor() as cur:
-            cur.execute(
-                """
-                SELECT failure_score, failure_count, distinct_usernames,
-                       first_failure_at, last_failure_at, banned_until, ban_tier
-                FROM sports_login_guard
-                WHERE guard_key = %s
-                """,
-                [guard_key],
-            )
-            row = cur.fetchone()
+    for attempt in range(2):
+        try:
+            with connection.cursor() as cur:
+                primary = _record_single_guard_key_failure(cur, guard_key, key_type, norm_user, req_path, now)
+                ip_res = None
+                if ip_guard_key:
+                    ip_res = _record_single_guard_key_failure(cur, ip_guard_key, "client_ip", norm_user, req_path, now)
 
-            if row:
-                prev_score, prev_count, prev_users_raw, first_at, last_at, prev_banned_until, prev_tier = row
-                # Decay old non-banned typos after 60 minutes of quiet
-                if (not prev_banned_until or prev_banned_until <= now) and last_at and (now - last_at) > GUARD_FAILURE_DECAY_WINDOW:
-                    prev_score = 0
-                    prev_count = 0
-                    prev_users = []
-                    first_at = now
-                else:
-                    prev_users = [u for u in (prev_users_raw or "").split(",") if u]
-            else:
-                prev_score = 0
-                prev_count = 0
-                prev_users = []
-                first_at = now
-                prev_banned_until = None
-                prev_tier = 0
+            is_banned = primary["banned"] or bool(ip_res and ip_res["banned"])
+            retry_after = max(primary["retry_after"], (ip_res or {}).get("retry_after", 0))
+            score = max(primary["score"], (ip_res or {}).get("score", 0))
+            tier = max(primary["tier"], (ip_res or {}).get("tier", 0))
 
-            is_new_distinct = bool(norm_user and norm_user not in prev_users)
-            if is_new_distinct:
-                prev_users = (prev_users + [norm_user])[-20:]
+            if is_banned:
+                if ip_guard_key and ip_guard_key.startswith("ip:"):
+                    raw_ip_bucket = ip_guard_key[3:]
+                    with _DDOS_LOCK:
+                        _activate_ddos_ban_locked(raw_ip_bucket, time.time(), retry_after, "auth_failure_lockout")
 
-            # Intelligent non-IP penalty calculation
-            weight = 1
-            reasons = []
-            if is_reserved_username(norm_user):
-                weight = max(weight, 2)
-                reasons.append("reserved_admin_probe")
-            if len(prev_users) >= 3 and is_new_distinct:
-                weight = max(weight, 2)
-                reasons.append(f"username_spray({len(prev_users)})")
-
-            new_score = int(prev_score) + weight
-            new_count = int(prev_count) + 1
-            duration, tier = _resolve_ban_tier(new_score)
-
-            banned_until = prev_banned_until
-            if duration is not None:
-                candidate_until = now + duration
-                if banned_until is None or candidate_until > banned_until:
-                    banned_until = candidate_until
-
-            distinct_str = ",".join(prev_users)
-            if row:
-                cur.execute(
-                    """
-                    UPDATE sports_login_guard
-                    SET key_type = %s,
-                        failure_score = %s,
-                        failure_count = %s,
-                        distinct_usernames = %s,
-                        first_failure_at = %s,
-                        last_failure_at = %s,
-                        banned_until = %s,
-                        ban_tier = %s,
-                        last_path = %s
-                    WHERE guard_key = %s
-                    """,
-                    [key_type, new_score, new_count, distinct_str, first_at, now, banned_until, tier, req_path, guard_key],
+                reason_str = ",".join(primary["reasons"]) if primary["reasons"] else "threshold_reached"
+                print(
+                    f"[SECURITY-BAN][AUTH] key={guard_key[:16]} ip_key={(ip_guard_key or 'local')[:22]} "
+                    f"score={score} tier={tier} retry={retry_after}s reason={reason_str} path={req_path}",
+                    flush=True,
                 )
-            else:
-                cur.execute(
-                    """
-                    INSERT INTO sports_login_guard (
-                        guard_key, key_type, failure_score, failure_count,
-                        distinct_usernames, first_failure_at, last_failure_at,
-                        banned_until, ban_tier, last_path
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """,
-                    [guard_key, key_type, new_score, new_count, distinct_str, first_at, now, banned_until, tier, req_path],
-                )
-
-        is_banned = bool(banned_until and banned_until > now)
-        retry_after = int((banned_until - now).total_seconds()) if is_banned else 0
-        if is_banned:
-            reason_str = ",".join(reasons) if reasons else "threshold_reached"
-            print(
-                f"[SECURITY-BAN][NON-IP] key={guard_key[:16]} type={key_type} score={new_score} "
-                f"count={new_count} distinct_users={len(prev_users)} tier={tier} retry={retry_after}s "
-                f"reason={reason_str} path={req_path}",
-                flush=True,
-            )
-        return {"banned": is_banned, "score": new_score, "retry_after": retry_after, "tier": tier}
-    except Exception as exc:
-        security_log.warning("[SECURITY-GUARD] Failure recording error: %s", exc)
-        return {"banned": False, "score": 0, "retry_after": 0, "tier": 0}
+            return {"banned": is_banned, "score": score, "retry_after": retry_after, "tier": tier}
+        except Exception as exc:
+            if attempt == 0 and _is_missing_guard_table_error(exc) and _ensure_login_guard_table(force=True):
+                continue
+            security_log.warning("[SECURITY-GUARD] Failure recording error: %s", exc)
+            return {"banned": False, "score": 0, "retry_after": 0, "tier": 0}
+    return {"banned": False, "score": 0, "retry_after": 0, "tier": 0}
 
 
 def clear_intelligent_login_guard(request) -> None:
-    """Clears non-IP failure counter for a signed client cookie after a legitimate login."""
-    if request is None or not _ensure_login_guard_table():
+    """Clears failure counters for the signed client cookie and client IP after a legitimate login."""
+    if request is None:
         return
+    keys_to_clear = []
     token = _extract_signed_client_id(request)
-    if not token:
+    if token:
+        key_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()[:32]
+        keys_to_clear.append(f"cid:{key_hash}")
+    ip_guard_key = _resolve_ip_guard_key(request)
+    if ip_guard_key:
+        keys_to_clear.append(ip_guard_key)
+
+    clear_ddos_ban_for_ip(get_axes_client_ip(request))
+
+    if not keys_to_clear or not _ensure_login_guard_table():
         return
-    key_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()[:32]
-    guard_key = f"cid:{key_hash}"
     try:
+        placeholders = ",".join(["%s"] * len(keys_to_clear))
         with connection.cursor() as cur:
-            cur.execute("DELETE FROM sports_login_guard WHERE guard_key = %s", [guard_key])
+            cur.execute(f"DELETE FROM sports_login_guard WHERE guard_key IN ({placeholders})", keys_to_clear)
     except Exception:
         pass
 
@@ -465,13 +1239,14 @@ def _on_user_logged_in_clear_guard(sender, request, user, **kwargs):
 
 class IntelligentLoginBanMiddleware:
     """
-    Non-IP-based intelligent 5-error login ban middleware (runs alongside django-axes
-    non-IP username lockout):
+    Quick-lockout intelligent login guard middleware (runs alongside DDoSProtectionMiddleware
+    and django-axes [username, ip_address] lockout):
       - Issues a cryptographically signed HttpOnly `betsy_cid` cookie on auth pages.
-      - Tracks failed logins across ANY usernames per client cookie (or composite
-        browser/header fingerprint when a bot strips cookies) in PostgreSQL.
-      - Applies intelligent penalties for reserved admin probes & username spraying.
-      - Escalates bans across 4 tiers: 5->30m, 10->4h, 15->24h, 20+->7d.
+      - Tracks failed auth attempts across both client cookie/fingerprint AND client IP/subnet.
+      - Applies fast penalties for admin probes ('joe', 'admin', etc. lock out on 3rd failure)
+        and username spraying.
+      - Enforces a quick 5-minute initial lockout period (escalating to 15m -> 60m -> 4h if hammered)
+        and propagates IP bans directly into the zero-DB DDoS edge shield.
     """
 
     def __init__(self, get_response):
@@ -479,21 +1254,19 @@ class IntelligentLoginBanMiddleware:
 
     def __call__(self, request):
         path = request.path or ""
-        is_auth_path = path in GUARD_PROTECTED_PATHS
-
-        if not is_auth_path:
+        if not is_auth_protected_path(path):
             return self.get_response(request)
 
         guard_key, key_type, new_token = _resolve_guard_identity(request)
+        ip_guard_key = _resolve_ip_guard_key(request)
         request._betsy_guard_key = guard_key
         request._betsy_guard_key_type = key_type
         request._betsy_new_cid_token = new_token
 
         if request.method == "POST":
-            is_banned, remaining, tier = _check_guard_ban(guard_key)
+            is_banned, remaining, _tier = _check_guard_ban_keys([guard_key, ip_guard_key])
             if is_banned:
                 attempted = request.POST.get("username") or request.POST.get("identifier") or ""
-                # Escalate if attacker keeps hammering while banned
                 res = record_intelligent_login_failure(request, attempted_username=attempted, path=path)
                 resp = _render_lockout_response(
                     request,
@@ -505,13 +1278,13 @@ class IntelligentLoginBanMiddleware:
 
         response = self.get_response(request)
 
-        # If this POST just crossed the 5-point ban threshold, immediately return 429
+        # If this POST just crossed the ban threshold, immediately return 429
         guard_res = getattr(request, "_betsy_guard_result", None)
         if request.method == "POST" and guard_res and guard_res.get("banned") and response.status_code != 429:
             response = _render_lockout_response(
                 request,
-                retry_after_seconds=guard_res.get("retry_after", 1800),
-                reason="Too many failed login attempts detected from this client",
+                retry_after_seconds=guard_res.get("retry_after", DDOS_QUICK_LOCKOUT_SECONDS),
+                reason="Too many failed authentication attempts detected from this client",
             )
 
         self._attach_client_cookie(request, response)
@@ -668,27 +1441,11 @@ def parse_browser_type(user_agent: str) -> str:
     return first_token if first_token else "Unknown"
 
 
-def get_axes_client_ip(request):
-    """
-    Resolve real client IP address behind Cloudflare Tunnel / reverse proxies.
-    Checks HTTP_CF_CONNECTING_IP first, then HTTP_X_FORWARDED_FOR, then REMOTE_ADDR.
-    """
-    if request is None or not hasattr(request, "META"):
-        return None
-    cf_ip = (request.META.get("HTTP_CF_CONNECTING_IP") or "").strip()
-    if cf_ip:
-        return cf_ip.split(",")[0].strip()
-    xff = (request.META.get("HTTP_X_FORWARDED_FOR") or "").strip()
-    if xff:
-        return xff.split(",")[0].strip()
-    return request.META.get("REMOTE_ADDR")
-
-
 class RequestLoggingMiddleware:
     """
     Concise request logger formatting HTTP access logs as:
     "<METHOD> <URL>" <STATUS> <username|browser>
-    Mutes static assets and raw IP/referer/UA clutter.
+    Mutes static assets, raw IP/referer/UA clutter, and repetitive DDoS 429 flood spam.
     """
 
     def __init__(self, get_response):
@@ -697,9 +1454,9 @@ class RequestLoggingMiddleware:
     def __call__(self, request):
         response = self.get_response(request)
 
-        # Mute static asset requests
+        # Mute static asset requests and already-banned DDoS flood packets (protects journald I/O)
         path = request.get_full_path()
-        if path.startswith("/static/"):
+        if path.startswith("/static/") or getattr(request, "_betsy_ddos_suppressed_log", False):
             return response
 
         try:
@@ -718,4 +1475,3 @@ class RequestLoggingMiddleware:
             pass
 
         return response
-

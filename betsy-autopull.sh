@@ -18,7 +18,15 @@ fi
 check_django_stable_upgrade() {
     if [ -x "$VENV_PIP" ] && [ -x "$VENV_PYTHON" ]; then
         BEFORE_VER=$("$VENV_PYTHON" -c "import django; print(django.get_version())" 2>/dev/null || echo "")
-        "$VENV_PIP" install --upgrade "Django>=6.1.3" --quiet 2>/dev/null || true
+        "$VENV_PIP" install --upgrade \
+            "Django>=6.1.4" \
+            "gunicorn>=27.0.1" \
+            "whitenoise>=6.12.0" \
+            "django-axes>=9.1.0" \
+            "cryptography>=51.0.1" \
+            "urllib3>=2.8.0" \
+            "requests>=2.34.2" \
+            --quiet 2>/dev/null || true
         AFTER_VER=$("$VENV_PYTHON" -c "import django; print(django.get_version())" 2>/dev/null || echo "")
         if [ -n "$BEFORE_VER" ] && [ -n "$AFTER_VER" ] && [ "$BEFORE_VER" != "$AFTER_VER" ]; then
             echo "[$(date '+%Y-%m-%d %H:%M:%S')] Auto-upgraded Django stable release: ${BEFORE_VER} -> ${AFTER_VER}. Restarting betsy-web.service..."
