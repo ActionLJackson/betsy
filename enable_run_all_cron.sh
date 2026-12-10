@@ -48,25 +48,36 @@ if [ "$STANDALONE" -eq 1 ] && command -v psql >/dev/null 2>&1; then
   fi
 fi
 
-# 3. Install idempotent 15-minute crontab entry for run_all.py using git/betsy/.venv/bin/python
+# 3. Install idempotent 15-minute crontab entries for run_all.py and betsy_watchdog.py --cron using git/betsy/.venv/bin/python
 CRON_MARKER="# BETSY_RUN_ALL_15M"
 CRON_LINE="*/15 * * * * cd ${REPO_DIR} && ${PYTHON_BIN} -u ${REPO_DIR}/run_all.py >> ${REPO_DIR}/run_all.log 2>&1 ${CRON_MARKER}"
+WD_MARKER="# BETSY_WATCHDOG_15M"
+WD_LINE="*/15 * * * * PATH=\"${REPO_DIR}/.venv/bin:${HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin\" cd ${REPO_DIR} && ${PYTHON_BIN} -u ${REPO_DIR}/betsy_watchdog.py --cron >> ${REPO_DIR}/betsy_watchdog.log 2>&1 ${WD_MARKER}"
 
 EXISTING_CRON="$(crontab -l 2>/dev/null || true)"
-FILTERED_CRON="$(printf '%s\n' "$EXISTING_CRON" | grep -v "${CRON_MARKER}" | grep -v "${REPO_DIR}/run_all.py" || true)"
+FILTERED_CRON="$(printf '%s\n' "$EXISTING_CRON" | grep -v "${CRON_MARKER}" | grep -v "${REPO_DIR}/run_all.py" | grep -v "${WD_MARKER}" | grep -v "${REPO_DIR}/betsy_watchdog.py" || true)"
 {
   if [ -n "$FILTERED_CRON" ]; then
     printf '%s\n' "$FILTERED_CRON"
   fi
   printf '%s\n' "$CRON_LINE"
+  printf '%s\n' "$WD_LINE"
 } | crontab -
 
-echo "✅ Installed 15-minute crontab entry:"
-crontab -l | grep "run_all.py"
+echo "✅ Installed 15-minute crontab entries:"
+crontab -l | grep -E "run_all\.py|betsy_watchdog\.py"
 
-# 4. Restart betsy-web on Linux if present so updated .env takes effect
-if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files betsy-web.service >/dev/null 2>&1; then
-  sudo systemctl restart betsy-web || true
+# 4. Restart betsy-web and install/enable/start betsy-slack-listener on Linux if systemd is present
+if command -v systemctl >/dev/null 2>&1; then
+  if systemctl list-unit-files betsy-web.service >/dev/null 2>&1; then
+    sudo systemctl restart betsy-web || true
+  fi
+  if [ -f "${REPO_DIR}/betsy-slack-listener.service" ]; then
+    sudo cp "${REPO_DIR}/betsy-slack-listener.service" /etc/systemd/system/betsy-slack-listener.service || true
+    sudo systemctl daemon-reload || true
+    sudo systemctl enable --now betsy-slack-listener || sudo systemctl restart betsy-slack-listener || true
+    echo "✅ betsy-slack-listener status: $(systemctl is-active betsy-slack-listener 2>/dev/null || echo unknown)"
+  fi
 fi
 
 # 5. Kick off one immediate cycle so feeds turn green right away

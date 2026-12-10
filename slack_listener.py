@@ -2147,6 +2147,51 @@ def _handle_watchfrog_joe_reply_async(channel: str, thread_ts: str, user_msg_ts:
         remove_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand", preferred_client=gemini_web_client)
 
 
+_WATCHFROG_STATUS_CMD_RE = re.compile(
+    r"^(?:(?:<@[A-Z0-9]+>\s+)?)(?:!?(?:watchdog|watchfrog|status|health|check|summary))(?:\s+(status|health|check|summary|triage|force|post|alert))?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _is_watchfrog_status_command(text: str) -> tuple[bool, bool]:
+    """Returns (is_command, force_triage) for Joe's direct commands in #betsy-watchfrog."""
+    m = _WATCHFROG_STATUS_CMD_RE.match((text or "").strip())
+    if not m:
+        return False, False
+    arg = (m.group(1) or "").strip().lower()
+    return True, arg in ("triage", "force", "post", "alert")
+
+
+def _handle_watchfrog_status_command_async(channel: str, reply_thread_ts: str, user_msg_ts: str, force_triage: bool = False) -> None:
+    try:
+        add_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand", preferred_client=gemini_web_client)
+        from venv_python import ensure_venv_env, resolve_venv_python
+        venv_py = resolve_venv_python(REPO_DIR)
+        venv_env = ensure_venv_env(os.environ, repo_dir=REPO_DIR)
+        wd_script = os.path.join(REPO_DIR, "betsy_watchdog.py")
+        cmd = [venv_py, "-u", wd_script, "--summary"]
+        if force_triage:
+            cmd.append("--watchfrog")
+        res = subprocess.run(cmd, cwd=REPO_DIR, env=venv_env, capture_output=True, text=True, timeout=240, check=False)
+        out_txt = (res.stdout or "").strip()
+        if not out_txt:
+            err_snip = (res.stderr or f"exit={res.returncode}").strip()[-400:]
+            out_txt = f"⚠️ Watchdog returned no summary (`rc={res.returncode}`):\n```{err_snip}```"
+        elif len(out_txt) > 3600:
+            out_txt = out_txt[:3580] + "\n…_(truncated)_"
+        post_bot_chat_reply(gemini_web_client, GEMINI_BOT_USER_ID, "Watchfrog", channel, reply_thread_ts, out_txt)
+        add_slack_reaction(channel, user_msg_ts, "white_check_mark", preferred_client=gemini_web_client)
+    except Exception as exc:
+        print(f"[watchfrog] Error running status command in {channel}: {exc}")
+        try:
+            post_bot_chat_reply(gemini_web_client, GEMINI_BOT_USER_ID, "Watchfrog", channel, reply_thread_ts, f"⚠️ Watchdog command failed: `{exc}`")
+        except Exception:
+            pass
+        add_slack_reaction(channel, user_msg_ts, "warning", preferred_client=gemini_web_client)
+    finally:
+        remove_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand", preferred_client=gemini_web_client)
+
+
 def dispatch_incoming_message_event(event: dict, source: str = "socket") -> None:
     if not isinstance(event, dict):
         return
@@ -2166,7 +2211,8 @@ def dispatch_incoming_message_event(event: dict, source: str = "socket") -> None
     if not channel or not user_msg_ts:
         return
 
-    # Watchfrog Human-in-the-Loop Incident Resolution: ONLY accept answers from Joe admin (UJ6HJ7L2D)
+    # Watchfrog Human-in-the-Loop Incident Resolution & Commands: ONLY accept from Joe admin (UJ6HJ7L2D)
+    wf_channel_id = _resolve_watchfrog_channel_id()
     if thread_ts:
         try:
             import watchdog_ai_agent
@@ -2192,6 +2238,48 @@ def dispatch_incoming_message_event(event: dict, source: str = "socket") -> None
                 return
         except Exception as wf_exc:
             print(f"[watchfrog] Incident thread lookup warning: {wf_exc}")
+
+    if wf_channel_id and channel == wf_channel_id and not thread_ts:
+        try:
+            import watchdog_ai_agent
+            if watchdog_ai_agent.is_authorized_joe_user(sender_user):
+                is_wf_cmd, force_triage = _is_watchfrog_status_command(text)
+                if is_wf_cmd:
+                    dedup_key = f"watchfrog-cmd:{channel}:{user_msg_ts}"
+                    with _CHAT_EVENT_LOCK:
+                        if dedup_key in _PROCESSED_CHAT_EVENTS:
+                            return
+                        _PROCESSED_CHAT_EVENTS.add(dedup_key)
+                    print(f"🐸 [watchfrog] ({source}) Running watchdog status command for Joe ({sender_user}) in {channel} (force_triage={force_triage})")
+                    Thread(
+                        target=_handle_watchfrog_status_command_async,
+                        args=(channel, reply_thread_ts, user_msg_ts, force_triage),
+                        daemon=True,
+                    ).start()
+                    return
+
+                # If Joe answers an open Watchfrog incident directly in-channel (e.g. "1", "2", "restart ..."), route to latest open incident
+                clean_txt = text.strip()
+                if re.match(r"^[1-4]\b", clean_txt) or any(
+                    tok in clean_txt.lower() for tok in ("remember_only", "escalate_only", "restart_service", "kill_duplicate", "pause_vsin", "unpause_vsin")
+                ):
+                    latest_inc = watchdog_ai_agent.get_latest_open_incident(channel_id=channel)
+                    if latest_inc and latest_inc.get("thread_ts"):
+                        dedup_key = f"watchfrog:{channel}:{user_msg_ts}"
+                        with _CHAT_EVENT_LOCK:
+                            if dedup_key in _PROCESSED_CHAT_EVENTS:
+                                return
+                            _PROCESSED_CHAT_EVENTS.add(dedup_key)
+                        target_ts = str(latest_inc["thread_ts"])
+                        print(f"🐸 [watchfrog] ({source}) Routing Joe top-level reply in {channel} to open incident thread={target_ts}")
+                        Thread(
+                            target=_handle_watchfrog_joe_reply_async,
+                            args=(channel, target_ts, user_msg_ts, sender_user, text, latest_inc),
+                            daemon=True,
+                        ).start()
+                        return
+        except Exception as wf_top_exc:
+            print(f"[watchfrog] Top-level Watchfrog handler warning: {wf_top_exc}")
 
     text_lower = text.lower().strip()
     is_gemini_tag = bool(
@@ -2400,18 +2488,41 @@ def poll_slack_channels_loop() -> None:
                 rep_wm = last_reply_ts.get(cid, boot_watermark)
                 new_top_wm = top_wm
                 new_rep_wm = rep_wm
-                try:
-                    hist = read_web_client.conversations_history(channel=cid, limit=15).get("messages", [])
-                except Exception as ch_err:
-                    err_code = getattr(ch_err, "response", {}).get("error") if hasattr(ch_err, "response") else ""
-                    if err_code == "ratelimited":
-                        wait_s = _extract_retry_after(ch_err, 35.0)
-                        history_cooldown_until = time.time() + wait_s
-                        print(f"[slack-poller] Rate-limited on conversations.history ({cid}); backing off {wait_s:.0f}s.")
+                hist = None
+                last_ch_err = None
+                poll_clients = (
+                    (read_web_client, gemini_web_client, web_client)
+                    if (_wf_cid and cid == _wf_cid)
+                    else (read_web_client,)
+                )
+                seen_cl_ids = set()
+                for pcl in poll_clients:
+                    if not pcl or id(pcl) in seen_cl_ids:
+                        continue
+                    seen_cl_ids.add(id(pcl))
+                    try:
+                        hist = pcl.conversations_history(channel=cid, limit=15).get("messages", [])
+                        last_ch_err = None
                         break
-                    if err_code in ("channel_not_found", "not_in_channel", "is_archived"):
-                        ttl = 3600.0 if err_code == "is_archived" else 900.0
-                        unavailable_until[cid] = time.time() + ttl
+                    except Exception as ch_err:
+                        last_ch_err = ch_err
+                        err_code = getattr(ch_err, "response", {}).get("error") if hasattr(ch_err, "response") else ""
+                        if err_code == "ratelimited":
+                            wait_s = _extract_retry_after(ch_err, 35.0)
+                            history_cooldown_until = time.time() + wait_s
+                            print(f"[slack-poller] Rate-limited on conversations.history ({cid}); backing off {wait_s:.0f}s.")
+                            break
+                        if err_code in ("channel_not_found", "not_in_channel") and len(poll_clients) > 1:
+                            continue
+                        break
+                if hist is None:
+                    if last_ch_err is not None:
+                        err_code = getattr(last_ch_err, "response", {}).get("error") if hasattr(last_ch_err, "response") else ""
+                        if err_code == "ratelimited":
+                            break
+                        if err_code in ("channel_not_found", "not_in_channel", "is_archived"):
+                            ttl = 3600.0 if err_code == "is_archived" else 900.0
+                            unavailable_until[cid] = time.time() + ttl
                     continue
 
                 for m in reversed(hist):
@@ -2706,6 +2817,59 @@ def process_event(client, req):
             print(f"Error updating DB for PASS: {e}")
             add_slack_reaction(channel_id, message_ts, "warning")
 
+def run_watchdog_monitor_loop() -> None:
+    """
+    Periodic Watchfrog monitor hooked directly into slack_listener.py.
+    Runs `betsy_watchdog.py --cron` every WATCHDOG_INTERVAL_SEC (default 900s = 15m)
+    using the repo virtualenv Python so actionable issues & AI triage questions are
+    posted to `#betsy-watchfrog` automatically and logged to `betsy_watchdog.log`.
+    Coordinated via `/tmp/betsy_watchdog_cron.lock` + cooldowns with OS crontab so
+    overlapping ticks never double-post.
+    """
+    initial_delay = max(5, int(os.getenv("WATCHDOG_INITIAL_DELAY_SEC", "30")))
+    interval_sec = max(120, int(os.getenv("WATCHDOG_INTERVAL_SEC", "900")))
+    wd_script = os.path.join(REPO_DIR, "betsy_watchdog.py")
+    wd_log = os.path.join(REPO_DIR, "betsy_watchdog.log")
+
+    print(f"🐸 [watchfrog-loop] Scheduled betsy_watchdog.py --cron (first check in {initial_delay}s, every {interval_sec}s).")
+    time.sleep(initial_delay)
+
+    while True:
+        try:
+            if os.path.isfile(wd_script):
+                from venv_python import ensure_venv_env, resolve_venv_python
+                venv_py = resolve_venv_python(REPO_DIR)
+                venv_env = ensure_venv_env(os.environ, repo_dir=REPO_DIR)
+                extra_bins = [os.path.expanduser("~/.local/bin"), "/home/ubuntu/.local/bin", "/usr/local/bin"]
+                path_parts = [p for p in venv_env.get("PATH", "").split(os.pathsep) if p]
+                for eb in extra_bins:
+                    if eb not in path_parts:
+                        path_parts.append(eb)
+                venv_env["PATH"] = os.pathsep.join(path_parts)
+
+                with open(wd_log, "a", encoding="utf-8") as lf:
+                    lf.write(f"\n[{datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [slack_listener] Running betsy_watchdog.py --cron\n")
+                    lf.flush()
+                    res = subprocess.run(
+                        [venv_py, "-u", wd_script, "--cron"],
+                        cwd=REPO_DIR,
+                        env=venv_env,
+                        stdin=subprocess.DEVNULL,
+                        stdout=lf,
+                        stderr=subprocess.STDOUT,
+                        timeout=300,
+                        check=False,
+                    )
+                if res.returncode != 0:
+                    print(f"[watchfrog-loop] betsy_watchdog.py --cron exited with rc={res.returncode} (see betsy_watchdog.log)")
+        except subprocess.TimeoutExpired:
+            print("[watchfrog-loop] Warning: betsy_watchdog.py --cron timed out after 300s.")
+        except Exception as wd_err:
+            print(f"[watchfrog-loop] Loop warning: {wd_err}")
+
+        time.sleep(interval_sec)
+
+
 if __name__ == "__main__":
     print("Connecting Socket Mode client(s) to Slack...")
     active_socket_clients = []
@@ -2727,7 +2891,10 @@ if __name__ == "__main__":
     if os.getenv("DISABLE_SLACK_CHAT_POLLER", "0") != "1":
         Thread(target=poll_slack_channels_loop, daemon=True).start()
 
-    print("Slack listener is live (Socket Mode + Multi-Turn @Gemini/@OpenAI/@Grok Poller).")
+    if os.getenv("DISABLE_WATCHDOG_LOOP", "0") != "1":
+        Thread(target=run_watchdog_monitor_loop, daemon=True).start()
+
+    print("Slack listener is live (Socket Mode + Multi-Turn @Gemini/@OpenAI/@Grok Poller + Watchfrog Monitor).")
 
     while True:
         try:

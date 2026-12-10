@@ -28,6 +28,7 @@ import hmac
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -41,8 +42,36 @@ REPO_DIR = Path(__file__).resolve().parent
 PLAYBOOK_PATH = REPO_DIR / "watchdog_playbook.md"
 MEMORY_PATH = REPO_DIR / "watchdog_incident_memory.json"
 AI_STATE_PATH = REPO_DIR / "watchdog_ai_state.json"
+LOCAL_INCIDENTS_PATH = REPO_DIR / "watchdog_incidents_local.json"
 AI_LOCK_PATH = Path("/tmp/betsy_watchdog_ai.lock")
 POST_SLACK_PY = REPO_DIR / "post_slack.py"
+
+
+def _load_dotenv_defaults() -> None:
+    """Populate missing env vars from .env / .env.local / env.txt so cron & systemd see Slack/DB config."""
+    for fname in (".env", ".env.local", "env.txt"):
+        fpath = REPO_DIR / fname
+        if not fpath.is_file():
+            continue
+        try:
+            for raw_ln in fpath.read_text(encoding="utf-8", errors="ignore").splitlines():
+                ln = raw_ln.strip()
+                if not ln or ln.startswith("#"):
+                    continue
+                if ln.startswith("export "):
+                    ln = ln[7:].strip()
+                if "=" not in ln:
+                    continue
+                k, v = ln.split("=", 1)
+                k = k.strip()
+                v = v.strip().strip('"').strip("'")
+                if k:
+                    os.environ.setdefault(k, v)
+        except Exception:
+            pass
+
+
+_load_dotenv_defaults()
 
 EASTERN = ZoneInfo("America/New_York")
 PRIMARY_AI_MODEL = os.environ.get("WATCHDOG_AI_MODEL", "gemini-4-hydrogen-high")
@@ -55,8 +84,16 @@ DEFAULT_AUTHORIZED_JOE_IDS = ("UJ6HJ7L2D",)
 WATCHFROG_CHANNEL = os.environ.get("BETSY_WATCHFROG_CHANNEL_ID") or "C0CKXSZFC4A"
 OPS_BRIDGE_SECRET = b"django-insecure-lurqzi01mosog8mnyuj65@f3wtsv2th0wcvsljjd20x*evpg9r"
 
+ALLOWED_RESTART_SERVICES = {
+    "betsy-web",
+    "betsy-slack-listener",
+    "betsy-playwright",
+    "betsy-autopull",
+}
+
 ALLOWED_SAFE_ACTIONS = {
     "kill_duplicate_orphans",
+    "restart_service",
     "restart_betsy_web_on_config_drift",
     "restart_db_tunnel",
     "heal_placeholder_start_times",
@@ -187,9 +224,39 @@ def _extract_json_object(raw_text: str) -> dict | None:
     return None
 
 
+def _resolve_agy_bin() -> str:
+    env_bin = (os.environ.get("AGY_BIN") or "").strip()
+    if env_bin and os.path.isfile(env_bin) and os.access(env_bin, os.X_OK):
+        return env_bin
+    found = shutil.which(env_bin or "agy")
+    if found:
+        return found
+    for cand in (
+        Path.home() / ".local" / "bin" / "agy",
+        Path("/home/ubuntu/.local/bin/agy"),
+        Path("/usr/local/bin/agy"),
+        Path("/opt/homebrew/bin/agy"),
+    ):
+        try:
+            if cand.is_file() and os.access(str(cand), os.X_OK):
+                return str(cand)
+        except OSError:
+            continue
+    return env_bin or "agy"
+
+
 def _run_agy_hydrogen(prompt: str, timeout_sec: int = 180) -> tuple[dict | None, str, str]:
-    agy_bin = os.environ.get("AGY_BIN") or "agy"
+    agy_bin = _resolve_agy_bin()
     models = [PRIMARY_AI_MODEL] + [m for m in FALLBACK_AI_MODELS if m != PRIMARY_AI_MODEL]
+    from venv_python import ensure_venv_env
+    run_env = ensure_venv_env(os.environ, repo_dir=REPO_DIR)
+    extra_bins = [str(Path.home() / ".local" / "bin"), "/home/ubuntu/.local/bin", "/usr/local/bin"]
+    path_parts = [p for p in run_env.get("PATH", "").split(os.pathsep) if p]
+    for eb in extra_bins:
+        if eb not in path_parts:
+            path_parts.append(eb)
+    run_env["PATH"] = os.pathsep.join(path_parts)
+
     last_err = ""
     for model in models:
         cmd = [
@@ -205,6 +272,7 @@ def _run_agy_hydrogen(prompt: str, timeout_sec: int = 180) -> tuple[dict | None,
             res = subprocess.run(
                 cmd,
                 cwd=str(REPO_DIR),
+                env=run_env,
                 capture_output=True,
                 text=True,
                 timeout=timeout_sec + 25,
@@ -333,9 +401,33 @@ def execute_safe_action(action_spec: dict, target_host: str | None = None, dry_r
         except Exception as exc:
             return {"action": action, "status": "error", "detail": str(exc)}
 
+    from venv_python import ensure_venv_env, resolve_venv_python
+    venv_py = resolve_venv_python(REPO_DIR)
+    venv_env = ensure_venv_env(os.environ, repo_dir=REPO_DIR)
+    use_mac_bridge = (not is_standalone_mode()) and (sys.platform != "darwin")
+
+    if action == "restart_service":
+        svc = target.removesuffix(".service")
+        if svc not in ALLOWED_RESTART_SERVICES:
+            return {
+                "action": action,
+                "target": target,
+                "status": "rejected",
+                "detail": f"Service '{target}' not in allowlist ({sorted(ALLOWED_RESTART_SERVICES)})",
+            }
+        if sys.platform == "darwin":
+            return {"action": action, "target": svc, "status": "skipped", "detail": "systemd restart only applies on Linux"}
+        res = subprocess.run(["sudo", "-n", "systemctl", "restart", svc], capture_output=True, text=True, timeout=25, check=False)
+        return {
+            "action": action,
+            "target": svc,
+            "status": "ok" if res.returncode == 0 else "error",
+            "detail": (res.stderr or res.stdout or f"restarted {svc} (rc={res.returncode})").strip()[:200],
+        }
+
     if action == "restart_betsy_web_on_config_drift":
         if sys.platform == "darwin":
-            return {"action": action, "status": "skipped", "detail": "Only applies on Linux Lightsail web replica"}
+            return {"action": action, "status": "skipped", "detail": "Only applies on Linux systemd hosts"}
         res = subprocess.run(["sudo", "-n", "systemctl", "restart", "betsy-web"], capture_output=True, text=True, timeout=20, check=False)
         return {
             "action": action,
@@ -344,8 +436,10 @@ def execute_safe_action(action_spec: dict, target_host: str | None = None, dry_r
         }
 
     if action == "restart_db_tunnel":
-        if sys.platform != "darwin":
+        if use_mac_bridge:
             return _call_mac_studio_watchdog_action(action_spec)
+        if sys.platform != "darwin":
+            return {"action": action, "status": "skipped", "detail": "No Mac Studio DB tunnel in standalone mode"}
         plist = Path.home() / "Library" / "LaunchAgents" / "com.betsy.db-tunnel.plist"
         if not plist.is_file():
             return {"action": action, "status": "skipped", "detail": "com.betsy.db-tunnel.plist not found"}
@@ -355,17 +449,17 @@ def execute_safe_action(action_spec: dict, target_host: str | None = None, dry_r
         return {"action": action, "status": "ok" if res.returncode == 0 else "error", "detail": f"Reloaded com.betsy.db-tunnel (rc={res.returncode})"}
 
     if action == "heal_placeholder_start_times":
-        if sys.platform != "darwin":
+        if use_mac_bridge:
             return _call_mac_studio_watchdog_action(action_spec)
         if subprocess.run(["pgrep", "-f", "update_game_start_times.py"], capture_output=True).returncode == 0:
             return {"action": action, "status": "skipped", "detail": "update_game_start_times.py already running"}
         script = REPO_DIR / "update_game_start_times.py"
         with open(REPO_DIR / "update_game_start_times.log", "a", encoding="utf-8") as lf:
-            subprocess.Popen([sys.executable, str(script)], cwd=str(REPO_DIR), stdin=subprocess.DEVNULL, stdout=lf, stderr=subprocess.STDOUT, start_new_session=True)
+            subprocess.Popen([venv_py, str(script)], cwd=str(REPO_DIR), env=venv_env, stdin=subprocess.DEVNULL, stdout=lf, stderr=subprocess.STDOUT, start_new_session=True)
         return {"action": action, "status": "ok", "detail": "Spawned update_game_start_times.py"}
 
     if action == "trigger_jd_monitor_once":
-        if sys.platform != "darwin":
+        if use_mac_bridge:
             return _call_mac_studio_watchdog_action(action_spec)
         try:
             from vsin_captcha_guard import is_vsin_captcha_tripped
@@ -375,11 +469,11 @@ def execute_safe_action(action_spec: dict, target_host: str | None = None, dry_r
             pass
         script = REPO_DIR / "monitor_jd.py"
         with open(REPO_DIR / "monitor_jd.log", "a", encoding="utf-8") as lf:
-            subprocess.Popen([sys.executable, "-u", str(script)], cwd=str(REPO_DIR), stdin=subprocess.DEVNULL, stdout=lf, stderr=subprocess.STDOUT, start_new_session=True)
-        return {"action": action, "status": "ok", "detail": "Spawned single monitor_jd.py run on Mac Studio"}
+            subprocess.Popen([venv_py, "-u", str(script)], cwd=str(REPO_DIR), env=venv_env, stdin=subprocess.DEVNULL, stdout=lf, stderr=subprocess.STDOUT, start_new_session=True)
+        return {"action": action, "status": "ok", "detail": "Spawned single monitor_jd.py run"}
 
     if action in ("pause_vsin", "unpause_vsin"):
-        if sys.platform != "darwin":
+        if use_mac_bridge:
             return _call_mac_studio_watchdog_action(action_spec)
         val = "1" if action == "pause_vsin" else "0"
         for fn in (".env", ".env.local"):
@@ -402,7 +496,7 @@ def execute_safe_action(action_spec: dict, target_host: str | None = None, dry_r
                 Path("/tmp/betsy_vsin_captcha_tripwire.json").unlink(missing_ok=True)
             except Exception:
                 pass
-        return {"action": action, "status": "ok", "detail": f"Set VSIN_PAUSED={val} on Mac Studio"}
+        return {"action": action, "status": "ok", "detail": f"Set VSIN_PAUSED={val}"}
 
     return {"action": action, "status": "skipped", "detail": "No-op"}
 
@@ -419,6 +513,7 @@ def _post_watchfrog_question(
     """
     channel = (
         os.environ.get("BETSY_WATCHFROG_CHANNEL_ID")
+        or os.environ.get("BETSY_WATCHDOG_CHANNEL")
         or "C0CKXSZFC4A"
     )
     sev_icon = "🚨" if report.get("severity") == "critical" else "🐸"
@@ -459,16 +554,77 @@ def _post_watchfrog_question(
     if not POST_SLACK_PY.is_file():
         return False, None, channel
 
-    cmd = [sys.executable, str(POST_SLACK_PY), "--slack-provider", "gemini", msg, channel]
-    res = subprocess.run(cmd, cwd=str(REPO_DIR), capture_output=True, text=True, timeout=20, check=False)
-    out = (res.stdout or "") + "\n" + (res.stderr or "")
-    if res.returncode != 0:
-        print(f"[watchdog-ai] Could not post question to {channel}: {out.strip()[:300]}", file=sys.stderr)
-        return False, None, channel
+    from venv_python import ensure_venv_env, resolve_venv_python
+    venv_py = resolve_venv_python(REPO_DIR)
+    venv_env = ensure_venv_env(os.environ, repo_dir=REPO_DIR)
 
-    ts_match = re.findall(r"at ts (\d+\.\d+)", out)
-    posted_ts = ts_match[-1] if ts_match else None
-    return True, posted_ts, channel
+    last_out = ""
+    for provider in ("gemini", "pickalerts"):
+        cmd = [venv_py, str(POST_SLACK_PY), "--slack-provider", provider, msg, channel]
+        res = subprocess.run(cmd, cwd=str(REPO_DIR), env=venv_env, capture_output=True, text=True, timeout=20, check=False)
+        out = (res.stdout or "") + "\n" + (res.stderr or "")
+        last_out = out
+        if res.returncode == 0:
+            ts_match = re.findall(r"at ts (\d+\.\d+)", out)
+            posted_ts = ts_match[-1] if ts_match else None
+            return True, posted_ts, channel
+
+    print(f"[watchdog-ai] Could not post question to {channel}: {last_out.strip()[:300]}", file=sys.stderr)
+    return False, None, channel
+
+
+def _ensure_watchdog_incidents_table(cur) -> None:
+    """Ensure sports.watchdog_incidents exists on fresh/standalone PostgreSQL databases."""
+    cur.execute(
+        """
+        CREATE SCHEMA IF NOT EXISTS sports;
+        CREATE TABLE IF NOT EXISTS sports.watchdog_incidents (
+            id SERIAL PRIMARY KEY,
+            signature TEXT,
+            host_role TEXT,
+            channel_id TEXT,
+            thread_ts TEXT UNIQUE NOT NULL,
+            status TEXT NOT NULL DEFAULT 'awaiting_joe',
+            severity TEXT,
+            playbook_rule TEXT,
+            summary TEXT,
+            root_cause TEXT,
+            question_text TEXT,
+            proposed_actions JSONB,
+            warnings JSONB,
+            joe_user_id TEXT,
+            joe_reply TEXT,
+            resolution_summary TEXT,
+            actions_executed JSONB,
+            resolved_at TIMESTAMPTZ,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            modified_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        """
+    )
+
+
+def _load_local_incidents() -> dict[str, dict]:
+    if LOCAL_INCIDENTS_PATH.is_file():
+        try:
+            data = json.loads(LOCAL_INCIDENTS_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return {}
+
+
+def _save_local_incidents(store: dict[str, dict]) -> None:
+    try:
+        # Keep the 100 most recent incidents by thread_ts
+        items = sorted(store.items(), key=lambda kv: str(kv[0]), reverse=True)[:100]
+        LOCAL_INCIDENTS_PATH.write_text(
+            json.dumps(dict(items), indent=2, ensure_ascii=False, default=str),
+            encoding="utf-8",
+        )
+    except Exception as exc:
+        print(f"[watchdog-ai] Warning saving {LOCAL_INCIDENTS_PATH}: {exc}", file=sys.stderr)
 
 
 def _save_pending_incident_db(
@@ -481,12 +637,34 @@ def _save_pending_incident_db(
 ) -> None:
     if not thread_ts or thread_ts == "dry-run-ts":
         return
+
+    record = {
+        "signature": signature,
+        "host_role": host_role,
+        "channel_id": channel_id,
+        "thread_ts": str(thread_ts),
+        "status": "awaiting_joe",
+        "severity": report.get("severity", "warning"),
+        "playbook_rule": report.get("playbook_rule", "unknown"),
+        "summary": report.get("summary", ""),
+        "root_cause": report.get("root_cause", ""),
+        "question_text": report.get("question_for_joe", ""),
+        "proposed_actions": report.get("proposed_actions") or [],
+        "warnings": warnings[:10],
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "modified_at": datetime.now(timezone.utc).isoformat(),
+    }
+    local_store = _load_local_incidents()
+    local_store[str(thread_ts)] = record
+    _save_local_incidents(local_store)
+
     try:
         import psycopg2
         dsn = _resolve_primary_pg_dsn()
         with psycopg2.connect(dsn, connect_timeout=4) as conn:
             conn.autocommit = True
             with conn.cursor() as cur:
+                _ensure_watchdog_incidents_table(cur)
                 cur.execute(
                     """
                     INSERT INTO sports.watchdog_incidents (
@@ -521,20 +699,87 @@ def _save_pending_incident_db(
 def get_pending_incident_by_thread(thread_ts: str) -> dict | None:
     if not thread_ts:
         return None
+    ts_str = str(thread_ts)
     try:
         import psycopg2
         import psycopg2.extras
         dsn = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
         with psycopg2.connect(dsn, connect_timeout=4) as conn:
+            conn.autocommit = True
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                _ensure_watchdog_incidents_table(cur)
                 cur.execute(
                     "SELECT * FROM sports.watchdog_incidents WHERE thread_ts = %s LIMIT 1",
-                    (str(thread_ts),),
+                    (ts_str,),
                 )
                 row = cur.fetchone()
-                return dict(row) if row else None
+                if row:
+                    return dict(row)
     except Exception:
-        return None
+        pass
+    local_store = _load_local_incidents()
+    if ts_str in local_store:
+        return dict(local_store[ts_str])
+    return None
+
+
+def get_latest_open_incident(channel_id: str | None = None, max_age_hours: float = 24.0) -> dict | None:
+    """Returns the most recent unresolved Watchfrog incident (PG first, local JSON fallback)."""
+    try:
+        import psycopg2
+        import psycopg2.extras
+        dsn = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
+        with psycopg2.connect(dsn, connect_timeout=4) as conn:
+            conn.autocommit = True
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                _ensure_watchdog_incidents_table(cur)
+                if channel_id:
+                    cur.execute(
+                        """
+                        SELECT * FROM sports.watchdog_incidents
+                        WHERE status IN ('awaiting_joe', 'in_progress')
+                          AND channel_id = %s
+                          AND created_at >= NOW() - (%s * INTERVAL '1 hour')
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        (str(channel_id), float(max_age_hours)),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT * FROM sports.watchdog_incidents
+                        WHERE status IN ('awaiting_joe', 'in_progress')
+                          AND created_at >= NOW() - (%s * INTERVAL '1 hour')
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        (float(max_age_hours),),
+                    )
+                row = cur.fetchone()
+                if row:
+                    return dict(row)
+    except Exception:
+        pass
+
+    cutoff = time.time() - (max_age_hours * 3600.0)
+    local_store = _load_local_incidents()
+    candidates = []
+    for inc in local_store.values():
+        if inc.get("status") not in ("awaiting_joe", "in_progress"):
+            continue
+        if channel_id and inc.get("channel_id") and str(inc.get("channel_id")) != str(channel_id):
+            continue
+        try:
+            ts_val = float(inc.get("thread_ts") or 0.0)
+        except (TypeError, ValueError):
+            ts_val = 0.0
+        if ts_val >= cutoff or ts_val == 0.0:
+            candidates.append((ts_val, inc))
+    if candidates:
+        candidates.sort(key=lambda pair: pair[0], reverse=True)
+        return dict(candidates[0][1])
+    return None
 
 
 def handle_joe_watchfrog_reply(
@@ -570,7 +815,9 @@ def handle_joe_watchfrog_reply(
 
     playbook_txt = PLAYBOOK_PATH.read_text(encoding="utf-8") if PLAYBOOK_PATH.is_file() else ""
     memory_entries = load_incident_memory()
-    target_host = inc.get("host_role") or "mac_studio_primary"
+    from venv_python import is_standalone_mode
+    default_host = "standalone_primary" if is_standalone_mode() else "mac_studio_primary"
+    target_host = inc.get("host_role") or default_host
 
     prompt = (
         "You are Betsy's Watchfrog AI Subagent. Joe (the authorized owner) just replied in `#betsy-watchfrog` "
@@ -580,7 +827,7 @@ def handle_joe_watchfrog_reply(
         "Respond with ONLY a valid JSON object matching:\n"
         "{\n"
         '  "understood_intent": "1 sentence summary of what Joe asked",\n'
-        '  "actions": [{"action": "<one of: kill_duplicate_orphans, restart_betsy_web_on_config_drift, restart_db_tunnel, heal_placeholder_start_times, trigger_jd_monitor_once, clear_stale_pid_files, pause_vsin, unpause_vsin, remember_only, escalate_only>", "target": "optional", "reason": "why"}],\n'
+        '  "actions": [{"action": "<one of: kill_duplicate_orphans, restart_service, restart_betsy_web_on_config_drift, restart_db_tunnel, heal_placeholder_start_times, trigger_jd_monitor_once, clear_stale_pid_files, pause_vsin, unpause_vsin, remember_only, escalate_only>", "target": "optional (for restart_service: betsy-web, betsy-slack-listener, betsy-playwright, or betsy-autopull)", "reason": "why"}],\n'
         '  "mark_resolved": true,\n'
         '  "memory_lesson": "concise preference/lesson from Joe to remember next time",\n'
         '  "permanent_playbook_rule": "non-empty ONLY if Joe explicitly asked to remember a permanent playbook rule, else empty string",\n'
@@ -628,13 +875,27 @@ def handle_joe_watchfrog_reply(
         })
         save_incident_memory(memory_entries)
 
+        new_status = "resolved" if parsed.get("mark_resolved", True) else "in_progress"
+        local_store = _load_local_incidents()
+        ts_key = str(thread_ts)
+        if ts_key in local_store:
+            local_store[ts_key]["status"] = new_status
+            local_store[ts_key]["joe_user_id"] = sender_user_id
+            local_store[ts_key]["joe_reply"] = reply_text
+            local_store[ts_key]["resolution_summary"] = parsed.get("understood_intent", "")
+            local_store[ts_key]["actions_executed"] = action_results
+            local_store[ts_key]["modified_at"] = datetime.now(timezone.utc).isoformat()
+            if new_status == "resolved":
+                local_store[ts_key]["resolved_at"] = datetime.now(timezone.utc).isoformat()
+            _save_local_incidents(local_store)
+
         try:
             import psycopg2
             dsn = _resolve_primary_pg_dsn()
             with psycopg2.connect(dsn, connect_timeout=4) as conn:
                 conn.autocommit = True
                 with conn.cursor() as cur:
-                    new_status = "resolved" if parsed.get("mark_resolved", True) else "in_progress"
+                    _ensure_watchdog_incidents_table(cur)
                     cur.execute(
                         """
                         UPDATE sports.watchdog_incidents
@@ -654,7 +915,7 @@ def handle_joe_watchfrog_reply(
                             parsed.get("understood_intent", ""),
                             json.dumps(action_results),
                             new_status,
-                            str(thread_ts),
+                            ts_key,
                         ),
                     )
         except Exception as db_exc:
@@ -710,15 +971,27 @@ def run_ai_watchdog_triage(
     now_ts = time.time()
     last_sig = ai_state.get("last_signature")
     last_ts = float(ai_state.get("last_run_ts") or 0.0)
+    last_asked = bool((ai_state.get("last_result") or {}).get("asked_in_slack"))
     has_critical = any(w.get("level") == "critical" for w in (warnings or []))
 
-    if not force and last_sig == sig and (now_ts - last_ts) < TRIAGE_COOLDOWN_SEC:
+    # Never let a prior --summary run (asked_in_slack=False) suppress a subsequent Slack alert in cron mode.
+    if (
+        not force
+        and last_sig == sig
+        and (now_ts - last_ts) < TRIAGE_COOLDOWN_SEC
+        and (not ask_joe_in_slack or last_asked)
+    ):
         return {
             "skipped": True,
             "reason": f"cooldown ({int(now_ts - last_ts)}s < {TRIAGE_COOLDOWN_SEC}s for signature {sig})",
             "last_triage": ai_state.get("last_result"),
         }
-    if not force and not has_critical and (now_ts - last_ts) < 300:
+    if (
+        not force
+        and not has_critical
+        and (now_ts - last_ts) < 300
+        and (not ask_joe_in_slack or last_asked)
+    ):
         return {
             "skipped": True,
             "reason": f"rate-limited ({int(now_ts - last_ts)}s since last AI triage)",
@@ -782,7 +1055,7 @@ def run_ai_watchdog_triage(
             '  "playbook_rule": "PB-01..PB-08 or novel",\n'
             '  "root_cause": "concise root cause",\n'
             '  "severity": "healthy|warning|critical",\n'
-            '  "proposed_actions": [{"action": "<one of: kill_duplicate_orphans, restart_betsy_web_on_config_drift, restart_db_tunnel, heal_placeholder_start_times, trigger_jd_monitor_once, clear_stale_pid_files, pause_vsin, unpause_vsin, remember_only, escalate_only>", "target": "optional", "reason": "clear explanation of what this option does"}],\n'
+            '  "proposed_actions": [{"action": "<one of: kill_duplicate_orphans, restart_service, restart_betsy_web_on_config_drift, restart_db_tunnel, heal_placeholder_start_times, trigger_jd_monitor_once, clear_stale_pid_files, pause_vsin, unpause_vsin, remember_only, escalate_only>", "target": "optional (for restart_service: betsy-web, betsy-slack-listener, betsy-playwright, or betsy-autopull)", "reason": "clear explanation of what this option does"}],\n'
             '  "question_for_joe": "direct, concise question asking Joe which option he wants or how to handle it",\n'
             '  "memory_lesson": "concise observation to remember"\n'
             "}\n\n"

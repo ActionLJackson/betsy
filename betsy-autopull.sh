@@ -152,11 +152,20 @@ while true; do
 
             REQ_CHANGED=0
             AUTOPULL_CHANGED=0
-            if git diff --name-only "$LOCAL" "$REMOTE" | grep -q '^requirements.txt$'; then
+            LISTENER_UNIT_CHANGED=0
+            LISTENER_CODE_CHANGED=0
+            CHANGED_FILES=$(git diff --name-only "$LOCAL" "$REMOTE" || true)
+            if printf '%s\n' "$CHANGED_FILES" | grep -q '^requirements\.txt$'; then
                 REQ_CHANGED=1
             fi
-            if git diff --name-only "$LOCAL" "$REMOTE" | grep -q '^betsy-autopull\.sh$'; then
+            if printf '%s\n' "$CHANGED_FILES" | grep -q '^betsy-autopull\.sh$'; then
                 AUTOPULL_CHANGED=1
+            fi
+            if printf '%s\n' "$CHANGED_FILES" | grep -q '^betsy-slack-listener\.service$'; then
+                LISTENER_UNIT_CHANGED=1
+            fi
+            if printf '%s\n' "$CHANGED_FILES" | grep -qE '^(slack_listener\.py|watchdog_ai_agent\.py|betsy_watchdog\.py|watchdog_playbook\.md|betsy-slack-listener\.service)$'; then
+                LISTENER_CODE_CHANGED=1
             fi
 
             if git reset --hard "origin/$BRANCH"; then
@@ -171,6 +180,24 @@ while true; do
                 if [ "$AUTOPULL_CHANGED" -eq 1 ] && [ -f "$REPO_DIR/betsy-autopull.sh" ]; then
                     sudo cp "$REPO_DIR/betsy-autopull.sh" /usr/local/bin/betsy-autopull.sh 2>/dev/null || true
                     sudo chmod +x /usr/local/bin/betsy-autopull.sh 2>/dev/null || true
+                fi
+
+                if [ "$LISTENER_UNIT_CHANGED" -eq 1 ] && [ -f "$REPO_DIR/betsy-slack-listener.service" ]; then
+                    echo "[$(date '+%Y-%m-%d %H:%M:%S')] Syncing betsy-slack-listener.service..."
+                    sudo cp "$REPO_DIR/betsy-slack-listener.service" /etc/systemd/system/betsy-slack-listener.service 2>/dev/null || true
+                    sudo systemctl daemon-reload 2>/dev/null || true
+                fi
+
+                if [ "$LISTENER_CODE_CHANGED" -eq 1 ] && [ -f "/etc/systemd/system/betsy-slack-listener.service" ]; then
+                    if systemctl is-enabled betsy-slack-listener >/dev/null 2>&1 || systemctl is-active betsy-slack-listener >/dev/null 2>&1 || [ "$LISTENER_UNIT_CHANGED" -eq 1 ]; then
+                        echo "[$(date '+%Y-%m-%d %H:%M:%S')] Enabling/restarting betsy-slack-listener.service..."
+                        sudo systemctl enable --now betsy-slack-listener 2>/dev/null || true
+                        if sudo systemctl restart betsy-slack-listener 2>/dev/null; then
+                            echo "[$(date '+%Y-%m-%d %H:%M:%S')] betsy-slack-listener.service successfully restarted."
+                        else
+                            echo "[$(date '+%Y-%m-%d %H:%M:%S')] Warning: Failed to restart betsy-slack-listener.service."
+                        fi
+                    fi
                 fi
 
                 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Restarting betsy-web.service..."

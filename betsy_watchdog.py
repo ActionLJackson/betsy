@@ -24,6 +24,7 @@ Monitors:
 import os
 import sys
 import re
+import fcntl
 import json
 import time
 import shutil
@@ -38,8 +39,40 @@ from datetime import datetime, timezone, timedelta
 REPO_DIR = os.path.dirname(os.path.realpath(__file__))
 SUMMARY_FILE = os.path.join(REPO_DIR, "health_summary.json")
 STATE_FILE = os.path.join(REPO_DIR, "watchdog_state.json")
+CRON_LOCK_FILE = "/tmp/betsy_watchdog_cron.lock"
 POST_SLACK_PY = os.path.join(REPO_DIR, "post_slack.py")
-SLACK_CHANNEL = os.environ.get("BETSY_WATCHDOG_CHANNEL", "betsy-watchfrog")
+
+
+def _load_dotenv_defaults():
+    for fname in (".env", ".env.local", "env.txt"):
+        fpath = os.path.join(REPO_DIR, fname)
+        if not os.path.isfile(fpath):
+            continue
+        try:
+            with open(fpath, "r", encoding="utf-8", errors="ignore") as fh:
+                for raw_ln in fh:
+                    ln = raw_ln.strip()
+                    if not ln or ln.startswith("#"):
+                        continue
+                    if ln.startswith("export "):
+                        ln = ln[7:].strip()
+                    if "=" not in ln:
+                        continue
+                    k, v = ln.split("=", 1)
+                    k = k.strip()
+                    v = v.strip().strip('"').strip("'")
+                    if k:
+                        os.environ.setdefault(k, v)
+        except Exception:
+            pass
+
+
+_load_dotenv_defaults()
+SLACK_CHANNEL = (
+    os.environ.get("BETSY_WATCHDOG_CHANNEL")
+    or os.environ.get("BETSY_WATCHFROG_CHANNEL_ID")
+    or "betsy-watchfrog"
+)
 
 MONITOR_LOGS = [
     "pikkit_refresh_event.log",
@@ -987,18 +1020,13 @@ def get_credentials_and_env_health() -> dict:
             )
         )
     if not is_web_replica:
+        # OpenAI calls use Codex CLI exclusively; OPENAI_API_KEY is not required.
         required_groups.extend([
             (
                 "pikkit_session_id",
                 ("PIKKIT_SESSION_ID",),
                 "warning",
                 "PIKKIT_SESSION_ID (required for Pikkit splits ingestion)",
-            ),
-            (
-                "openai_api_key",
-                ("OPENAI_API_KEY",),
-                "warning",
-                "OPENAI_API_KEY",
             ),
             (
                 "gemini_api_key",
@@ -1820,9 +1848,12 @@ def format_layman_warning(w: dict) -> str:
     if key.startswith(("db:active_query:", "db:idle_tx:", "sys:")):
         return "Betsy is handling heavy background updates right now, so pages or AI grades may take an extra moment."
 
+    if key.startswith("cred:"):
+        return "One of Betsy's internal API credentials needs attention — alerting ops in #betsy-watchfrog."
+
     if key.startswith("svc:inactive:"):
         if "slack-listener" in key:
-            return "Our Slack @Gemini / @OpenAI chat bot is restarting and should be back shortly."
+            return "Our Slack @Gemini / @OpenAI chat bot is inactive and needs to be started/restarted."
         if "web" in key or "tunnel" in key:
             return "The Betsy website is briefly restarting and should be back online shortly."
         return "One of Betsy's background services is restarting and should be back up shortly."
@@ -1901,8 +1932,11 @@ def post_to_slack_if_new(warnings, dry_run=False):
     # Dispatch via post_slack.py
     if os.path.isfile(POST_SLACK_PY):
         try:
-            cmd = [sys.executable, POST_SLACK_PY, msg, SLACK_CHANNEL]
-            res = subprocess.run(cmd, cwd=REPO_DIR, capture_output=True, text=True, timeout=15)
+            from venv_python import ensure_venv_env, resolve_venv_python
+            venv_py = resolve_venv_python(REPO_DIR)
+            venv_env = ensure_venv_env(os.environ, repo_dir=REPO_DIR)
+            cmd = [venv_py, POST_SLACK_PY, msg, SLACK_CHANNEL]
+            res = subprocess.run(cmd, cwd=REPO_DIR, env=venv_env, capture_output=True, text=True, timeout=20)
             if res.returncode == 0:
                 print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] Successfully posted alert to #{SLACK_CHANNEL}:\n{msg}")
             else:
@@ -1915,115 +1949,157 @@ def post_to_slack_if_new(warnings, dry_run=False):
     return to_post
 
 
-def run_watchdog(cron_mode=True, dry_run=False):
+def _ai_triage_handled_slack(ai_triage) -> bool:
+    """Returns True if AI triage posted to #betsy-watchfrog (or skipped solely because it already posted within cooldown)."""
+    if not isinstance(ai_triage, dict):
+        return False
+    if ai_triage.get("asked_in_slack"):
+        return True
+    if ai_triage.get("skipped") and isinstance(ai_triage.get("last_triage"), dict):
+        if ai_triage["last_triage"].get("asked_in_slack"):
+            return True
+    return False
+
+
+def run_watchdog(cron_mode=True, dry_run=False, post_to_slack=None, force_triage=False):
     """Runs all health checks, persists summary, and dispatches alerts."""
     start_time = datetime.now(timezone.utc)
+    should_post_slack = cron_mode if post_to_slack is None else bool(post_to_slack)
 
-    # Daily 6:00 AM EST system upgrade & service restart check
-    upgrade_in_progress = False
-    try:
-        import nightly_system_upgrade
-
-        if cron_mode and not nightly_system_upgrade.is_upgrade_in_progress():
-            nightly_system_upgrade.run_nightly_upgrade(check_window=True, dry_run=dry_run)
-        upgrade_in_progress = nightly_system_upgrade.is_upgrade_in_progress()
-    except Exception as exc:
-        print(f"Warning checking nightly_system_upgrade: {exc}", file=sys.stderr)
-
-    # Clean up any leftover orphaned Chrome sessions (silent, no Slack alert)
-    cleaned_chrome = cleanup_orphaned_chrome_sessions(dry_run=dry_run)
-
-    # Check Chrome remote debugging session and auto-restore if down (skip auto-restore if 6am upgrade is running)
-    chrome_status = check_and_restore_chrome(
-        port=9222, auto_restore=not upgrade_in_progress, dry_run=dry_run
-    )
-
-    system = get_system_metrics()
-    pg = get_postgres_metrics()
-    cron_logs = get_cron_and_log_metrics()
-    endpoints = get_endpoint_metrics()
-    cluster_health = get_process_and_cluster_health(pg)
-    credentials_health = get_credentials_and_env_health()
-
-    # Tennis placeholders that no start-time source can resolve -> archive_unlinked_tennis.py
-    tennis_archived = 0
-    if cron_mode and pg.get("status") == "ok" and not upgrade_in_progress:
-        tennis_archived = resolve_unfindable_tennis_placeholders(pg, dry_run=dry_run)
-
-    warnings = (
-        []
-        if upgrade_in_progress
-        else evaluate_warnings(
-            system,
-            pg,
-            cron_logs,
-            endpoints,
-            chrome_status=chrome_status,
-            cluster_health=cluster_health,
-            credentials_health=credentials_health,
-        )
-    )
-
-    if not upgrade_in_progress:
-        jd_heal_warn = check_and_heal_jd_picks(pg, dry_run=dry_run)
-        if jd_heal_warn:
-            warnings.append(jd_heal_warn)
-
-    # Invoke Playbook-Driven AI Watchdog Subagent (gemini-4-hydrogen-high) when warnings/anomalies exist.
-    # In cron mode, asks Joe how to resolve in #betsy-watchfrog (only accepts answers from Joe users).
-    ai_triage = None
-    if not upgrade_in_progress and (warnings or cluster_health.get("anomalies")):
+    lock_fd = None
+    if cron_mode and not dry_run:
         try:
-            import watchdog_ai_agent
-            ai_triage = watchdog_ai_agent.run_ai_watchdog_triage(
-                warnings=warnings,
-                system=system,
-                pg=pg,
-                cron_logs=cron_logs,
-                cluster_health=cluster_health,
-                dry_run=dry_run,
-                ask_joe_in_slack=cron_mode,
-            )
-            if ai_triage and ai_triage.get("ok"):
-                print(
-                    f"[watchdog-ai] ({ai_triage.get('model')}) Rule={ai_triage.get('playbook_rule')} | "
-                    f"{ai_triage.get('summary')} | AskedJoe={ai_triage.get('asked_in_slack')} (ts={ai_triage.get('thread_ts')})",
-                    file=sys.stderr,
-                )
-        except Exception as ai_exc:
-            print(f"[watchdog] Warning invoking watchdog_ai_agent: {ai_exc}", file=sys.stderr)
-
-    dispatched = []
-    if cron_mode and not upgrade_in_progress and not (ai_triage and ai_triage.get("asked_in_slack")):
-        dispatched = post_to_slack_if_new(warnings, dry_run=dry_run)
-
-    summary = {
-        "timestamp": start_time.isoformat(),
-        "status": "critical" if any(w["level"] == "critical" for w in warnings) else ("warning" if warnings else "healthy"),
-        "system": system,
-        "postgres": pg,
-        "cron_and_logs": cron_logs,
-        "endpoints": endpoints,
-        "chrome_status": chrome_status,
-        "cluster_health": cluster_health,
-        "credentials_health": credentials_health,
-        "ai_triage": ai_triage,
-        "active_warnings": warnings,
-        "dispatched_alerts": [w["key"] for w in dispatched],
-        "tennis_placeholders_archived": tennis_archived,
-        "chrome_cleanup": [
-            {"pid": p["pid"], "comm": p["comm"], "etimes": p["etimes"], "ppid": p["ppid"]}
-            for p in cleaned_chrome
-        ],
-    }
+            lock_fd = open(CRON_LOCK_FILE, "w", encoding="utf-8")
+            os.set_inheritable(lock_fd.fileno(), False)
+            fcntl.flock(lock_fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_fd.write(f"{os.getpid()}:{time.time()}\n")
+            lock_fd.flush()
+        except BlockingIOError:
+            print("[watchdog] Another cron watchdog run is already in progress; skipping overlapping tick.", file=sys.stderr)
+            if os.path.isfile(SUMMARY_FILE):
+                try:
+                    with open(SUMMARY_FILE, "r", encoding="utf-8") as f:
+                        return json.load(f)
+                except Exception:
+                    pass
+            return {"timestamp": start_time.isoformat(), "status": "skipped", "active_warnings": []}
+        except Exception:
+            pass
 
     try:
-        with open(SUMMARY_FILE, "w", encoding="utf-8") as f:
-            json.dump(summary, f, indent=2)
-    except Exception as e:
-        print(f"Warning: Could not save summary to {SUMMARY_FILE}: {e}", file=sys.stderr)
+        # Daily 6:00 AM EST system upgrade & service restart check
+        upgrade_in_progress = False
+        try:
+            import nightly_system_upgrade
 
-    return summary
+            if cron_mode and not nightly_system_upgrade.is_upgrade_in_progress():
+                nightly_system_upgrade.run_nightly_upgrade(check_window=True, dry_run=dry_run)
+            upgrade_in_progress = nightly_system_upgrade.is_upgrade_in_progress()
+        except Exception as exc:
+            print(f"Warning checking nightly_system_upgrade: {exc}", file=sys.stderr)
+
+        # Clean up any leftover orphaned Chrome sessions (silent, no Slack alert)
+        cleaned_chrome = cleanup_orphaned_chrome_sessions(dry_run=dry_run)
+
+        # Check Chrome remote debugging session and auto-restore if down (skip auto-restore if 6am upgrade is running)
+        chrome_status = check_and_restore_chrome(
+            port=9222, auto_restore=not upgrade_in_progress, dry_run=dry_run
+        )
+
+        system = get_system_metrics()
+        pg = get_postgres_metrics()
+        cron_logs = get_cron_and_log_metrics()
+        endpoints = get_endpoint_metrics()
+        cluster_health = get_process_and_cluster_health(pg)
+        credentials_health = get_credentials_and_env_health()
+
+        # Tennis placeholders that no start-time source can resolve -> archive_unlinked_tennis.py
+        tennis_archived = 0
+        if cron_mode and pg.get("status") == "ok" and not upgrade_in_progress:
+            tennis_archived = resolve_unfindable_tennis_placeholders(pg, dry_run=dry_run)
+
+        warnings = (
+            []
+            if upgrade_in_progress
+            else evaluate_warnings(
+                system,
+                pg,
+                cron_logs,
+                endpoints,
+                chrome_status=chrome_status,
+                cluster_health=cluster_health,
+                credentials_health=credentials_health,
+            )
+        )
+
+        if not upgrade_in_progress:
+            jd_heal_warn = check_and_heal_jd_picks(pg, dry_run=dry_run)
+            if jd_heal_warn:
+                warnings.append(jd_heal_warn)
+
+        # Invoke Playbook-Driven AI Watchdog Subagent (gemini-4-hydrogen-high) when warnings/anomalies exist.
+        # When posting to Slack, asks Joe how to resolve in #betsy-watchfrog (only accepts answers from Joe).
+        ai_triage = None
+        if not upgrade_in_progress and (warnings or cluster_health.get("anomalies")):
+            try:
+                import watchdog_ai_agent
+                ai_triage = watchdog_ai_agent.run_ai_watchdog_triage(
+                    warnings=warnings,
+                    system=system,
+                    pg=pg,
+                    cron_logs=cron_logs,
+                    cluster_health=cluster_health,
+                    dry_run=dry_run,
+                    force=force_triage,
+                    ask_joe_in_slack=should_post_slack,
+                )
+                if ai_triage and ai_triage.get("ok"):
+                    print(
+                        f"[watchdog-ai] ({ai_triage.get('model')}) Rule={ai_triage.get('playbook_rule')} | "
+                        f"{ai_triage.get('summary')} | AskedJoe={ai_triage.get('asked_in_slack')} (ts={ai_triage.get('thread_ts')})",
+                        file=sys.stderr,
+                    )
+            except Exception as ai_exc:
+                print(f"[watchdog] Warning invoking watchdog_ai_agent: {ai_exc}", file=sys.stderr)
+
+        dispatched = []
+        if should_post_slack and not upgrade_in_progress and not _ai_triage_handled_slack(ai_triage):
+            dispatched = post_to_slack_if_new(warnings, dry_run=dry_run)
+
+        summary = {
+            "timestamp": start_time.isoformat(),
+            "status": "critical" if any(w["level"] == "critical" for w in warnings) else ("warning" if warnings else "healthy"),
+            "system": system,
+            "postgres": pg,
+            "cron_and_logs": cron_logs,
+            "endpoints": endpoints,
+            "chrome_status": chrome_status,
+            "cluster_health": cluster_health,
+            "credentials_health": credentials_health,
+            "ai_triage": ai_triage,
+            "active_warnings": warnings,
+            "dispatched_alerts": [w["key"] for w in dispatched],
+            "tennis_placeholders_archived": tennis_archived,
+            "chrome_cleanup": [
+                {"pid": p["pid"], "comm": p["comm"], "etimes": p["etimes"], "ppid": p["ppid"]}
+                for p in cleaned_chrome
+            ],
+        }
+
+        try:
+            with open(SUMMARY_FILE, "w", encoding="utf-8") as f:
+                json.dump(summary, f, indent=2)
+        except Exception as e:
+            print(f"Warning: Could not save summary to {SUMMARY_FILE}: {e}", file=sys.stderr)
+
+        return summary
+    finally:
+        if lock_fd is not None:
+            try:
+                fcntl.flock(lock_fd.fileno(), fcntl.LOCK_UN)
+                lock_fd.close()
+            except Exception:
+                pass
 
 
 def format_executive_summary(summary):
@@ -2196,29 +2272,20 @@ def main():
     parser = argparse.ArgumentParser(description="Betsy Health & Performance Watchdog")
     parser.add_argument("--cron", action="store_true", default=False, help="Run in scheduled cron mode with Slack alerting")
     parser.add_argument("--summary", action="store_true", default=False, help="Print human-readable executive briefing")
+    parser.add_argument("--watchfrog", "--post-slack", dest="post_slack", action="store_true", default=False, help="Post detected issues / AI triage to #betsy-watchfrog even in --summary mode")
     parser.add_argument("--json", action="store_true", default=False, help="Print raw telemetry JSON")
     parser.add_argument("--dry-run", action="store_true", default=False, help="Simulate without posting to Slack")
     parser.add_argument("--test-slack", action="store_true", default=False, help="Send a test alert to #betsy-watchfrog")
     parser.add_argument("--clear-late-alerts", action="store_true", default=False, help="Clear recorded late alert warnings from state")
     parser.add_argument("--clean-chrome", action="store_true", default=False, help="Clean up leftover orphaned Chrome processes")
     parser.add_argument("--check-chrome", action="store_true", default=False, help="Check Chrome debugger on port 9222 and restore if down")
-    parser.add_argument("--ai-triage", action="store_true", default=False, help="Force run gemini-4-hydrogen-high AI triage subagent now")
+    parser.add_argument("--ai-triage", action="store_true", default=False, help="Force run gemini-4-hydrogen-high AI triage subagent now and post to #betsy-watchfrog")
 
     args = parser.parse_args()
 
     if args.ai_triage:
-        summary = run_watchdog(cron_mode=False, dry_run=args.dry_run)
-        import watchdog_ai_agent
-        triage = watchdog_ai_agent.run_ai_watchdog_triage(
-            warnings=summary.get("active_warnings") or [],
-            system=summary.get("system") or {},
-            pg=summary.get("postgres") or {},
-            cron_logs=summary.get("cron_and_logs") or {},
-            cluster_health=summary.get("cluster_health") or {},
-            dry_run=args.dry_run,
-            force=True,
-        )
-        print(json.dumps(triage, indent=2))
+        summary = run_watchdog(cron_mode=False, dry_run=args.dry_run, post_to_slack=True, force_triage=True)
+        print(json.dumps(summary.get("ai_triage") or {}, indent=2))
         return
 
     if args.check_chrome:
@@ -2254,8 +2321,9 @@ def main():
 
     summary_mode = args.summary or (not args.cron and not args.json)
     cron_mode = args.cron or not summary_mode
+    post_to_slack = True if args.post_slack else cron_mode
 
-    summary = run_watchdog(cron_mode=cron_mode, dry_run=args.dry_run)
+    summary = run_watchdog(cron_mode=cron_mode, dry_run=args.dry_run, post_to_slack=post_to_slack)
 
     if args.json:
         print(json.dumps(summary, indent=2))

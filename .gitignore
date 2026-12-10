@@ -18,6 +18,7 @@ gpt-oss/last_model_used.txt
 !django/**/*.html
 !django/**/*.md
 !AGENTS.md
+!watchdog_playbook.md
 *.gz
 ._*
 selenium

@@ -1,14 +1,17 @@
 [Unit]
-Description=Betsy Slack Socket Mode Listener for AI Analysis
-After=network.target postgresql@17-main.service
+Description=Betsy Slack Socket Mode Listener & Watchfrog Monitor
+After=network-online.target postgresql.service
+Wants=network-online.target
 
 [Service]
 Type=simple
 User=ubuntu
 WorkingDirectory=/home/ubuntu/git/betsy
 Environment="HOME=/home/ubuntu"
-Environment="PATH=/home/ubuntu/git/betsy/.venv/bin:/usr/local/bin:/usr/bin:/bin"
-ExecStart=/home/ubuntu/git/betsy/.venv/bin/python slack_listener.py
+Environment="PATH=/home/ubuntu/git/betsy/.venv/bin:/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin"
+EnvironmentFile=-/home/ubuntu/git/betsy/.env
+EnvironmentFile=-/home/ubuntu/git/betsy/.env.local
+ExecStart=/home/ubuntu/git/betsy/.venv/bin/python -u /home/ubuntu/git/betsy/slack_listener.py
 Restart=always
 RestartSec=5
 
