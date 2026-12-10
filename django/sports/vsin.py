@@ -1019,8 +1019,11 @@ def start_background_vsin_scheduler():
             pass
         return default
 
-    # Allow disabling the background VSiN + run_all.py scheduler on web-only replica nodes (e.g. Lightsail)
-    if _read_scheduler_flag("DISABLE_VSIN_BACKGROUND_CRON", "0").lower() in ("1", "true", "yes"):
+    # Allow disabling the background VSiN + run_all.py scheduler ONLY on actual web-only replica nodes
+    # (in standalone Azure VM mode, legacy DISABLE_VSIN_BACKGROUND_CRON=1 copied from Lightsail is ignored;
+    # use VSIN_CRON_ENABLED=0 if you explicitly want to stop the scheduler on a standalone host).
+    from venv_python import is_standalone_mode
+    if not is_standalone_mode() and _read_scheduler_flag("DISABLE_VSIN_BACKGROUND_CRON", "0").lower() in ("1", "true", "yes"):
         print("[vsin-cron] DISABLE_VSIN_BACKGROUND_CRON=1 active; skipping background scheduler on web replica.", flush=True)
         return
     if _read_scheduler_flag("VSIN_CRON_ENABLED", "1").lower() in ("0", "false", "no"):

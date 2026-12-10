@@ -76,9 +76,9 @@ if [ "$STOP_MODE" -eq 1 ]; then
   exit 0
 fi
 
-if [ "$FORCE_REPLICA" -eq 0 ]; then
+if [ "$FORCE_REPLICA" -eq 0 ] && [ "${BETSY_REPLICA_MODE:-0}" = "1" ]; then
   if [ "${DISABLE_VSIN_BACKGROUND_CRON:-}" = "1" ] || grep -qs "^DISABLE_VSIN_BACKGROUND_CRON=1" "${REPO_DIR}/.env" "${REPO_DIR}/.env.local"; then
-    echo "⏭️ [playwright_linux.sh] Skipping local browser launch on web replica (DISABLE_VSIN_BACKGROUND_CRON=1; Mac Studio handles Playwright)."
+    echo "⏭️ [playwright_linux.sh] Skipping local browser launch on web replica (BETSY_REPLICA_MODE=1 & DISABLE_VSIN_BACKGROUND_CRON=1)."
     exit 0
   fi
 fi

@@ -9,6 +9,12 @@
 
 set -euo pipefail
 
+if [ "${BETSY_REPLICA_MODE:-0}" != "1" ]; then
+  echo "⏸️ setup_lightsail_web_replica.sh is disabled in standalone mode (Mac Studio & Lightsail are down; running on standalone Azure VM)."
+  echo "   Set BETSY_REPLICA_MODE=1 only when explicitly restoring a Mac Studio -> Lightsail replica cluster."
+  exit 0
+fi
+
 TUNNEL_PORT=15432
 
 echo "1️⃣ Checking Mac Studio PostgreSQL logical replication publication (betsy_data_pub)..."

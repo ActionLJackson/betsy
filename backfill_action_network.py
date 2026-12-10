@@ -621,11 +621,15 @@ def main() -> int:
 
     local_conn = _connect_db("127.0.0.1", 5432)
     tunnel_conn = None
-    try:
-        tunnel_conn = _connect_db("127.0.0.1", 15432)
-        print("[backfill_action] Connected to BOTH Lightsail DB (5432) and Mac Studio Primary DB (15432).", flush=True)
-    except Exception as exc:
-        print(f"[backfill_action] Connected to Lightsail DB (5432) only (tunnel 15432 unavailable: {exc}).", flush=True)
+    from venv_python import is_standalone_mode
+    if not is_standalone_mode():
+        try:
+            tunnel_conn = _connect_db("127.0.0.1", 15432)
+            print("[backfill_action] Connected to BOTH Lightsail DB (5432) and Mac Studio Primary DB (15432).", flush=True)
+        except Exception as exc:
+            print(f"[backfill_action] Connected to Lightsail DB (5432) only (tunnel 15432 unavailable: {exc}).", flush=True)
+    else:
+        print("[backfill_action] Standalone mode: connected to local PostgreSQL (5432).", flush=True)
 
     local_resolver = uc.CoversTeamResolver(local_conn.cursor())
     tunnel_resolver = uc.CoversTeamResolver(tunnel_conn.cursor()) if tunnel_conn is not None else None

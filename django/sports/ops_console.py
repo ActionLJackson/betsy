@@ -168,6 +168,9 @@ def _verify_node_sig(request) -> bool:
 
 
 def _fetch_from_studio_tunnel(params: dict, timeout: float = 4.5) -> dict | None:
+    from venv_python import is_standalone_mode
+    if is_standalone_mode():
+        return None
     ts_str = str(int(time.time()))
     sig = _make_node_sig(ts_str)
     qs = urllib.parse.urlencode(params)

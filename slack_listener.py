@@ -512,7 +512,8 @@ ANALYSIS_JOBS = {
 RUNNING_BATCHES = set()
 
 def db_connect(for_write: bool = False):
-    if for_write and sys.platform != "darwin":
+    from venv_python import is_standalone_mode
+    if for_write and sys.platform != "darwin" and not is_standalone_mode():
         try:
             return psycopg2.connect("dbname='sports' user='postgres' host='127.0.0.1' port='15432' connect_timeout=4")
         except Exception:
@@ -1216,7 +1217,11 @@ def _call_mac_studio_over_tunnel(prompt: str, model: str, effort: str, runner: s
     """
     Calls the Mac Studio over the reverse SSH tunnel (127.0.0.1:18001 -> Mac Studio 127.0.0.1:8001)
     using HMAC signature verification. Returns (reply_text, machine_label).
+    Disabled in standalone Azure VM mode so all prompts execute locally.
     """
+    from venv_python import is_standalone_mode
+    if is_standalone_mode():
+        return "", ""
     import hashlib
     import hmac
     import urllib.request
@@ -1258,6 +1263,9 @@ def _run_agy_chat_prompt(prompt: str, model: str, effort: str, machine: str) -> 
     """
     target_machine = normalize_machine_label(machine)
     is_on_mac = sys.platform == "darwin"
+    from venv_python import is_standalone_mode
+    standalone = is_standalone_mode()
+    local_linux_label = "Azure VM" if standalone else "Lightsail"
     cli_model = resolve_agy_cli_model(model, effort)
 
     def _run_on_lightsail() -> tuple[str, str]:
@@ -1274,13 +1282,13 @@ def _run_agy_chat_prompt(prompt: str, model: str, effort: str, machine: str) -> 
             res = subprocess.run(cmd, cwd=REPO_DIR, capture_output=True, text=True, timeout=255)
             out_txt = (res.stdout or "").strip()
             if res.returncode == 0 and out_txt:
-                return out_txt, "Lightsail"
+                return out_txt, local_linux_label
             if res.returncode == 3 and out_txt:
                 cleaned_partial = re.sub(r"\n*AGY_ERROR:.*$", "", out_txt, flags=re.DOTALL).strip()
                 if len(cleaned_partial) >= 120:
-                    print(f"[gemini-chat] Lightsail agy hit print-timeout rc=3 with {len(cleaned_partial)} chars partial output; using partial.")
-                    return cleaned_partial, "Lightsail"
-            print(f"[gemini-chat] Lightsail agy exited rc={res.returncode}: {(res.stderr or out_txt)[:300]}")
+                    print(f"[gemini-chat] {local_linux_label} agy hit print-timeout rc=3 with {len(cleaned_partial)} chars partial output; using partial.")
+                    return cleaned_partial, local_linux_label
+            print(f"[gemini-chat] {local_linux_label} agy exited rc={res.returncode}: {(res.stderr or out_txt)[:300]}")
             return "", ""
         else:
             remote_py = (
@@ -1323,7 +1331,14 @@ def _run_agy_chat_prompt(prompt: str, model: str, effort: str, machine: str) -> 
         else:
             return _call_mac_studio_over_tunnel(prompt=prompt, model=cli_model, effort=effort, runner=runner)
 
-    if target_machine == "Lightsail":
+    if standalone and not is_on_mac:
+        try:
+            out, m_lbl = _run_on_lightsail()
+            if out:
+                return out, m_lbl
+        except Exception as e:
+            print(f"[gemini-chat] {local_linux_label} agy error: {e}")
+    elif target_machine == "Lightsail":
         try:
             out, m_lbl = _run_on_lightsail()
             if out:
@@ -1350,7 +1365,7 @@ def _run_agy_chat_prompt(prompt: str, model: str, effort: str, machine: str) -> 
         except Exception as e:
             print(f"[gemini-chat] Lightsail agy failover error: {e}")
 
-    # Direct Gemini API fallback if both machines fail
+    # Direct Gemini API fallback if local CLI fails
     api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY2") or os.getenv("GOOGLE_API_KEY")
     if api_key:
         try:
@@ -1360,7 +1375,7 @@ def _run_agy_chat_prompt(prompt: str, model: str, effort: str, machine: str) -> 
                 try:
                     resp = client.models.generate_content(model=fb_model, contents=prompt)
                     if resp and getattr(resp, "text", None):
-                        return resp.text.strip(), f"Lightsail (Direct API {fb_model})"
+                        return resp.text.strip(), f"{local_linux_label} (Direct API {fb_model})"
                 except Exception as inner_e:
                     print(f"[gemini-chat] Direct Gemini API ({fb_model}) fallback error: {inner_e}")
         except Exception as e:
@@ -1387,9 +1402,12 @@ def _run_openai_chat_prompt(prompt: str, cfg: dict, force_codex: bool = False, m
     effort = (effort_override or cfg.get("openai_effort") or "low").lower()
     codex_model = model_override or cfg.get("openai_model") or "gpt-5.6-sol"
 
+    from venv_python import is_standalone_mode
+    standalone = is_standalone_mode()
+
     if use_codex and calls_today < daily_limit:
         is_on_mac = sys.platform == "darwin"
-        if target_machine == "Mac Studio" and not is_on_mac:
+        if not standalone and target_machine == "Mac Studio" and not is_on_mac:
             try:
                 out, m_lbl = _call_mac_studio_over_tunnel(prompt=prompt, model=codex_model, effort=effort, runner="codex")
                 if out:
@@ -1431,7 +1449,7 @@ def _run_openai_chat_prompt(prompt: str, cfg: dict, force_codex: bool = False, m
                     if res.returncode == 0 and txt:
                         cfg["codex_calls_today"] = calls_today + 1
                         save_gemini_chat_config(cfg)
-                        mach_lbl = "Mac Studio" if is_on_mac else "Lightsail"
+                        mach_lbl = "Mac Studio" if is_on_mac else ("Azure VM" if standalone else "Lightsail")
                         return txt, f"codex:{cand_m}", mach_lbl
                     else:
                         print(f"[openai-chat] Codex CLI ({cand_m}) returned rc={res.returncode} stderr={(res.stderr or '')[:200]}")

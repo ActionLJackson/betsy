@@ -64,9 +64,11 @@ def is_morning_seeding_window():
 def was_delegated_feed_updated_recently(source_key: str, max_age_sec: int) -> bool:
     """
     Returns True if `source_key` in `sports.source_feed_status` was updated within `max_age_sec`.
-    Used on Mac Studio to avoid duplicating overnight backfills or morning bootstraps already
-    completed by Lightsail (with automatic fallback if Lightsail missed or failed).
+    Always returns False in standalone mode so all morning seeding/backfills run locally.
     """
+    from venv_python import is_standalone_mode
+    if is_standalone_mode():
+        return False
     try:
         import psycopg2
         dsn = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")

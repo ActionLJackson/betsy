@@ -2755,7 +2755,8 @@ def main():
 
     state = load_summary_state()
     state_changed = False
-    is_web_replica = os.environ.get("DISABLE_VSIN_BACKGROUND_CRON", "").strip() == "1"
+    from venv_python import is_standalone_mode
+    is_web_replica = (not is_standalone_mode()) and os.environ.get("DISABLE_VSIN_BACKGROUND_CRON", "").strip() == "1"
 
     # Run #goldmine-props Daily Record Update FIRST (fast, deterministic, never blocked by LLM timeouts)
     if args.goldmine_only or (not args.sport and not args.chao_only and not args.live_only):

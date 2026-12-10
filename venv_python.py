@@ -110,3 +110,18 @@ def is_allm_paused() -> bool:
     if raw is not None and str(raw).strip():
         return str(raw).strip().lower() not in ("0", "false", "no", "off")
     return True
+
+
+def is_standalone_mode() -> bool:
+    """
+    Returns True when running as a standalone primary VM (e.g. Azure VM while
+    Mac Studio and Lightsail are down). Set `BETSY_REPLICA_MODE=1` or
+    `BETSY_STANDALONE=0` to re-enable multi-node Mac Studio <-> Lightsail
+    replica behavior.
+    """
+    if is_flag_enabled("BETSY_REPLICA_MODE", default=False):
+        return False
+    raw = os.environ.get("BETSY_STANDALONE")
+    if raw is not None and str(raw).strip():
+        return str(raw).strip().lower() not in ("0", "false", "no", "off")
+    return True

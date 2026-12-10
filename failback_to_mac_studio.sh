@@ -12,6 +12,12 @@
 
 set -euo pipefail
 
+if [ "${BETSY_REPLICA_MODE:-0}" != "1" ]; then
+  echo "⏸️ failback_to_mac_studio.sh is disabled in standalone mode (Mac Studio & Lightsail are down; running on standalone Azure VM)."
+  echo "   Set BETSY_REPLICA_MODE=1 only when explicitly failing back to a Mac Studio Primary Publisher."
+  exit 0
+fi
+
 DRY_RUN=0
 if [[ "${1:-}" == "--dry-run" ]]; then
   DRY_RUN=1

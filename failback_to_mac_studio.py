@@ -743,6 +743,21 @@ def run_failback_merge(
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    try:
+        from venv_python import is_standalone_mode
+    except Exception:
+        def is_standalone_mode() -> bool:
+            import os
+            return os.environ.get("BETSY_REPLICA_MODE", "").strip().lower() not in ("1", "true", "yes")
+    if is_standalone_mode():
+        print(
+            "⏸️ failback_to_mac_studio.py is disabled in standalone mode "
+            "(Mac Studio & Lightsail are down; running on standalone Azure VM). "
+            "Set BETSY_REPLICA_MODE=1 to override.",
+            flush=True,
+        )
+        return 0
+
     parser = argparse.ArgumentParser(description="Merge Lightsail failover DB deltas into Mac Studio Primary DB.")
     parser.add_argument(
         "--studio-dsn",

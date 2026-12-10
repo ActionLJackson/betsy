@@ -211,6 +211,9 @@ def clear_stale_chrome_locks(profile_dir="/tmp/chrome-profile"):
 
 def _is_web_replica_browser_disabled() -> bool:
     """Returns True on web-only replica nodes (DISABLE_VSIN_BACKGROUND_CRON=1) where Mac Studio handles all Playwright scraping."""
+    from venv_python import is_standalone_mode
+    if is_standalone_mode():
+        return False
     if str(os.environ.get("DISABLE_VSIN_BACKGROUND_CRON", "")).strip().lower() in ("1", "true", "yes"):
         return True
     for fname in (".env.local", ".env"):
@@ -482,21 +485,23 @@ def get_postgres_metrics():
                         except Exception:
                             conn.rollback()
                     # 2. Auto-heal subscriber-local sports.tennis rows that collide with publisher sports.tennis
-                    try:
-                        pub_conn = psycopg2.connect("dbname='sports' user='postgres' host='127.0.0.1' port='15432' connect_timeout=4")
-                        with pub_conn.cursor() as pcur:
-                            pcur.execute(
-                                "SELECT id, home_team, away_team, date FROM sports.tennis WHERE date >= CURRENT_DATE - INTERVAL '3 days' OR created_at >= NOW() - INTERVAL '3 days'"
-                            )
-                            for pid, ht, at, dt in pcur.fetchall():
-                                cur.execute(
-                                    "DELETE FROM sports.tennis WHERE id = %s OR (home_team = %s AND away_team = %s AND date = %s)",
-                                    (pid, ht, at, dt),
+                    from venv_python import is_standalone_mode
+                    if not is_standalone_mode():
+                        try:
+                            pub_conn = psycopg2.connect("dbname='sports' user='postgres' host='127.0.0.1' port='15432' connect_timeout=4")
+                            with pub_conn.cursor() as pcur:
+                                pcur.execute(
+                                    "SELECT id, home_team, away_team, date FROM sports.tennis WHERE date >= CURRENT_DATE - INTERVAL '3 days' OR created_at >= NOW() - INTERVAL '3 days'"
                                 )
-                                healed_tennis += cur.rowcount or 0
-                        pub_conn.close()
-                    except Exception:
-                        pass
+                                for pid, ht, at, dt in pcur.fetchall():
+                                    cur.execute(
+                                        "DELETE FROM sports.tennis WHERE id = %s OR (home_team = %s AND away_team = %s AND date = %s)",
+                                        (pid, ht, at, dt),
+                                    )
+                                    healed_tennis += cur.rowcount or 0
+                            pub_conn.close()
+                        except Exception:
+                            pass
                     if healed > 0 or healed_tennis > 0:
                         conn.commit()
                         print(
@@ -780,18 +785,8 @@ def get_cron_and_log_metrics():
 
     # 2. Check systemd services (Linux) or LaunchAgents (Mac Studio Primary)
     if shutil.which("systemctl"):
-        is_web_replica = os.environ.get("DISABLE_VSIN_BACKGROUND_CRON", "").strip().lower() in ("1", "true", "yes")
-        if not is_web_replica:
-            for env_fn in (".env", ".env.local"):
-                ep = os.path.join(REPO_DIR, env_fn)
-                if os.path.isfile(ep):
-                    try:
-                        txt = open(ep, "r", encoding="utf-8", errors="ignore").read()
-                        if "DISABLE_VSIN_BACKGROUND_CRON=1" in txt:
-                            is_web_replica = True
-                    except Exception:
-                        pass
         from venv_python import is_cloudflare_paused
+        is_web_replica = _is_web_replica_browser_disabled()
         cf_paused = is_cloudflare_paused()
         svc_list = ["betsy-web"] if is_web_replica else ["betsy-web", "betsy-autopull", "betsy-slack-listener"]
         if not cf_paused:
@@ -1042,8 +1037,14 @@ def get_process_and_cluster_health(pg):
     4. Checks delegated Lightsail heartbeats (`lightsail_live_scores`, `morning_bootstrap_lightsail`,
        `lightsail_overnight_backfill`) in `sports.source_feed_status`.
     """
+    from venv_python import is_standalone_mode
+    standalone = is_standalone_mode()
     info = {
-        "host_role": "mac_studio_primary" if sys.platform == "darwin" else "lightsail_web_replica",
+        "host_role": (
+            "standalone_primary"
+            if standalone
+            else ("mac_studio_primary" if sys.platform == "darwin" else "lightsail_web_replica")
+        ),
         "duplicate_processes": {},
         "orphaned_monitors": [],
         "split_brain_detected": False,
@@ -1090,7 +1091,7 @@ def get_process_and_cluster_health(pg):
                 info["anomalies"].append("orphaned_monitor_jd_loop")
 
         # Lightsail split-brain check: DISABLE_VSIN_BACKGROUND_CRON=1 set while run_all.py is running
-        if sys.platform != "darwin" and _is_web_replica_browser_disabled():
+        if not standalone and sys.platform != "darwin" and _is_web_replica_browser_disabled():
             if counts.get("run_all.py"):
                 info["split_brain_detected"] = True
                 info["anomalies"].append("lightsail_split_brain_run_all_active")
@@ -1110,8 +1111,8 @@ def get_process_and_cluster_health(pg):
         except Exception:
             pass
 
-    # On Lightsail: check reverse tunnel :15432 and unfinished failback (.failover_started_at)
-    if sys.platform != "darwin":
+    # On Lightsail replica only: check reverse tunnel :15432 and unfinished failback (.failover_started_at)
+    if not standalone and sys.platform != "darwin":
         import socket
         tunnel_ok = False
         try:
@@ -1125,8 +1126,8 @@ def get_process_and_cluster_health(pg):
             info["unfinished_failback"] = True
             info["anomalies"].append("unfinished_failback_to_mac_studio")
 
-    # Query delegated heartbeats from sports.source_feed_status
-    if pg.get("status") == "ok":
+    # Query delegated heartbeats from sports.source_feed_status (only relevant in Mac Studio + Lightsail cluster)
+    if (not standalone) and pg.get("status") == "ok":
         try:
             import psycopg2
             conn = psycopg2.connect(

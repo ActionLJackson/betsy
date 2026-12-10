@@ -85,10 +85,11 @@ def is_authorized_joe_user(user_id: str | None) -> bool:
 
 
 def _resolve_primary_pg_dsn() -> str:
-    """Writes to Mac Studio Primary PG (:5432 on Mac, :15432 reverse tunnel on Lightsail)."""
-    if sys.platform == "darwin":
+    """Writes to local Primary PG (:5432 on standalone Azure VM / Mac Studio; :15432 only on replicas)."""
+    from venv_python import is_standalone_mode
+    if sys.platform == "darwin" or is_standalone_mode():
         return os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
-    # On Lightsail, prefer reverse tunnel :15432 so writes land on Primary Publisher without replication conflict
+    # On Lightsail replica, prefer reverse tunnel :15432 so writes land on Primary Publisher without replication conflict
     import socket
     try:
         with socket.create_connection(("127.0.0.1", 15432), timeout=2.0):
@@ -264,8 +265,9 @@ def execute_safe_action(action_spec: dict, target_host: str | None = None, dry_r
     if dry_run:
         return {"action": action, "target": target, "status": "dry_run", "detail": f"Would execute {action} ({target})"}
 
-    # Proxy Mac Studio actions when invoked from Lightsail's slack_listener
-    if target_host == "mac_studio_primary" and sys.platform != "darwin":
+    # Proxy Mac Studio actions ONLY in multi-node replica mode (run locally on standalone Azure VM)
+    from venv_python import is_standalone_mode
+    if not is_standalone_mode() and target_host == "mac_studio_primary" and sys.platform != "darwin":
         return _call_mac_studio_watchdog_action(action_spec)
 
     if action == "clear_stale_pid_files":
@@ -420,7 +422,12 @@ def _post_watchfrog_question(
         or "C0CKXSZFC4A"
     )
     sev_icon = "🚨" if report.get("severity") == "critical" else "🐸"
-    host_lbl = "Mac Studio" if host_role == "mac_studio_primary" else "Lightsail"
+    if host_role == "standalone_primary":
+        host_lbl = "Azure VM"
+    elif host_role == "mac_studio_primary":
+        host_lbl = "Mac Studio"
+    else:
+        host_lbl = "Lightsail"
     rule_lbl = report.get("playbook_rule") or "novel"
     proposed = report.get("proposed_actions") or []
     question = (report.get("question_for_joe") or "How would you like me to resolve this?").strip()
@@ -735,7 +742,11 @@ def run_ai_watchdog_triage(
         memory_entries = load_incident_memory()
         recent_mem = memory_entries[-15:]
 
-        host_role = "mac_studio_primary" if sys.platform == "darwin" else "lightsail_web_replica"
+        from venv_python import is_standalone_mode
+        if is_standalone_mode():
+            host_role = "standalone_primary"
+        else:
+            host_role = "mac_studio_primary" if sys.platform == "darwin" else "lightsail_web_replica"
         compact_telemetry = {
             "host_role": host_role,
             "timestamp_et": datetime.now(EASTERN).isoformat(),

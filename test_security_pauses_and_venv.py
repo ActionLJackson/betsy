@@ -25,6 +25,7 @@ class SecurityPausesAndVenvTests(unittest.TestCase):
             "OLLAMA_PAUSED", "ALLOW_OLLAMA", "ENABLE_OLLAMA",
             "ALLM_PAUSED", "ALLOW_ALLM", "ENABLE_ALLM",
             "ENABLE_GROK", "DISABLE_GROK", "ENABLE_SECONDARY_PROVIDERS",
+            "BETSY_REPLICA_MODE", "BETSY_STANDALONE",
         ):
             os.environ.pop(k, None)
 
@@ -47,6 +48,36 @@ class SecurityPausesAndVenvTests(unittest.TestCase):
         self.assertFalse(vp.is_ollama_paused())
         os.environ["ALLOW_ALLM"] = "1"
         self.assertFalse(vp.is_allm_paused())
+
+    def test_standalone_mode_default_and_moot_cluster_scripts(self):
+        self.assertTrue(vp.is_standalone_mode())
+
+        os.environ["BETSY_REPLICA_MODE"] = "1"
+        self.assertFalse(vp.is_standalone_mode())
+        os.environ.pop("BETSY_REPLICA_MODE", None)
+
+        os.environ["BETSY_STANDALONE"] = "0"
+        self.assertFalse(vp.is_standalone_mode())
+        os.environ.pop("BETSY_STANDALONE", None)
+
+        for sh_rel in ("setup_lightsail_web_replica.sh", "failback_to_mac_studio.sh"):
+            res = subprocess.run(["bash", str(REPO_DIR / sh_rel)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, f"{sh_rel} should exit 0 in standalone mode")
+            self.assertIn("standalone mode", res.stdout.lower())
+
+        res_lsw = subprocess.run(
+            [sys.executable, str(REPO_DIR / "lightsail_delegated_worker.py"), "--task", "live-scores"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res_lsw.returncode, 0)
+        self.assertIn("standalone mode", res_lsw.stdout.lower())
+
+        # Verify failback_to_mac_studio.py main() exits 0 cleanly in standalone mode (mocking psycopg2 if absent)
+        sys.modules.setdefault("psycopg2", MagicMock())
+        sys.modules.setdefault("psycopg2.extras", MagicMock())
+        import failback_to_mac_studio as fb_mod
+        self.assertEqual(fb_mod.main([]), 0)
 
     def test_paused_scripts_refuse_to_run_by_default(self):
         for rel in ("ollama_query.py", "allm.py", "allm_local.py", "build_splits_model.py"):

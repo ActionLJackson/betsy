@@ -1367,7 +1367,8 @@ def ensure_local_playwright_8933(restart: bool = False) -> bool:
 
     if sys.platform == "darwin":
         return False
-    if str(os.environ.get("DISABLE_VSIN_BACKGROUND_CRON", "")).strip().lower() in ("1", "true", "yes"):
+    from venv_python import is_standalone_mode
+    if not is_standalone_mode() and str(os.environ.get("DISABLE_VSIN_BACKGROUND_CRON", "")).strip().lower() in ("1", "true", "yes"):
         return False
 
     script_path = REPO_DIR / "playwright_linux.sh"

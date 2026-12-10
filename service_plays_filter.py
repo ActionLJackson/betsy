@@ -169,7 +169,8 @@ def get_long_term_qualified_cappers(
             db_conn.autocommit = True
             own_conn = True
 
-        is_web_replica = os.environ.get("DISABLE_VSIN_BACKGROUND_CRON", "").strip() == "1"
+        from venv_python import is_standalone_mode
+        is_web_replica = (not is_standalone_mode()) and os.environ.get("DISABLE_VSIN_BACKGROUND_CRON", "").strip() == "1"
         used_django_grading = False
         if allow_heavy_regrade and not is_web_replica and "django.conf" in __import__("sys").modules:
             try:

@@ -272,11 +272,12 @@ def enqueue_pending_candidates(candidates: List[Dict[str, Any]]) -> None:
 def _get_pg_conn():
     import psycopg2
     import socket
+    from venv_python import is_standalone_mode
 
     # On the Lightsail web subscriber, write directly through the reverse SSH tunnel
     # to the Mac Studio Publisher (:15432) whenever reachable so subscriber tables
     # never experience logical-replication `insert_exists` conflicts.
-    if sys.platform != "darwin" and not os.environ.get("SPORTS_DB_DSN"):
+    if not is_standalone_mode() and sys.platform != "darwin" and not os.environ.get("SPORTS_DB_DSN"):
         try:
             with socket.create_connection(("127.0.0.1", 15432), timeout=0.5):
                 return psycopg2.connect(

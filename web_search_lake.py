@@ -175,7 +175,8 @@ def get_db_connection(dsn: Optional[str] = None):
     conn.autocommit = True
     # If running on Lightsail replica (no betsy_data_pub on :5432) and Mac Studio tunnel (:15432) is up,
     # route writes directly to Mac Studio's Primary Publisher so all hosts land in one canonical table.
-    if not _is_primary_publisher(conn):
+    from venv_python import is_standalone_mode
+    if not is_standalone_mode() and not _is_primary_publisher(conn):
         try:
             with socket.create_connection(("127.0.0.1", 15432), timeout=1.0):
                 tunnel_dsn = "dbname='sports' user='postgres' host='127.0.0.1' port='15432'"

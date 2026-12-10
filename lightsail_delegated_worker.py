@@ -301,6 +301,15 @@ def task_morning_bootstrap(pg_host: str, pg_port: int, dsn: str, dry_run: bool =
 
 
 def main() -> int:
+    from venv_python import is_standalone_mode
+    if is_standalone_mode():
+        print(
+            "[lightsail-worker] Disabled in standalone mode (Azure VM runs run_all.py & live scores directly on localhost:5432). "
+            "Set BETSY_REPLICA_MODE=1 to enable delegated Lightsail worker.",
+            flush=True,
+        )
+        return 0
+
     parser = argparse.ArgumentParser(description="Lightsail delegated worker writing safely to Mac Studio Primary PG.")
     parser.add_argument("--task", required=True, choices=("live-scores", "overnight-backfill", "morning-bootstrap"))
     parser.add_argument("--require-et-hours", type=str, default=None, help="Optional comma-separated ET hours (0-23) for DST-proof cron gating, e.g. '3,5' or '6'.")
