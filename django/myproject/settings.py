@@ -42,14 +42,22 @@ ALLOWED_HOSTS = [
     '[::1]',
     'testserver',
     'betsy',
+    '20.29.84.45',
     'betsy.gpt-bet.com',
     '.gpt-bet.com',
 ]
+for _extra_host in os.environ.get('DJANGO_ALLOWED_HOSTS', '').split(','):
+    _extra_host = _extra_host.strip()
+    if _extra_host and _extra_host not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(_extra_host)
 
 CSRF_TRUSTED_ORIGINS = [
     'https://betsy.gpt-bet.com',
     'https://*.gpt-bet.com',
     'http://betsy:8001',
+    'http://20.29.84.45:8001',
+    'http://20.29.84.45',
+    'https://20.29.84.45',
 ]
 
 # Cap request payload memory and form field count to prevent oversized-POST / hash-collision DDoS

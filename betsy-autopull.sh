@@ -63,12 +63,15 @@ git_fetch_branch() {
     if printf '%s' "$ORIGIN_URL" | grep -qiE 'dev\.azure\.com|visualstudio\.com'; then
         ADO_PAT=$(load_azure_devops_pat || true)
         if [ -n "$ADO_PAT" ]; then
+            # Strip any embedded 'org@' username from Azure DevOps default clone URLs
+            # (https://org@dev.azure.com/...) so git never prompts for a password for 'org'
+            CLEAN_URL=$(printf '%s' "$ORIGIN_URL" | sed -E 's#^(https?://)[^/@]+@#\1#')
             B64_AUTH=$(printf ':%s' "$ADO_PAT" | base64 | tr -d '\r\n')
             unset ADO_PAT
             GIT_CONFIG_COUNT=1 \
-            GIT_CONFIG_KEY_0="http.https://dev.azure.com/.extraheader" \
+            GIT_CONFIG_KEY_0="http.extraheader" \
             GIT_CONFIG_VALUE_0="AUTHORIZATION: Basic ${B64_AUTH}" \
-            git fetch origin "$BRANCH" --quiet
+            git fetch "$CLEAN_URL" "$BRANCH" --quiet
             rc=$?
             unset B64_AUTH
             return $rc
@@ -157,6 +160,7 @@ while true; do
             fi
 
             if git reset --hard "origin/$BRANCH"; then
+                chmod 600 "$REPO_DIR/.env" "$REPO_DIR/.env.local" "$REPO_DIR/env.txt" 2>/dev/null || true
                 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Working copy updated to $(git rev-parse --short HEAD)."
 
                 if [ "$REQ_CHANGED" -eq 1 ] && [ -x "$VENV_PIP" ]; then

@@ -10,6 +10,13 @@
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="${REPO_DIR:-$SCRIPT_DIR}"
+for _extra_bin in "$HOME"/.nvm/versions/node/*/bin "$HOME/.volta/bin" "$HOME/.local/bin" "/usr/local/bin" "/snap/bin"; do
+  if [ -d "$_extra_bin" ]; then
+    PATH="${_extra_bin}:${PATH}"
+  fi
+done
+export PATH
+
 PORT="${PLAYWRIGHT_LINUX_PORT:-8933}"
 LOG_FILE="/tmp/playwright_mcp_${PORT}.log"
 FLAVOR_STATE_FILE="/tmp/playwright_browser_flavor_${PORT}.txt"
@@ -65,12 +72,14 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$STOP_MODE" -eq 1 ]; then
-  echo "🛑 [playwright-linux] Stopping temporary Playwright MCP & browsers on port ${PORT}..."
+  echo "🛑 [playwright-linux] Stopping Playwright MCP & browsers on port ${PORT}..."
   pkill -f "@playwright/mcp.*--port ${PORT}" 2>/dev/null || true
   pkill -f "playwright-mcp.*--port ${PORT}" 2>/dev/null || true
   pkill -f "mcp-config-linux-.*-${PORT}" 2>/dev/null || true
+  fuser -k "${PORT}/tcp" 2>/dev/null || true
   pkill -f "/tmp/firefox-profile" 2>/dev/null || true
   pkill -f "/tmp/chrome-profile" 2>/dev/null || true
+  pkill -f "betsy-chrome-profile" 2>/dev/null || true
   pkill -f "/tmp/chromium-profile" 2>/dev/null || true
   rm -f /tmp/betsy_playwright_mcp_sessions.json 2>/dev/null || true
   exit 0
@@ -83,11 +92,53 @@ if [ "$FORCE_REPLICA" -eq 0 ] && [ "${BETSY_REPLICA_MODE:-0}" = "1" ]; then
   fi
 fi
 
+is_flavor_installed() {
+  case "$1" in
+    chrome)
+      [ -x /usr/bin/google-chrome-stable ]
+      ;;
+    firefox)
+      compgen -G "${HOME}/.cache/ms-playwright/firefox-*/firefox/firefox" >/dev/null 2>&1
+      ;;
+    webkit)
+      compgen -G "${HOME}/.cache/ms-playwright/webkit-*/pw_run.sh" >/dev/null 2>&1 || compgen -G "${HOME}/.cache/ms-playwright/webkit-*/minibrowser-gtk/*" >/dev/null 2>&1
+      ;;
+    chromium)
+      compgen -G "${HOME}/.cache/ms-playwright/chromium-*/chrome-linux*/chrome" >/dev/null 2>&1
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
 if [ -z "$BROWSER_FLAVOR" ]; then
-  if [ -f "$FLAVOR_STATE_FILE" ]; then
-    BROWSER_FLAVOR="$(cat "$FLAVOR_STATE_FILE" 2>/dev/null | tr -d '[:space:]')"
+  for env_cand in "${REPO_DIR}/.env.local" "${REPO_DIR}/.env"; do
+    if [ -f "$env_cand" ]; then
+      env_flavor="$(grep -E '^[[:space:]]*PLAYWRIGHT_BROWSER=' "$env_cand" | tail -n 1 | cut -d= -f2- | tr -d '[:space:]"'\''')"
+      if [ -n "$env_flavor" ]; then
+        BROWSER_FLAVOR="$env_flavor"
+        break
+      fi
+    fi
+  done
+fi
+
+if [ -z "$BROWSER_FLAVOR" ] && [ -f "$FLAVOR_STATE_FILE" ]; then
+  saved_flavor="$(cat "$FLAVOR_STATE_FILE" 2>/dev/null | tr -d '[:space:]')"
+  if is_flavor_installed "$saved_flavor"; then
+    BROWSER_FLAVOR="$saved_flavor"
   fi
-  BROWSER_FLAVOR="${BROWSER_FLAVOR:-firefox}"
+fi
+
+if [ -z "$BROWSER_FLAVOR" ]; then
+  if [ -x /usr/bin/google-chrome-stable ]; then
+    BROWSER_FLAVOR="chrome"
+  elif is_flavor_installed "firefox"; then
+    BROWSER_FLAVOR="firefox"
+  else
+    BROWSER_FLAVOR="chrome"
+  fi
 fi
 
 if [ "$BROWSER_FLAVOR" = "rotate" ]; then
@@ -98,6 +149,9 @@ if [ "$BROWSER_FLAVOR" = "rotate" ]; then
     chromium) BROWSER_FLAVOR="webkit" ;;
     *)        BROWSER_FLAVOR="chrome" ;;
   esac
+  if ! is_flavor_installed "$BROWSER_FLAVOR" && [ -x /usr/bin/google-chrome-stable ]; then
+    BROWSER_FLAVOR="chrome"
+  fi
   FORCE_RESTART=1
 fi
 
@@ -109,7 +163,7 @@ esac
 echo "$BROWSER_FLAVOR" > "$FLAVOR_STATE_FILE" 2>/dev/null || true
 export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require ${REPO_DIR}/mcp-preload.cjs"
 
-# 1. Ensure DISPLAY and XAUTHORITY are set if VNC display exists
+# 1. Ensure DISPLAY and XAUTHORITY are set if VNC / Xvfb display exists
 if [ -z "$DISPLAY" ]; then
   if [ -S /tmp/.X11-unix/X1 ]; then
     export DISPLAY=":1"
@@ -127,6 +181,8 @@ fi
 if [ "$FORCE_RESTART" -eq 1 ]; then
   pkill -f "@playwright/mcp.*--port ${PORT}" 2>/dev/null || true
   pkill -f "playwright-mcp.*--port ${PORT}" 2>/dev/null || true
+  pkill -f "mcp-config-linux-.*-${PORT}" 2>/dev/null || true
+  fuser -k "${PORT}/tcp" 2>/dev/null || true
   rm -f /tmp/betsy_playwright_mcp_sessions.json 2>/dev/null || true
   sleep 1
 fi
@@ -231,7 +287,13 @@ EOF
 EOF
       ;;
     chrome|*)
-      profile_dir="${CHROME_USER_DATA_DIR:-/tmp/chrome-profile}"
+      if [ -n "${CHROME_USER_DATA_DIR:-}" ]; then
+        profile_dir="$CHROME_USER_DATA_DIR"
+      elif [ -d "/home/ubuntu/.config/betsy-chrome-profile" ]; then
+        profile_dir="/home/ubuntu/.config/betsy-chrome-profile"
+      else
+        profile_dir="/tmp/chrome-profile"
+      fi
       mkdir -p "$profile_dir/Default"
       local target_pid
       target_pid=$(readlink "$profile_dir/SingletonLock" 2>/dev/null | awk -F'-' '{print $NF}')
@@ -347,6 +409,9 @@ EOF
 }
 
 inject_jdawg_cookies() {
+  if [ "${SKIP_COOKIE_INJECT:-0}" = "1" ]; then
+    return 0
+  fi
   "$PYTHON_BIN" -c "
 import json, os, pickle, sys
 from pathlib import Path
@@ -355,35 +420,51 @@ from playwright_mcp_driver import PlaywrightMCPDriver, get_assigned_vsin_account
 
 repo = Path('$REPO_DIR')
 acct = get_assigned_vsin_account()
-names = ('julian_cookies.json', 'julian_cookies.pkl', 'jdawg.json') if acct == 'julian' else ('pickalerts_cookies.json', 'pickalerts_cookies.pkl', 'vsin_cookies.json', 'vsin_cookies.pkl')
-cookies = []
-for name in names:
-    p = repo / name
-    if p.is_file():
-        try:
-            if name.endswith('.json'):
-                data = json.loads(p.read_text(encoding='utf-8'))
-            else:
-                with open(p, 'rb') as f:
-                    data = pickle.load(f)
-            if isinstance(data, list) and data:
-                cookies.extend(data)
-                break
-        except Exception:
-            pass
-
-clean_cookies = sanitize_vsin_cookies(cookies)
-if clean_cookies:
-    try:
-        (repo / 'vsin_cookies.json').write_text(json.dumps(clean_cookies, indent=2), encoding='utf-8')
-        with open(repo / 'vsin_cookies.pkl', 'wb') as pf:
-            pickle.dump(clean_cookies, pf)
-    except Exception:
-        pass
-    drv = PlaywrightMCPDriver(mcp_url='http://127.0.0.1:${PORT}/mcp', port=${PORT}, timeout=30.0)
-    added = drv.add_cookies(clean_cookies)
+drv = PlaywrightMCPDriver(mcp_url='http://127.0.0.1:${PORT}/mcp', port=${PORT}, timeout=30.0)
+try:
+    existing = drv.get_cookies(['https://data.vsin.com', 'https://vsin.com', 'https://www.vsin.com']) or []
+    has_live_auth = any(
+        isinstance(c, dict) and str(c.get('name') or '') in ('__utp', 'N1owYIiApu__ut')
+        for c in existing
+    )
+    if has_live_auth:
+        live_clean = sanitize_vsin_cookies(existing)
+        if live_clean:
+            (repo / 'vsin_cookies.json').write_text(json.dumps(live_clean, indent=2), encoding='utf-8')
+            (repo / f'{acct}_cookies.json').write_text(json.dumps(live_clean, indent=2), encoding='utf-8')
+            with open(repo / 'vsin_cookies.pkl', 'wb') as pf:
+                pickle.dump(live_clean, pf)
+            print(f'✅ [playwright-linux] Preserved & backed up {len(live_clean)} live authenticated VSiN cookie(s) on port ${PORT}.')
+    else:
+        names = (
+            ('julian_cookies.json', 'vsin_cookies.json', 'vsin_cookies.pkl', 'julian_cookies.pkl', 'jdawg.json')
+            if acct == 'julian'
+            else ('vsin_cookies.json', 'vsin_cookies.pkl', 'pickalerts_cookies.json', 'pickalerts_cookies.pkl')
+        )
+        cookies = []
+        for name in names:
+            p = repo / name
+            if p.is_file():
+                try:
+                    if name.endswith('.json'):
+                        data = json.loads(p.read_text(encoding='utf-8'))
+                    else:
+                        with open(p, 'rb') as f:
+                            data = pickle.load(f)
+                    if isinstance(data, list) and data:
+                        cookies.extend(data)
+                        break
+                except Exception:
+                    pass
+        clean_cookies = [
+            c for c in sanitize_vsin_cookies(cookies)
+            if isinstance(c, dict) and str(c.get('name') or '').lower() not in ('cf_clearance', '__cf_bm')
+        ]
+        if clean_cookies:
+            added = drv.add_cookies(clean_cookies)
+            print(f'✅ [playwright-linux] Seeded {added} fallback VSiN ({acct}) cookie(s) into port ${PORT} (browser=${BROWSER_FLAVOR}).')
+finally:
     drv.quit()
-    print(f'✅ [playwright-linux] Injected {added} sanitized VSiN ({acct}) cookie(s) into port ${PORT} (browser=${BROWSER_FLAVOR}).')
 " 2>/dev/null || true
 }
 
@@ -424,16 +505,16 @@ if [ "$DAEMON_MODE" -eq 1 ]; then
   if start_daemon_with_flavor "$BROWSER_FLAVOR"; then
     return 0 2>/dev/null || exit 0
   fi
-  for fallback_flavor in firefox chromium webkit chrome; do
-    if [ "$fallback_flavor" = "$BROWSER_FLAVOR" ]; then
+  for fallback_flavor in chrome firefox chromium webkit; do
+    if [ "$fallback_flavor" = "$BROWSER_FLAVOR" ] || ! is_flavor_installed "$fallback_flavor"; then
       continue
     fi
-    echo "⚠️ [playwright-linux] Browser '${BROWSER_FLAVOR}' failed to bind ${PORT}; trying fallback '${fallback_flavor}'..."
+    echo "⚠️ [playwright-linux] Browser '${BROWSER_FLAVOR}' failed to bind ${PORT}; trying installed fallback '${fallback_flavor}'..."
     if start_daemon_with_flavor "$fallback_flavor"; then
       return 0 2>/dev/null || exit 0
     fi
   done
-  echo "⚠️ [playwright-linux] Playwright MCP did not bind port ${PORT} across any browser flavor (check ${LOG_FILE})."
+  echo "⚠️ [playwright-linux] Playwright MCP did not bind port ${PORT} across any installed browser flavor (check ${LOG_FILE})."
   return 1 2>/dev/null || exit 1
 else 
   CFG_FILE="$(prepare_browser_config "$BROWSER_FLAVOR")"

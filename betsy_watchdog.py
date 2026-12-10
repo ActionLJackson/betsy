@@ -120,7 +120,7 @@ def cleanup_orphaned_chrome_sessions(max_age_seconds=3600, orphan_age_seconds=30
             if "betsy_watchdog" in args or comm.startswith("python") or comm in ("bash", "sh", "zsh", "grep"):
                 continue
             # Protect active Playwright MCP (8933) browser session and its child workers
-            if any(tok in args for tok in ("--remote-debugging-pipe", "/tmp/chrome-profile", "/tmp/chromium-profile", "/tmp/firefox-profile", "/tmp/webkit-profile", "ms-playwright")):
+            if any(tok in args for tok in ("--remote-debugging-pipe", "betsy-chrome-profile", "/tmp/chrome-profile", "/tmp/chromium-profile", "/tmp/firefox-profile", "/tmp/webkit-profile", "ms-playwright")):
                 continue
             if ppid == 1 and etimes >= orphan_age_seconds:
                 chrome_procs[pid] = {
@@ -450,16 +450,29 @@ def get_postgres_metrics():
                 data["idle_connections"] += count
 
         try:
-            cur.execute("""
-                SELECT s.subname, s.subenabled, st.pid,
-                       st.received_lsn::text AS received_lsn,
-                       st.latest_end_lsn::text AS latest_end_lsn,
-                       COALESCE(ss.apply_error_count, 0) AS apply_error_count,
-                       COALESCE(ss.confl_insert_exists, 0) AS confl_insert_exists
-                FROM pg_subscription s
-                LEFT JOIN pg_stat_subscription st ON st.subid = s.oid AND st.relid IS NULL
-                LEFT JOIN pg_stat_subscription_stats ss ON ss.subid = s.oid;
-            """)
+            try:
+                cur.execute("""
+                    SELECT s.subname, s.subenabled, st.pid,
+                           st.received_lsn::text AS received_lsn,
+                           st.latest_end_lsn::text AS latest_end_lsn,
+                           COALESCE(ss.apply_error_count, 0) AS apply_error_count,
+                           COALESCE(ss.confl_insert_exists, 0) AS confl_insert_exists
+                    FROM pg_subscription s
+                    LEFT JOIN pg_stat_subscription st ON st.subid = s.oid AND st.relid IS NULL
+                    LEFT JOIN pg_stat_subscription_stats ss ON ss.subid = s.oid;
+                """)
+            except Exception:
+                conn.rollback()
+                cur.execute("""
+                    SELECT s.subname, s.subenabled, st.pid,
+                           st.received_lsn::text AS received_lsn,
+                           st.latest_end_lsn::text AS latest_end_lsn,
+                           COALESCE(ss.apply_error_count, 0) AS apply_error_count,
+                           0 AS confl_insert_exists
+                    FROM pg_subscription s
+                    LEFT JOIN pg_stat_subscription st ON st.subid = s.oid AND st.relid IS NULL
+                    LEFT JOIN pg_stat_subscription_stats ss ON ss.subid = s.oid;
+                """)
             subs = cur.fetchall()
             data["logical_subscriptions"] = []
             for srow in subs:
@@ -470,7 +483,6 @@ def get_postgres_metrics():
                 healed = 0
                 healed_tennis = 0
                 if sub_enabled and (sub_pid is None or received_lsn is None):
-                    # 1. Auto-heal subscriber-local rows (id >= 50000000) across published serial-PK tables
                     for pub_tbl in (
                         "sports.team_translations",
                         "sports.pikkit_prop_markets",
@@ -501,7 +513,7 @@ def get_postgres_metrics():
                                     healed_tennis += cur.rowcount or 0
                             pub_conn.close()
                         except Exception:
-                            pass
+                            conn.rollback()
                     if healed > 0 or healed_tennis > 0:
                         conn.commit()
                         print(
@@ -519,7 +531,7 @@ def get_postgres_metrics():
                     "auto_healed_tennis": healed_tennis,
                 })
         except Exception:
-            pass
+            conn.rollback()
 
         # 2. Long running queries (> 15s for active queries, > 60s for uncommitted idle transactions)
         cur.execute("""
@@ -791,6 +803,8 @@ def get_cron_and_log_metrics():
         svc_list = ["betsy-web"] if is_web_replica else ["betsy-web", "betsy-autopull", "betsy-slack-listener"]
         if not cf_paused:
             svc_list.append("betsy-tunnel")
+        if not is_web_replica and os.path.isfile("/etc/systemd/system/betsy-playwright.service"):
+            svc_list.insert(2, "betsy-playwright")
         if is_web_replica and os.path.isfile("/etc/systemd/system/betsy-autopull.service"):
             svc_list.insert(1, "betsy-autopull")
         for svc in svc_list:
@@ -803,7 +817,29 @@ def get_cron_and_log_metrics():
                 ).strip()
                 data["services"][svc] = out
             except subprocess.CalledProcessError as cpe:
-                data["services"][svc] = cpe.output.strip() or "failed"
+                st_val = cpe.output.strip() or "failed"
+                if svc == "betsy-tunnel" and st_val != "active":
+                    # Check standard cloudflared systemd unit or running cloudflared process on Azure/Ubuntu VMs
+                    for alt_unit in ("cloudflared", "cloudflared-tunnel"):
+                        try:
+                            alt_out = subprocess.check_output(
+                                ["systemctl", "is-active", alt_unit],
+                                stderr=subprocess.STDOUT,
+                                text=True,
+                                timeout=2,
+                            ).strip()
+                            if alt_out == "active":
+                                st_val = "active"
+                                break
+                        except Exception:
+                            pass
+                    if st_val != "active":
+                        try:
+                            if subprocess.run(["pgrep", "-f", "cloudflared.*tunnel"], capture_output=True, timeout=2).returncode == 0:
+                                st_val = "active"
+                        except Exception:
+                            pass
+                data["services"][svc] = st_val
             except Exception:
                 data["services"][svc] = "unknown"
     elif sys.platform == "darwin" and shutil.which("launchctl"):
@@ -826,12 +862,15 @@ def get_cron_and_log_metrics():
         except Exception:
             pass
 
-    # 3. Check journalctl for betsy-web & betsy-autopull failures in last 16m
+    # 3. Check journalctl for betsy-web, betsy-autopull & betsy-playwright failures in last 16m
     if shutil.which("journalctl"):
-        for unit_name, target_list, seen_set in (
+        journal_targets = [
             ("betsy-web", data["web_errors"], seen_web_sigs),
             ("betsy-autopull", data["cron_errors"], seen_cron_sigs),
-        ):
+        ]
+        if os.path.isfile("/etc/systemd/system/betsy-playwright.service"):
+            journal_targets.append(("betsy-playwright", data["cron_errors"], seen_cron_sigs))
+        for unit_name, target_list, seen_set in journal_targets:
             try:
                 out = subprocess.check_output(
                     ["journalctl", "-u", unit_name, "--since", "16 minutes ago", "--no-pager"],
@@ -874,6 +913,12 @@ def get_credentials_and_env_health() -> dict:
             try:
                 mode = os.stat(fpath).st_mode & 0o777
                 if mode & 0o077:
+                    try:
+                        os.chmod(fpath, 0o600)
+                        mode = os.stat(fpath).st_mode & 0o777
+                    except Exception:
+                        pass
+                if mode & 0o077:
                     insecure_perm_files.append(f"{fname} ({oct(mode)})")
             except Exception:
                 pass
@@ -894,6 +939,14 @@ def get_credentials_and_env_health() -> dict:
                         present_keys.add(k)
         except Exception:
             pass
+
+    if (
+        shutil.which("agy")
+        or os.path.isfile(os.path.expanduser("~/.local/bin/agy"))
+        or os.path.isfile("/usr/local/bin/agy")
+        or os.path.isfile("/home/ubuntu/.local/bin/agy")
+    ):
+        present_keys.add("AGY_CLI_INSTALLED")
 
     is_web_replica = _is_web_replica_browser_disabled()
 
@@ -936,6 +989,12 @@ def get_credentials_and_env_health() -> dict:
     if not is_web_replica:
         required_groups.extend([
             (
+                "pikkit_session_id",
+                ("PIKKIT_SESSION_ID",),
+                "warning",
+                "PIKKIT_SESSION_ID (required for Pikkit splits ingestion)",
+            ),
+            (
                 "openai_api_key",
                 ("OPENAI_API_KEY",),
                 "warning",
@@ -943,9 +1002,9 @@ def get_credentials_and_env_health() -> dict:
             ),
             (
                 "gemini_api_key",
-                ("GEMINI_API_KEY", "GEMINI_API_KEY2", "GOOGLE_API_KEY"),
+                ("GEMINI_API_KEY", "GEMINI_API_KEY2", "GOOGLE_API_KEY", "AGY_CLI_INSTALLED"),
                 "warning",
-                "GEMINI_API_KEY / GOOGLE_API_KEY",
+                "GEMINI_API_KEY / GOOGLE_API_KEY (or Antigravity CLI `agy`)",
             ),
             (
                 "sharpapi_key",
@@ -982,8 +1041,8 @@ def get_credentials_and_env_health() -> dict:
 def get_endpoint_metrics():
     """Pings local Django endpoints on port 8001 and records TTFB latency."""
     endpoints = [
-        {"name": "admin_login", "url": "http://127.0.0.1:8001/admin/login/", "expected_status": 200},
-        {"name": "root_redirect", "url": "http://127.0.0.1:8001/", "expected_status": 302},
+        {"name": "admin_login", "url": "http://127.0.0.1:8001/admin/login/", "expected_statuses": (200,)},
+        {"name": "root_redirect", "url": "http://127.0.0.1:8001/", "expected_statuses": (200, 301, 302)},
     ]
     results = {}
 
@@ -1003,7 +1062,7 @@ def get_endpoint_metrics():
                     "url": ep["url"],
                     "status_code": status,
                     "latency_ms": elapsed_ms,
-                    "ok": status == ep["expected_status"],
+                    "ok": status in ep["expected_statuses"],
                 }
         except urllib.error.HTTPError as he:
             elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
@@ -1011,7 +1070,7 @@ def get_endpoint_metrics():
                 "url": ep["url"],
                 "status_code": he.code,
                 "latency_ms": elapsed_ms,
-                "ok": he.code == ep["expected_status"],
+                "ok": he.code in ep["expected_statuses"],
             }
         except Exception as exc:
             elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
@@ -1043,7 +1102,11 @@ def get_process_and_cluster_health(pg):
         "host_role": (
             "standalone_primary"
             if standalone
-            else ("mac_studio_primary" if sys.platform == "darwin" else "lightsail_web_replica")
+            else (
+                "mac_studio_primary"
+                if sys.platform == "darwin"
+                else ("lightsail_web_replica" if _is_web_replica_browser_disabled() else "linux_standalone_primary")
+            )
         ),
         "duplicate_processes": {},
         "orphaned_monitors": [],

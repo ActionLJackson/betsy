@@ -1371,11 +1371,39 @@ def ensure_local_playwright_8933(restart: bool = False) -> bool:
     if not is_standalone_mode() and str(os.environ.get("DISABLE_VSIN_BACKGROUND_CRON", "")).strip().lower() in ("1", "true", "yes"):
         return False
 
+    # Prefer persistent systemd service (betsy-playwright) when installed & enabled on standalone Linux
+    try:
+        enabled_chk = subprocess.run(
+            ["systemctl", "is-enabled", "betsy-playwright"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if enabled_chk.returncode == 0:
+            action = "restart" if restart else "start"
+            svc_res = subprocess.run(
+                ["sudo", "-n", "systemctl", action, "betsy-playwright"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            if svc_res.returncode == 0:
+                for _ in range(30):
+                    if is_playwright_mcp_available(port=8933, mcp_url="http://127.0.0.1:8933/mcp", timeout=2.0):
+                        return True
+                    time.sleep(0.5)
+    except Exception:
+        pass
+
     script_path = REPO_DIR / "playwright_linux.sh"
     if not script_path.is_file():
         return False
 
     cmd = ["bash", str(script_path), "--daemon"]
+    if Path("/usr/bin/google-chrome-stable").is_file():
+        cmd.append("--chrome")
     if restart:
         cmd.append("--restart")
     try:
@@ -1389,14 +1417,15 @@ def ensure_local_playwright_8933(restart: bool = False) -> bool:
 
 
 def sync_vsin_cookies_to_driver(driver: PlaywrightMCPDriver) -> int:
-    """Loads this host's assigned VSiN account cookies ('pickalerts' on Mac, 'julian' on Lightsail) into a fresh context."""
+    """Loads this host's assigned VSiN account cookies ('pickalerts' on Mac, 'julian' on Linux) into a fresh context."""
     cookies: list[dict[str, Any]] = []
     acct = get_assigned_vsin_account()
     acct_json = REPO_DIR / f"{acct}_cookies.json"
     acct_pkl = REPO_DIR / f"{acct}_cookies.pkl"
-    # On Lightsail (julian), prefer explicit julian_cookies first; on Mac Studio (pickalerts), vsin_cookies/pickalerts_cookies.
+    # Prefer gitignored fresh local cookie dumps (julian_cookies.json, vsin_cookies.json, vsin_cookies.pkl)
+    # before falling back to older git-tracked julian_cookies.pkl.
     candidate_paths = (
-        [acct_json, acct_pkl, COOKIE_JSON_PATH, COOKIE_PKL_PATH]
+        [acct_json, COOKIE_JSON_PATH, COOKIE_PKL_PATH, acct_pkl]
         if acct == "julian"
         else [COOKIE_JSON_PATH, COOKIE_PKL_PATH, acct_json, acct_pkl]
     )
