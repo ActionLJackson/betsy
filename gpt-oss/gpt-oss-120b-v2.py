@@ -248,9 +248,19 @@ def build_agy_cmd(agy_bin, input_text, model, include_effort=True):
 
 def run_single_model_agy(input_text, model, max_retries=3):
     import time
-    agy_bin = shutil.which("agy") or os.path.expanduser("~/.local/bin/agy")
-    if not os.path.exists(agy_bin):
-        print(f"[gpt-oss-120b-v2] ERROR: agy executable not found at {agy_bin}", file=sys.stderr)
+    agy_bin = os.environ.get("AGY_BIN") or shutil.which("agy")
+    if not agy_bin or not os.path.exists(agy_bin):
+        for cand in (
+            "/usr/local/bin/agy",
+            os.path.expanduser("~/.local/bin/agy"),
+            os.path.expanduser("~/.gemini/bin/agy"),
+            os.path.expanduser("~/.antigravity/bin/agy"),
+        ):
+            if os.path.isfile(cand) and os.access(cand, os.X_OK):
+                agy_bin = cand
+                break
+    if not agy_bin or not os.path.exists(agy_bin):
+        print(f"[gpt-oss-120b-v2] ERROR: agy executable not found (checked PATH, /usr/local/bin/agy, ~/.local/bin/agy, ~/.gemini/bin/agy)", file=sys.stderr)
         return None, False, "agy executable not found"
 
     include_effort = True

@@ -188,7 +188,35 @@ for CANDIDATE in "${CANDIDATES[@]}"; do
   "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$CANDIDATE" --output-format json --print-timeout 5m0s --dangerously-skip-permissions > agy_raw_out.json
   agy_exit=$?
   if [ $agy_exit -eq 0 ] && [ -s agy_raw_out.json ]; then
-    "$PYTHON_BIN" "${REPO_DIR}/web_search_lake.py" --extract-agy-json agy_raw_out.json --out-text answer_approval.html --out-cid last_conversation_id.txt --provider claude
+    "$PYTHON_BIN" - agy_raw_out.json answer_approval.html last_conversation_id.txt << 'PY'
+import json, sys
+from pathlib import Path
+raw = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").strip()
+if not raw:
+    sys.exit(1)
+cands = [raw] + [ln.strip() for ln in reversed(raw.splitlines()) if ln.strip().startswith("{") and ln.strip().endswith("}")][:1]
+cid, txt, ok = "", "", False
+for c in cands:
+    try:
+        d = json.loads(c)
+        if isinstance(d, dict) and ("response" in d or "status" in d or "conversation_id" in d):
+            ok = True
+            if str(d.get("status") or "").upper() == "ERROR":
+                print(f"[claude-agy-v2] agy JSON error: {d.get('error') or 'ERROR'}", file=sys.stderr)
+                sys.exit(1)
+            cid = str(d.get("conversation_id") or "").strip()
+            txt = str(d.get("response") or d.get("text") or "").strip()
+            break
+    except Exception:
+        continue
+if not ok:
+    txt = raw
+if not txt:
+    sys.exit(1)
+Path(sys.argv[2]).write_text(txt + "\n", encoding="utf-8")
+if cid:
+    Path(sys.argv[3]).write_text(cid + "\n", encoding="utf-8")
+PY
     agy_exit=$?
   fi
   rm -f agy_raw_out.json

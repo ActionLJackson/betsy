@@ -124,11 +124,65 @@ fi
 rm -f answer_approval.html approval.md ../approval.md last_model_used.txt last_conversation_id.txt agy_raw_out.json
 
 AGY_BIN="${AGY_BIN:-agy}"
-if ! command -v "$AGY_BIN" >/dev/null 2>&1; then
-  if [ -x "$HOME/.local/bin/agy" ]; then
-    AGY_BIN="$HOME/.local/bin/agy"
-  fi
+if ! command -v "$AGY_BIN" >/dev/null 2>&1 && [ ! -x "$AGY_BIN" ]; then
+  for cand_agy in "/usr/local/bin/agy" "$HOME/.local/bin/agy" "$HOME/.gemini/bin/agy" "$HOME/.antigravity/bin/agy"; do
+    if [ -x "$cand_agy" ]; then
+      AGY_BIN="$cand_agy"
+      break
+    fi
+  done
 fi
+
+extract_agy_json() {
+  "$PYTHON_BIN" - "$1" "$2" "$3" << 'PY'
+import json, sys
+from pathlib import Path
+
+raw_path, out_text_path, out_cid_path = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+if not raw_path.is_file():
+    sys.exit(1)
+raw = raw_path.read_text(encoding="utf-8", errors="replace").strip()
+if not raw:
+    sys.exit(1)
+
+candidates = [raw]
+for line in reversed(raw.splitlines()):
+    s = line.strip()
+    if s.startswith("{") and s.endswith("}"):
+        candidates.append(s)
+        break
+
+conv_id = ""
+response_text = ""
+parsed_ok = False
+for cand in candidates:
+    try:
+        data = json.loads(cand)
+        if isinstance(data, dict) and ("response" in data or "status" in data or "conversation_id" in data):
+            parsed_ok = True
+            if str(data.get("status") or "").upper() == "ERROR":
+                print(f"[gemini3-free-v2] agy JSON error: {data.get('error') or 'ERROR'}", file=sys.stderr)
+                sys.exit(1)
+            conv_id = str(data.get("conversation_id") or "").strip()
+            response_text = str(data.get("response") or data.get("text") or "").strip()
+            break
+    except Exception:
+        continue
+
+if not parsed_ok:
+    response_text = raw
+if not response_text:
+    sys.exit(1)
+
+out_text_path.write_text(response_text + "\n", encoding="utf-8")
+if conv_id:
+    try:
+        out_cid_path.write_text(conv_id + "\n", encoding="utf-8")
+    except Exception:
+        pass
+sys.exit(0)
+PY
+}
 
 if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
   echo "Using Antigravity CLI (agy) for Gemini v2 (Fundamental+KNN) analysis..."
@@ -192,7 +246,7 @@ print(sanitize_context_text_for_v2(Path('''$f''').read_text(encoding='utf-8', er
   run_with_timeout $((AGY_PRIMARY_TIMEOUT + 15)) "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$AGY_MODEL" "${PRIMARY_EFFORT_ARGS[@]}" --output-format json --print-timeout="${AGY_PRIMARY_TIMEOUT}s" --dangerously-skip-permissions > agy_raw_out.json
   python_exit=$?
   if [ $python_exit -eq 0 ] && [ -s agy_raw_out.json ]; then
-    "$PYTHON_BIN" "${REPO_DIR}/web_search_lake.py" --extract-agy-json agy_raw_out.json --out-text answer_approval.html --out-cid last_conversation_id.txt --provider gemini
+    extract_agy_json agy_raw_out.json answer_approval.html last_conversation_id.txt
     python_exit=$?
   fi
   rm -f agy_raw_out.json
@@ -210,7 +264,7 @@ print(sanitize_context_text_for_v2(Path('''$f''').read_text(encoding='utf-8', er
         run_with_timeout $((AGY_BACKUP_TIMEOUT + 15)) "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$BACKUP_CANDIDATE" --output-format json --print-timeout="${AGY_BACKUP_TIMEOUT}s" --dangerously-skip-permissions > agy_raw_out.json
         python_exit=$?
         if [ $python_exit -eq 0 ] && [ -s agy_raw_out.json ]; then
-          "$PYTHON_BIN" "${REPO_DIR}/web_search_lake.py" --extract-agy-json agy_raw_out.json --out-text answer_approval.html --out-cid last_conversation_id.txt --provider gemini
+          extract_agy_json agy_raw_out.json answer_approval.html last_conversation_id.txt
           python_exit=$?
         fi
         rm -f agy_raw_out.json
