@@ -671,7 +671,13 @@ LOG_SQL_OR_RUNTIME_BUG_RE = re.compile(
     r"takes\s+\d+\s+positional\s+arguments?\s+but|"
     r"name\s+'[^']+'\s+is\s+not\s+defined|"
     r"referenced\s+before\s+assignment|"
-    r"cannot\s+access\s+local\s+variable"
+    r"cannot\s+access\s+local\s+variable|"
+    r"git\s+fetch\s+origin\s+\S+\s+failed|"
+    r"Authentication\s+failed\s+for|terminal\s+prompts\s+disabled|could\s+not\s+read\s+Username|TF400813|"
+    r"\b(?:401\s+Unauthorized|HTTP\s+Error\s+401|401\s+Client\s+Error)\b|"
+    r"\b(?:invalid_auth|token_revoked|token_expired|not_authed|account_inactive|missing_scope)\b|"
+    r"Invalid\s+API\s+key|Incorrect\s+API\s+key|API\s+key\s+not\s+valid|API_KEY_INVALID|"
+    r"\b(?:AuthenticationError|PermissionDeniedError|DisallowedHost|ImproperlyConfigured)\b"
     r")",
     re.IGNORECASE,
 )
@@ -786,6 +792,8 @@ def get_cron_and_log_metrics():
                     except Exception:
                         pass
         svc_list = ["betsy-web", "betsy-tunnel"] if is_web_replica else ["betsy-web", "betsy-autopull", "betsy-tunnel", "betsy-slack-listener"]
+        if is_web_replica and os.path.isfile("/etc/systemd/system/betsy-autopull.service"):
+            svc_list.insert(1, "betsy-autopull")
         for svc in svc_list:
             try:
                 out = subprocess.check_output(
@@ -816,27 +824,157 @@ def get_cron_and_log_metrics():
         except Exception:
             pass
 
-    # 3. Check journalctl for betsy-web failures in last 16m (covers full 15m vsin-cron cycle)
+    # 3. Check journalctl for betsy-web & betsy-autopull failures in last 16m
     if shutil.which("journalctl"):
+        for unit_name, target_list, seen_set in (
+            ("betsy-web", data["web_errors"], seen_web_sigs),
+            ("betsy-autopull", data["cron_errors"], seen_cron_sigs),
+        ):
+            try:
+                out = subprocess.check_output(
+                    ["journalctl", "-u", unit_name, "--since", "16 minutes ago", "--no-pager"],
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    timeout=5
+                )
+                for line in out.splitlines():
+                    clean_line = re.sub(r'^[A-Z][a-z]{2}\s+\d+\s+\d+:\d+:\d+\s+[\w-]+\s+[\w.-]+\[\d+\]:\s*', '', line).strip()
+                    if _is_log_bug_or_error_line(clean_line):
+                        sig = _normalize_log_error_signature(clean_line)
+                        if sig not in seen_set and len(target_list) < 5:
+                            seen_set.add(sig)
+                            entry = clean_line if unit_name == "betsy-web" else f"[{unit_name}] {clean_line}"
+                            target_list.append(entry)
+                            data["recent_errors"].append(f"[{unit_name}] {clean_line}")
+            except Exception:
+                pass
+
+    return data
+
+
+def get_credentials_and_env_health() -> dict:
+    """
+    Audits presence of required credential keys in .env / .env.local / os.environ and
+    verifies .env file permissions (0600 on Linux) WITHOUT storing or logging any secret values.
+    """
+    present_keys: set[str] = {
+        k for k, v in os.environ.items() if v and str(v).strip()
+    }
+    env_files_found = []
+    insecure_perm_files = []
+
+    for fname in (".env", ".env.local", "env.txt"):
+        fpath = os.path.join(REPO_DIR, fname)
+        if not os.path.isfile(fpath):
+            continue
+        env_files_found.append(fname)
+        if sys.platform != "darwin":
+            try:
+                mode = os.stat(fpath).st_mode & 0o777
+                if mode & 0o077:
+                    insecure_perm_files.append(f"{fname} ({oct(mode)})")
+            except Exception:
+                pass
         try:
-            out = subprocess.check_output(
-                ["journalctl", "-u", "betsy-web", "--since", "16 minutes ago", "--no-pager"],
-                stderr=subprocess.DEVNULL,
-                text=True,
-                timeout=5
-            )
-            for line in out.splitlines():
-                clean_line = re.sub(r'^[A-Z][a-z]{2}\s+\d+\s+\d+:\d+:\d+\s+[\w-]+\s+[\w.-]+\[\d+\]:\s*', '', line).strip()
-                if _is_log_bug_or_error_line(clean_line):
-                    sig = _normalize_log_error_signature(clean_line)
-                    if sig not in seen_web_sigs and len(data["web_errors"]) < 5:
-                        seen_web_sigs.add(sig)
-                        data["web_errors"].append(clean_line)
-                        data["recent_errors"].append(f"[betsy-web] {clean_line}")
+            with open(fpath, "r", encoding="utf-8", errors="ignore") as fh:
+                for raw_ln in fh:
+                    ln = raw_ln.strip()
+                    if not ln or ln.startswith("#"):
+                        continue
+                    if ln.startswith("export "):
+                        ln = ln[7:].strip()
+                    if "=" not in ln:
+                        continue
+                    k, raw_v = ln.split("=", 1)
+                    k = k.strip()
+                    v_clean = raw_v.strip().strip('"').strip("'").strip()
+                    if k and len(v_clean) > 0:
+                        present_keys.add(k)
         except Exception:
             pass
 
-    return data
+    is_web_replica = _is_web_replica_browser_disabled()
+
+    # Check if git origin points to Azure DevOps
+    uses_azure_devops = False
+    try:
+        origin_url = subprocess.check_output(
+            ["git", "-C", REPO_DIR, "remote", "get-url", "origin"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=3,
+        ).strip().lower()
+        uses_azure_devops = ("dev.azure.com" in origin_url) or ("visualstudio.com" in origin_url)
+    except Exception:
+        pass
+
+    required_groups = [
+        (
+            "slack_token",
+            ("PICKALERTS_SLACK_TOKEN", "PICKALERTS_BOT_TOKEN", "SLACK_BOT_TOKEN", "SLACK_API_TOKEN", "SLACK_API_KEY"),
+            "critical",
+            "Slack Bot Token (PICKALERTS_SLACK_TOKEN / SLACK_BOT_TOKEN)",
+        ),
+        (
+            "django_secret_key",
+            ("DJANGO_SECRET_KEY",),
+            "warning",
+            "DJANGO_SECRET_KEY (prevents fallback dev secret key)",
+        ),
+    ]
+    if uses_azure_devops:
+        required_groups.append(
+            (
+                "azure_devops_pat",
+                ("AZURE_DEVOPS_PAT",),
+                "critical",
+                "AZURE_DEVOPS_PAT (required for Azure DevOps HTTPS git fetch/autopull)",
+            )
+        )
+    if not is_web_replica:
+        required_groups.extend([
+            (
+                "openai_api_key",
+                ("OPENAI_API_KEY",),
+                "warning",
+                "OPENAI_API_KEY",
+            ),
+            (
+                "gemini_api_key",
+                ("GEMINI_API_KEY", "GEMINI_API_KEY2", "GOOGLE_API_KEY"),
+                "warning",
+                "GEMINI_API_KEY / GOOGLE_API_KEY",
+            ),
+            (
+                "sharpapi_key",
+                ("SHARP_API_KEY", "SHARPAPI_API_KEY", "SHARPAPI_KEY"),
+                "warning",
+                "SHARP_API_KEY",
+            ),
+        ])
+
+    missing = []
+    satisfied = []
+    for group_id, candidates, severity, label in required_groups:
+        if any(c in present_keys for c in candidates):
+            satisfied.append(group_id)
+        else:
+            missing.append({
+                "id": group_id,
+                "severity": severity,
+                "label": label,
+                "accepted_vars": list(candidates),
+            })
+
+    return {
+        "env_files_found": env_files_found,
+        "insecure_perm_files": insecure_perm_files,
+        "uses_azure_devops_origin": uses_azure_devops,
+        "is_web_replica": is_web_replica,
+        "satisfied_groups": satisfied,
+        "missing_credentials": missing,
+        "ok": bool(env_files_found) and not missing and not insecure_perm_files,
+    }
 
 
 def get_endpoint_metrics():
@@ -1011,9 +1149,33 @@ def get_process_and_cluster_health(pg):
     return info
 
 
-def evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=None, cluster_health=None):
+def evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=None, cluster_health=None, credentials_health=None):
     """Evaluates all metrics and identifies actionable warnings."""
     warnings = []
+
+    # 0. Credentials & .env hygiene warnings
+    if credentials_health:
+        if not credentials_health.get("env_files_found"):
+            warnings.append({
+                "key": "cred:missing_dotenv",
+                "level": "critical",
+                "category": "credentials",
+                "message": "CRITICAL: No .env or .env.local file found in repository root — required credentials are missing.",
+            })
+        for perm_f in credentials_health.get("insecure_perm_files") or []:
+            warnings.append({
+                "key": f"cred:insecure_perms:{perm_f.split()[0]}",
+                "level": "warning",
+                "category": "credentials",
+                "message": f"⚠️ CREDENTIAL HYGIENE: {perm_f} is group/world-readable (run `chmod 600` on .env files).",
+            })
+        for miss in credentials_health.get("missing_credentials") or []:
+            warnings.append({
+                "key": f"cred:missing:{miss['id']}",
+                "level": miss.get("severity", "warning"),
+                "category": "credentials",
+                "message": f"{'CRITICAL' if miss.get('severity') == 'critical' else 'WARNING'}: Missing credential `{miss['label']}` in .env / environment.",
+            })
 
     # 1. System warnings
     if system["ram_percent_used"] >= 92.0:
@@ -1710,6 +1872,7 @@ def run_watchdog(cron_mode=True, dry_run=False):
     cron_logs = get_cron_and_log_metrics()
     endpoints = get_endpoint_metrics()
     cluster_health = get_process_and_cluster_health(pg)
+    credentials_health = get_credentials_and_env_health()
 
     # Tennis placeholders that no start-time source can resolve -> archive_unlinked_tennis.py
     tennis_archived = 0
@@ -1719,7 +1882,15 @@ def run_watchdog(cron_mode=True, dry_run=False):
     warnings = (
         []
         if upgrade_in_progress
-        else evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=chrome_status, cluster_health=cluster_health)
+        else evaluate_warnings(
+            system,
+            pg,
+            cron_logs,
+            endpoints,
+            chrome_status=chrome_status,
+            cluster_health=cluster_health,
+            credentials_health=credentials_health,
+        )
     )
 
     if not upgrade_in_progress:
@@ -1764,6 +1935,7 @@ def run_watchdog(cron_mode=True, dry_run=False):
         "endpoints": endpoints,
         "chrome_status": chrome_status,
         "cluster_health": cluster_health,
+        "credentials_health": credentials_health,
         "ai_triage": ai_triage,
         "active_warnings": warnings,
         "dispatched_alerts": [w["key"] for w in dispatched],
@@ -1859,11 +2031,27 @@ def format_executive_summary(summary):
     lines.append("")
 
     # 3. Cron & Services
-    lines.append("#### 3. Cron Loops & Services")
+    lines.append("#### 3. Cron Loops, Services & Credentials")
     svcs = cron.get("services", {})
     if svcs:
         svc_parts = [f"`{k}`: {v}" for k, v in svcs.items()]
         lines.append(f"- **Services:** {', '.join(svc_parts)}")
+
+    creds = summary.get("credentials_health") or {}
+    if creds:
+        if creds.get("ok"):
+            lines.append(f"- **Credentials & `.env` Hygiene:** ✅ All required keys present ({', '.join(creds.get('env_files_found') or ['env'])})")
+        else:
+            miss_lbls = [m["label"] for m in (creds.get("missing_credentials") or [])]
+            perm_lbls = creds.get("insecure_perm_files") or []
+            issues_parts = []
+            if not creds.get("env_files_found"):
+                issues_parts.append("missing `.env`")
+            if miss_lbls:
+                issues_parts.append(f"missing: {', '.join(miss_lbls)}")
+            if perm_lbls:
+                issues_parts.append(f"open perms: {', '.join(perm_lbls)}")
+            lines.append(f"- **Credentials & `.env` Hygiene:** 🔴 {'; '.join(issues_parts)}")
 
     chrome_s = summary.get("chrome_status", {})
     if chrome_s:

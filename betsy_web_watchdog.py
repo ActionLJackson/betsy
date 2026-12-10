@@ -70,7 +70,13 @@ LOG_SQL_OR_RUNTIME_BUG_RE = re.compile(
     r"takes\s+\d+\s+positional\s+arguments?\s+but|"
     r"name\s+'[^']+'\s+is\s+not\s+defined|"
     r"referenced\s+before\s+assignment|"
-    r"cannot\s+access\s+local\s+variable"
+    r"cannot\s+access\s+local\s+variable|"
+    r"git\s+fetch\s+origin\s+\S+\s+failed|"
+    r"Authentication\s+failed\s+for|terminal\s+prompts\s+disabled|could\s+not\s+read\s+Username|TF400813|"
+    r"\b(?:401\s+Unauthorized|HTTP\s+Error\s+401|401\s+Client\s+Error)\b|"
+    r"\b(?:invalid_auth|token_revoked|token_expired|not_authed|account_inactive|missing_scope)\b|"
+    r"Invalid\s+API\s+key|Incorrect\s+API\s+key|API\s+key\s+not\s+valid|API_KEY_INVALID|"
+    r"\b(?:AuthenticationError|PermissionDeniedError|DisallowedHost|ImproperlyConfigured)\b"
     r")",
     re.IGNORECASE,
 )
