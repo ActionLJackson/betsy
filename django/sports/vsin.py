@@ -993,25 +993,39 @@ def is_vsin_picks_active_hours(now_dt=None):
 
 def start_background_vsin_scheduler():
     import sys
-    # Allow disabling the background VSiN + run_all.py scheduler on web-only replica nodes (e.g. Lightsail)
-    if str(os.environ.get("DISABLE_VSIN_BACKGROUND_CRON", "")).strip().lower() in ("1", "true", "yes"):
-        print("[vsin-cron] DISABLE_VSIN_BACKGROUND_CRON=1 set; skipping background scheduler on web replica.", flush=True)
-        return
-    if str(os.environ.get("VSIN_CRON_ENABLED", "1")).strip().lower() in ("0", "false", "no"):
-        print("[vsin-cron] VSIN_CRON_ENABLED=0 set; skipping background scheduler.", flush=True)
-        return
-    try:
-        repo_root = Path(settings.BASE_DIR).resolve().parent
-        for env_name in (".env", ".env.local"):
-            env_p = repo_root / env_name
-            if env_p.is_file():
+
+    def _read_scheduler_flag(key: str, default: str = "") -> str:
+        # Precedence: explicit os.environ > .env.local > .env > default
+        env_val = os.environ.get(key)
+        if env_val is not None and str(env_val).strip():
+            return str(env_val).strip()
+        try:
+            repo_root = Path(settings.BASE_DIR).resolve().parent
+            for env_name in (".env.local", ".env"):
+                env_p = repo_root / env_name
+                if not env_p.is_file():
+                    continue
+                found = None
                 for raw_ln in env_p.read_text(encoding="utf-8", errors="ignore").splitlines():
                     ln = raw_ln.strip()
-                    if ln in ("DISABLE_VSIN_BACKGROUND_CRON=1", "DISABLE_VSIN_BACKGROUND_CRON=true", "VSIN_CRON_ENABLED=0", "VSIN_CRON_ENABLED=false"):
-                        print(f"[vsin-cron] {ln} found in {env_name}; skipping background scheduler on web replica.", flush=True)
-                        return
-    except Exception:
-        pass
+                    if not ln or ln.startswith("#") or "=" not in ln:
+                        continue
+                    k, v = ln.split("=", 1)
+                    if k.strip() == key:
+                        found = v.strip().strip('"').strip("'")
+                if found is not None and found != "":
+                    return found
+        except Exception:
+            pass
+        return default
+
+    # Allow disabling the background VSiN + run_all.py scheduler on web-only replica nodes (e.g. Lightsail)
+    if _read_scheduler_flag("DISABLE_VSIN_BACKGROUND_CRON", "0").lower() in ("1", "true", "yes"):
+        print("[vsin-cron] DISABLE_VSIN_BACKGROUND_CRON=1 active; skipping background scheduler on web replica.", flush=True)
+        return
+    if _read_scheduler_flag("VSIN_CRON_ENABLED", "1").lower() in ("0", "false", "no"):
+        print("[vsin-cron] VSIN_CRON_ENABLED=0 active; skipping background scheduler.", flush=True)
+        return
 
     # Never start the background scheduler inside standalone CLI scripts (e.g., check_starting_soon_alerts.py,
     # run_all.py, betsy_watchdog.py) that call django.setup() and may inherit VSIN_CRON_ENABLED=1.
