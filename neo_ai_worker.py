@@ -43,6 +43,7 @@ STATUS_PATH = Path("/tmp/neo_ai_worker_status.json")
 PICK_AI_ADVISORY_CLASS_ID = 774100
 
 AGY_PROVIDERS = ("gpt_oss", "gemini", "claude")
+AGY_MAIN_PROVIDERS = ("gemini", "gpt_oss")
 CODEX_PROVIDERS = ("openai",)
 
 _DJANGO_READY = False
@@ -50,7 +51,7 @@ _DJANGO_LOCK = threading.Lock()
 
 
 class PrimaryDBVerificationError(RuntimeError):
-    """Raised when the target database is not the Primary Publisher ('betsy_data_pub')."""
+    """Raised when the target database is not the Primary Publisher ('betsy_data_pub') or standalone read-write primary."""
 
 
 def _load_dotenv_defaults(path: Path) -> None:
@@ -73,11 +74,12 @@ def _load_dotenv_defaults(path: Path) -> None:
 def setup_environment(primary_port: int = DEFAULT_PRIMARY_PORT) -> str:
     """
     Configures PATH, loads repo dotenv defaults, and forces DB env vars to point
-    strictly at the Primary Publisher tunnel on 127.0.0.1:<primary_port>.
+    strictly at the Primary DB tunnel on 127.0.0.1:<primary_port>.
     """
     extra_bins = [
         str(REPO_DIR / ".venv" / "bin"),
         os.path.expanduser("~/.local/bin"),
+        os.path.expanduser("~/.gemini/bin"),
         "/opt/homebrew/bin",
         "/usr/local/bin",
     ]
@@ -130,9 +132,26 @@ def is_tcp_port_open(host: str, port: int, timeout: float = 1.5) -> bool:
         return False
 
 
-def verify_primary_publisher(conn: Any) -> bool:
-    """Returns True only if the connected PostgreSQL database publishes 'betsy_data_pub'."""
+def verify_primary_publisher(conn: Any, allow_standalone_primary: bool = False) -> bool:
+    """
+    Returns True only if the connected PostgreSQL database is a safe primary writer:
+    - Default (`allow_standalone_primary=False`): verifies `pg_publication` contains `'betsy_data_pub'`.
+    - Standalone Azure VM (`allow_standalone_primary=True`): verifies `NOT pg_is_in_recovery()` and
+      no active logical replication subscription (`pg_subscription.subenabled`), preventing replica writes.
+    """
     with conn.cursor() as cur:
+        if allow_standalone_primary:
+            cur.execute(
+                """
+                SELECT
+                    (NOT pg_is_in_recovery())
+                    AND NOT EXISTS (
+                        SELECT 1 FROM pg_subscription WHERE subenabled = TRUE
+                    )
+                """
+            )
+            row = cur.fetchone()
+            return bool(row and row[0])
         cur.execute("SELECT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'betsy_data_pub')")
         row = cur.fetchone()
         return bool(row and row[0])
@@ -142,18 +161,22 @@ def open_verified_primary_connection(
     dsn: str,
     connect_fn: Callable[..., Any] = psycopg2.connect,
     connect_timeout: int = 5,
+    allow_standalone_primary: bool = False,
 ) -> Any:
     """
-    Opens a psycopg2 connection and refuses to proceed unless 'betsy_data_pub' exists.
-    Never falls back to port 5432.
+    Opens a psycopg2 connection and refuses to proceed unless the target DB is verified
+    as a safe primary writer (either 'betsy_data_pub' publisher or standalone read-write primary).
     """
     conn = connect_fn(dsn, connect_timeout=connect_timeout)
     try:
         conn.autocommit = True
-        if not verify_primary_publisher(conn):
-            raise PrimaryDBVerificationError(
-                "Target database does not publish 'betsy_data_pub' (refusing to write to replica)."
+        if not verify_primary_publisher(conn, allow_standalone_primary=allow_standalone_primary):
+            msg = (
+                "Target database is in recovery or has an active logical subscription (refusing to write to replica)."
+                if allow_standalone_primary
+                else "Target database does not publish 'betsy_data_pub' (refusing to write to replica)."
             )
+            raise PrimaryDBVerificationError(msg)
         return conn
     except Exception:
         try:
@@ -164,12 +187,19 @@ def open_verified_primary_connection(
 
 
 class TunnelManager:
-    """Self-healing local SSH port forward to Lightsail's 127.0.0.1:15432."""
+    """Self-healing outbound-only local SSH port forward to Betsy's Primary PostgreSQL."""
 
-    def __init__(self, ssh_host: str = "betsy", local_port: int = DEFAULT_PRIMARY_PORT, remote_port: int = DEFAULT_PRIMARY_PORT):
+    def __init__(
+        self,
+        ssh_host: str = "betsy",
+        local_port: int = DEFAULT_PRIMARY_PORT,
+        remote_port: int = DEFAULT_PRIMARY_PORT,
+        ssh_key: Optional[str] = None,
+    ):
         self.ssh_host = ssh_host
         self.local_port = int(local_port)
         self.remote_port = int(remote_port)
+        self.ssh_key = (ssh_key or "").strip() or None
         self._proc: Optional[subprocess.Popen[bytes]] = None
         self.last_error: str = ""
 
@@ -200,12 +230,17 @@ class TunnelManager:
                 "-o", "ControlMaster=no",
                 "-o", "ClearAllForwardings=yes",
                 "-o", "ExitOnForwardFailure=yes",
+                "-o", "BatchMode=yes",
                 "-o", "ServerAliveInterval=30",
                 "-o", "ServerAliveCountMax=3",
                 "-o", "ConnectTimeout=8",
+            ]
+            if self.ssh_key:
+                cmd.extend(["-i", os.path.expanduser(self.ssh_key), "-o", "IdentitiesOnly=yes"])
+            cmd.extend([
                 "-L", f"127.0.0.1:{self.local_port}:127.0.0.1:{self.remote_port}",
                 self.ssh_host,
-            ]
+            ])
             try:
                 self._proc = subprocess.Popen(
                     cmd,
@@ -322,7 +357,7 @@ class InflightTracker:
                 ids = [x for x in ids if x != aid]
                 self._write_unlocked(ids)
 
-    def recover_inflight_attempts(self, conn: Any) -> list[int]:
+    def recover_inflight_attempts(self, conn: Any, allow_standalone_primary: bool = False) -> list[int]:
         """
         Resets any stale in-flight attempts recorded in `self.path` that are still
         `status = 'running'` in Primary DB back to `'pending'` so they are immediately re-queued.
@@ -331,9 +366,9 @@ class InflightTracker:
             ids = self._read_unlocked()
             if not ids:
                 return []
-            if not verify_primary_publisher(conn):
+            if not verify_primary_publisher(conn, allow_standalone_primary=allow_standalone_primary):
                 raise PrimaryDBVerificationError(
-                    "Refusing inflight recovery on non-publisher database."
+                    "Refusing inflight recovery on non-primary database."
                 )
             with conn.cursor() as cur:
                 cur.execute(
@@ -546,17 +581,23 @@ def fetch_idle_tier2_prop(conn: Any) -> Optional[dict[str, Any]]:
     }
 
 
-def fetch_idle_tier3_pick(conn: Any) -> Optional[dict[str, Any]]:
+def fetch_idle_tier3_pick(conn: Any, agy_only: bool = False) -> Optional[dict[str, Any]]:
     """
     Selects one unscored upcoming linked non-prop pick in `temp.picks` from a
     respected VSiN capper (or DrChao / JD / user_ai), aged >= 3m so active scrapers
-    are not raced, not advisory-locked by Mac Studio.
+    are not raced, not advisory-locked by primary host.
     """
     from service_plays_filter import is_capper_allowed_for_ai_service_plays
 
+    score_filter_sql = (
+        "(p.score_gemini IS NULL OR p.score_gpt_oss IS NULL)"
+        if agy_only
+        else "(p.score_openai IS NULL OR p.score_gemini IS NULL OR p.score_gpt_oss IS NULL)"
+    )
+
     with conn.cursor() as cur:
         cur.execute(
-            """
+            f"""
             SELECT p.mid, p.sport, p.expert_name, p.pick_text, p.vsingameid,
                    p.sports_data_id,
                    d.date, d.away_team, d.home_team, d.sport AS g_sport,
@@ -570,7 +611,7 @@ def fetch_idle_tier3_pick(conn: Any) -> Optional[dict[str, Any]]:
               AND LOWER(COALESCE(d.status, 'upcoming')) NOT IN ('inprogress', 'live', 'halftime', 'finished', 'final', 'closed')
               AND d.date >= (NOW() AT TIME ZONE 'America/New_York')
               AND d.date <= (NOW() AT TIME ZONE 'America/New_York') + INTERVAL '360 minutes'
-              AND (p.score_openai IS NULL OR p.score_gemini IS NULL OR p.score_gpt_oss IS NULL)
+              AND {score_filter_sql}
               AND NOT EXISTS (
                   SELECT 1 FROM pg_locks
                   WHERE locktype = 'advisory'
@@ -601,7 +642,7 @@ def fetch_idle_tier3_pick(conn: Any) -> Optional[dict[str, Any]]:
         sc_oai, sc_gem, sc_oss,
     ) = row
     missing: list[str] = []
-    if sc_oai is None:
+    if not agy_only and sc_oai is None:
         missing.append("openai")
     if sc_gem is None:
         missing.append("gemini")
@@ -721,15 +762,31 @@ class NeoAIWorker:
         enable_props: bool = True,
         enable_picks: bool = True,
         dry_run: bool = False,
+        ssh_host: str = "betsy",
+        remote_port: Optional[int] = None,
+        ssh_key: Optional[str] = None,
+        allow_standalone_primary: bool = False,
+        agy_only: bool = False,
     ):
         self.dsn = dsn
         self.primary_port = int(primary_port)
+        self.remote_port = int(remote_port) if remote_port is not None else (5432 if allow_standalone_primary else self.primary_port)
+        self.ssh_host = ssh_host
+        self.ssh_key = ssh_key
+        self.allow_standalone_primary = bool(allow_standalone_primary)
+        self.agy_only = bool(agy_only)
+        self.agy_providers = AGY_MAIN_PROVIDERS if self.agy_only else AGY_PROVIDERS
         self.poll_seconds = max(0.5, float(poll_seconds))
-        self.enable_props = bool(enable_props)
+        self.enable_props = bool(enable_props) and (not self.agy_only)
         self.enable_picks = bool(enable_picks)
         self.dry_run = bool(dry_run)
 
-        self.tunnel = TunnelManager(local_port=self.primary_port, remote_port=self.primary_port)
+        self.tunnel = TunnelManager(
+            ssh_host=self.ssh_host,
+            local_port=self.primary_port,
+            remote_port=self.remote_port,
+            ssh_key=self.ssh_key,
+        )
         self.inflight = InflightTracker()
         self.status_store = StatusStore(primary_port=self.primary_port)
         self.stop_event = threading.Event()
@@ -747,24 +804,31 @@ class NeoAIWorker:
 
     def _connect_primary(self) -> Optional[Any]:
         if not self.tunnel.ensure_tunnel():
-            reason = f"tunnel unavailable ({self.tunnel.last_error or 'port 15432 closed'})"
+            reason = f"tunnel unavailable ({self.tunnel.last_error or f'port {self.primary_port} closed'})"
             self._log_waiting(reason)
             return None
         try:
-            conn = open_verified_primary_connection(self.dsn)
+            conn = open_verified_primary_connection(
+                self.dsn,
+                allow_standalone_primary=self.allow_standalone_primary,
+            )
         except Exception as exc:
             self._log_waiting(f"primary DB check failed ({exc})")
             return None
 
         if self._last_wait_reason is not None:
-            print(f"[neo-worker] Connected and verified Primary Publisher DB on 127.0.0.1:{self.primary_port} (betsy_data_pub).", flush=True)
+            mode_lbl = "standalone read-write primary" if self.allow_standalone_primary else "betsy_data_pub"
+            print(f"[neo-worker] Connected and verified Primary DB on 127.0.0.1:{self.primary_port} ({mode_lbl}).", flush=True)
             self._last_wait_reason = None
 
         self.status_store.update(primary_db_ok=True, state="running", state_detail="")
 
         if not self._recovered_on_boot:
             try:
-                reset_ids = self.inflight.recover_inflight_attempts(conn)
+                reset_ids = self.inflight.recover_inflight_attempts(
+                    conn,
+                    allow_standalone_primary=self.allow_standalone_primary,
+                )
                 if reset_ids:
                     self.status_store.increment("recovered_on_boot", len(reset_ids))
                     print(f"[neo-worker] Recovered {len(reset_ids)} stale in-flight attempt(s) back to pending: {reset_ids}", flush=True)
@@ -817,8 +881,8 @@ class NeoAIWorker:
         try:
             did_tier1 = False
             while not self.stop_event.is_set():
-                spawned_a = self._maybe_spawn_slot(conn, "Slot A (agy)", "slot_a_active", AGY_PROVIDERS, "_slot_a_thread")
-                spawned_b = self._maybe_spawn_slot(conn, "Slot B (codex)", "slot_b_active", CODEX_PROVIDERS, "_slot_b_thread")
+                spawned_a = self._maybe_spawn_slot(conn, "Slot A (agy)", "slot_a_active", self.agy_providers, "_slot_a_thread")
+                spawned_b = False if self.agy_only else self._maybe_spawn_slot(conn, "Slot B (codex)", "slot_b_active", CODEX_PROVIDERS, "_slot_b_thread")
                 if spawned_a or spawned_b:
                     did_tier1 = True
                 if self.dry_run:
@@ -844,7 +908,7 @@ class NeoAIWorker:
         if self.enable_props:
             job = fetch_idle_tier2_prop(conn)
         if job is None and self.enable_picks:
-            job = fetch_idle_tier3_pick(conn)
+            job = fetch_idle_tier3_pick(conn, agy_only=self.agy_only)
         if job is None:
             self.status_store.update(state="idle", backfill_active=None)
             return False
@@ -872,7 +936,9 @@ class NeoAIWorker:
     def run_forever(self) -> int:
         print(
             f"[neo-worker] Started opportunistic AI worker PID={os.getpid()} "
-            f"(Primary DB 127.0.0.1:{self.primary_port}, poll={self.poll_seconds}s, "
+            f"(SSH={self.ssh_host} -> 127.0.0.1:{self.remote_port} via local :{self.primary_port}, "
+            f"standalone={self.allow_standalone_primary}, agy_only={self.agy_only}, "
+            f"providers={self.agy_providers}, poll={self.poll_seconds}s, "
             f"props={self.enable_props}, picks={self.enable_picks})",
             flush=True,
         )
@@ -885,8 +951,9 @@ class NeoAIWorker:
 
                 did_backfill = False
                 try:
-                    self._maybe_spawn_slot(conn, "Slot A (agy)", "slot_a_active", AGY_PROVIDERS, "_slot_a_thread")
-                    self._maybe_spawn_slot(conn, "Slot B (codex)", "slot_b_active", CODEX_PROVIDERS, "_slot_b_thread")
+                    self._maybe_spawn_slot(conn, "Slot A (agy)", "slot_a_active", self.agy_providers, "_slot_a_thread")
+                    if not self.agy_only:
+                        self._maybe_spawn_slot(conn, "Slot B (codex)", "slot_b_active", CODEX_PROVIDERS, "_slot_b_thread")
 
                     if not self._slots_busy() and count_pending_tier1(conn) == 0:
                         did_backfill = self._run_idle_backfill_step(conn)
@@ -912,13 +979,19 @@ class NeoAIWorker:
             if t is not None and t.is_alive():
                 t.join(timeout=5.0)
 
-        # Reset any attempts still tracked as in-flight on shutdown so Mac Studio picks them up cleanly
+        # Reset any attempts still tracked as in-flight on shutdown so primary host picks them up cleanly
         if self.inflight.load_ids():
             try:
                 if self.tunnel.ensure_tunnel(wait_seconds=2.0):
-                    conn = open_verified_primary_connection(self.dsn)
+                    conn = open_verified_primary_connection(
+                        self.dsn,
+                        allow_standalone_primary=self.allow_standalone_primary,
+                    )
                     try:
-                        reset_ids = self.inflight.recover_inflight_attempts(conn)
+                        reset_ids = self.inflight.recover_inflight_attempts(
+                            conn,
+                            allow_standalone_primary=self.allow_standalone_primary,
+                        )
                         if reset_ids:
                             print(f"[neo-worker] Shutdown recovered in-flight attempt(s) to pending: {reset_ids}", flush=True)
                     finally:
@@ -945,7 +1018,7 @@ def _is_pid_running(pid: int) -> bool:
         return False
 
 
-def print_status(primary_port: int = DEFAULT_PRIMARY_PORT) -> int:
+def print_status(primary_port: int = DEFAULT_PRIMARY_PORT, allow_standalone_primary: bool = False) -> int:
     tunnel_up = is_tcp_port_open("127.0.0.1", primary_port, timeout=1.0)
     replica_up = is_tcp_port_open("127.0.0.1", 5432, timeout=1.0)
 
@@ -966,7 +1039,7 @@ def print_status(primary_port: int = DEFAULT_PRIMARY_PORT) -> int:
     pid = lock_pid or status_data.get("pid")
     alive = _is_pid_running(int(pid)) if pid else False
 
-    print("=== Neo AI Worker Status ===")
+    print("=== Betsy Remote AI Worker Status ===")
     print(f"Daemon Process: {'RUNNING (PID ' + str(pid) + ')' if alive else 'NOT RUNNING'}")
     if status_data:
         print(f"Worker State:   {status_data.get('state', 'unknown')} ({status_data.get('state_detail') or 'ok'})")
@@ -976,19 +1049,24 @@ def print_status(primary_port: int = DEFAULT_PRIMARY_PORT) -> int:
         print(f"Idle Backfill:  {status_data.get('backfill_active') or 'idle'}")
         print(f"Counters:       {status_data.get('counts') or {}}")
 
-    print(f"Tunnel 15432:   {'LISTENING' if tunnel_up else 'DOWN'}")
+    print(f"Tunnel {primary_port}:   {'LISTENING' if tunnel_up else 'DOWN'}")
     primary_dsn = f"dbname='sports' user='postgres' host='127.0.0.1' port='{int(primary_port)}'"
 
     conn = None
     source_label = ""
     if tunnel_up:
         try:
-            conn = open_verified_primary_connection(primary_dsn, connect_timeout=3)
-            source_label = f"Primary Publisher (127.0.0.1:{primary_port}, betsy_data_pub verified)"
+            conn = open_verified_primary_connection(
+                primary_dsn,
+                connect_timeout=3,
+                allow_standalone_primary=allow_standalone_primary,
+            )
+            mode_lbl = "standalone read-write primary verified" if allow_standalone_primary else "betsy_data_pub verified"
+            source_label = f"Primary DB (127.0.0.1:{primary_port}, {mode_lbl})"
         except Exception as exc:
             print(f"Primary DB:     ERROR ({exc})")
 
-    if conn is None and replica_up:
+    if conn is None and replica_up and not allow_standalone_primary:
         try:
             conn = psycopg2.connect("dbname='sports' user='postgres' host='127.0.0.1' port='5432'", connect_timeout=3)
             conn.autocommit = True
@@ -1023,7 +1101,7 @@ def print_status(primary_port: int = DEFAULT_PRIMARY_PORT) -> int:
         finally:
             conn.close()
     elif not tunnel_up:
-        print("Primary DB:     UNAVAILABLE (waiting for Mac Studio tunnel on Lightsail :15432)")
+        print(f"Primary DB:     UNAVAILABLE (waiting for SSH tunnel on 127.0.0.1:{primary_port})")
 
     return 0
 
@@ -1044,7 +1122,7 @@ def acquire_worker_lock(lock_path: Path = LOCK_PATH) -> Any:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Opportunistic Dual-Slot AI Inference Worker for MacBook Neo.")
+    parser = argparse.ArgumentParser(description="Opportunistic Remote AI Inference Worker (Mac Mini / MacBook Neo).")
     parser.add_argument("--status", action="store_true", help="Show tunnel, Primary DB, daemon, and queue status.")
     parser.add_argument("--once", action="store_true", help="Run one drain pass and exit.")
     parser.add_argument("--dry-run", action="store_true", help="Log candidate jobs without executing models.")
@@ -1052,12 +1130,20 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--no-picks", action="store_true", help="Disable Tier 3 idle game-pick backfill.")
     parser.add_argument("--poll-seconds", type=float, default=2.5, help="Polling interval in seconds (default: 2.5).")
     parser.add_argument("--primary-port", type=int, default=DEFAULT_PRIMARY_PORT, help="Local tunnel port for Primary DB (default: 15432).")
+    parser.add_argument("--remote-port", type=int, default=None, help="Remote PostgreSQL port on SSH host (default: 5432 in --standalone-primary mode, else --primary-port).")
+    parser.add_argument("--ssh-host", type=str, default=os.environ.get("BETSY_WORKER_SSH_HOST", "betsy"), help="SSH target host/alias (default: $BETSY_WORKER_SSH_HOST or 'betsy').")
+    parser.add_argument("--ssh-key", type=str, default=os.environ.get("BETSY_WORKER_SSH_KEY", ""), help="Optional dedicated SSH private key path for the tunnel.")
+    parser.add_argument("--standalone-primary", action="store_true", default=os.environ.get("BETSY_WORKER_STANDALONE_PRIMARY", "").strip().lower() in ("1", "true", "yes"), help="Connect to standalone Azure VM read-write primary Postgres (:5432) without requiring betsy_data_pub.")
+    parser.add_argument("--agy-only", action="store_true", default=os.environ.get("BETSY_WORKER_AGY_ONLY", "").strip().lower() in ("1", "true", "yes"), help="Run ONLY agy providers (gemini, gpt_oss) and disable Codex slot.")
     args = parser.parse_args(argv)
 
     dsn = setup_environment(primary_port=args.primary_port)
 
     if args.status:
-        return print_status(primary_port=args.primary_port)
+        return print_status(
+            primary_port=args.primary_port,
+            allow_standalone_primary=args.standalone_primary,
+        )
 
     lock_fd = acquire_worker_lock()
     if lock_fd is None:
@@ -1071,6 +1157,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         enable_props=not args.no_props,
         enable_picks=not args.no_picks,
         dry_run=args.dry_run,
+        ssh_host=args.ssh_host,
+        remote_port=args.remote_port,
+        ssh_key=args.ssh_key or None,
+        allow_standalone_primary=args.standalone_primary,
+        agy_only=args.agy_only,
     )
 
     def _handle_signal(signum: int, _frame: Any) -> None:

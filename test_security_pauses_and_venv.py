@@ -149,6 +149,63 @@ class SecurityPausesAndVenvTests(unittest.TestCase):
         self.assertEqual(analysis_mod.PROVIDERS["gemini"]["script"], "gemini3-free-v2.sh")
         self.assertEqual(analysis_mod.PROVIDERS["gpt_oss"]["script"], "gpt-oss-120b-v2.sh")
 
+    def test_mac_mini_standalone_agy_worker_flags(self):
+        sys.modules.setdefault("psycopg2", MagicMock())
+        import neo_ai_worker as nw
+
+        class _Cur:
+            def __init__(self, row):
+                self._row = row
+                self.sql = ""
+            def execute(self, sql, params=None):
+                self.sql = sql
+            def fetchone(self):
+                return self._row
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        class _Conn:
+            def __init__(self, row):
+                self._cur = _Cur(row)
+                self.autocommit = False
+                self.closed = False
+            def cursor(self):
+                return self._cur
+            def close(self):
+                self.closed = True
+
+        ok_conn = _Conn((True,))
+        res_conn = nw.open_verified_primary_connection(
+            "dbname='sports' user='postgres' host='127.0.0.1' port='15432'",
+            connect_fn=lambda *_a, **_kw: ok_conn,
+            allow_standalone_primary=True,
+        )
+        self.assertIs(res_conn, ok_conn)
+        self.assertIn("pg_is_in_recovery", ok_conn._cur.sql)
+
+        bad_conn = _Conn((False,))
+        with self.assertRaises(nw.PrimaryDBVerificationError):
+            nw.open_verified_primary_connection(
+                "dbname='sports' user='postgres' host='127.0.0.1' port='15432'",
+                connect_fn=lambda *_a, **_kw: bad_conn,
+                allow_standalone_primary=True,
+            )
+        self.assertTrue(bad_conn.closed)
+
+        w = nw.NeoAIWorker(
+            dsn="dbname='sports' user='postgres' host='127.0.0.1' port='15432'",
+            ssh_host="ubuntu@1.2.3.4",
+            ssh_key="~/.ssh/id_ed25519_betsy_agy_tunnel",
+            allow_standalone_primary=True,
+            agy_only=True,
+        )
+        self.assertEqual(w.remote_port, 5432)
+        self.assertEqual(w.agy_providers, ("gemini", "gpt_oss"))
+        self.assertFalse(w.enable_props)
+        self.assertTrue(w.agy_only)
+
 
 if __name__ == "__main__":
     unittest.main()
