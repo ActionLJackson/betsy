@@ -222,10 +222,12 @@ def _get_playwright_tunnel_sshd_pids() -> set:
 
 def kick_off_ssh_sessions(dry_run: bool = False, preserve_playwright_tunnel: bool = True):
     """
-    Terminates active client SSH sessions (`sshd` child processes where ppid != 1)
-    while preserving the root `sshd` listener daemon (ppid == 1), any ancestor of this script,
-    and (unless rebooting) any sshd reverse-tunnel session forwarding ports 8931/8932.
+    Terminates active client SSH sessions ONLY when BETSY_KICK_SSH_ON_UPGRADE=1 is explicitly set.
+    Disabled by default so scheduled or manual maintenance never disconnects active admin SSH sessions.
     """
+    if os.environ.get("BETSY_KICK_SSH_ON_UPGRADE", "0").strip() != "1":
+        log("Skipping SSH session disconnect (BETSY_KICK_SSH_ON_UPGRADE!=1).")
+        return
     ancestors = _get_ancestor_pids()
     tunnel_pids = _get_playwright_tunnel_sshd_pids() if preserve_playwright_tunnel else set()
     ssh_pids = []
