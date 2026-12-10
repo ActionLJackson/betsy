@@ -967,6 +967,12 @@ def get_credentials_and_env_health() -> dict:
     if not is_web_replica:
         required_groups.extend([
             (
+                "pikkit_session_id",
+                ("PIKKIT_SESSION_ID",),
+                "warning",
+                "PIKKIT_SESSION_ID (required for Pikkit splits ingestion)",
+            ),
+            (
                 "openai_api_key",
                 ("OPENAI_API_KEY",),
                 "warning",
