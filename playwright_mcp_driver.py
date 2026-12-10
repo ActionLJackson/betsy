@@ -1389,7 +1389,10 @@ def ensure_local_playwright_8933(restart: bool = False) -> bool:
                 check=False,
             )
             if svc_res.returncode == 0:
-                return True
+                for _ in range(30):
+                    if is_playwright_mcp_available(port=8933, mcp_url="http://127.0.0.1:8933/mcp", timeout=2.0):
+                        return True
+                    time.sleep(0.5)
     except Exception:
         pass
 

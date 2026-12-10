@@ -510,8 +510,13 @@ def fetch_matches(url, timeout):
         headers={"User-Agent": "Mozilla/5.0 (Betsy betting-splits monitor)"},
     )
     with urllib.request.urlopen(request, timeout=timeout) as response:
-        payload = json.loads(response.read().decode("utf-8"))
-    return payload.get("data") or []
+        raw_text = response.read().decode("utf-8", errors="ignore").strip()
+    if not raw_text or raw_text[0] not in ("{", "["):
+        return []
+    payload = json.loads(raw_text)
+    if isinstance(payload, list):
+        return payload
+    return (payload.get("data") if isinstance(payload, dict) else None) or []
 
 
 def save_response_gz(values):

@@ -10,6 +10,13 @@
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="${REPO_DIR:-$SCRIPT_DIR}"
+for _extra_bin in "$HOME"/.nvm/versions/node/*/bin "$HOME/.volta/bin" "$HOME/.local/bin" "/usr/local/bin" "/snap/bin"; do
+  if [ -d "$_extra_bin" ]; then
+    PATH="${_extra_bin}:${PATH}"
+  fi
+done
+export PATH
+
 PORT="${PLAYWRIGHT_LINUX_PORT:-8933}"
 LOG_FILE="/tmp/playwright_mcp_${PORT}.log"
 FLAVOR_STATE_FILE="/tmp/playwright_browser_flavor_${PORT}.txt"

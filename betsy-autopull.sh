@@ -127,6 +127,7 @@ while true; do
             fi
 
             if git reset --hard "origin/$BRANCH"; then
+                chmod 600 "$REPO_DIR/.env" "$REPO_DIR/.env.local" "$REPO_DIR/env.txt" 2>/dev/null || true
                 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Working copy updated to $(git rev-parse --short HEAD)."
 
                 if [ "$REQ_CHANGED" -eq 1 ] && [ -x "$VENV_PIP" ]; then

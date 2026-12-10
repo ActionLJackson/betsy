@@ -213,10 +213,29 @@ case "$MODE" in
     echo "=========================================================================="
     ;;
 
+  --install-agy)
+    echo "🚀 Installing Google Antigravity CLI (agy) for ${TARGET_USER}..."
+    run_as_target_user bash -c 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
+    if [[ -x "${TARGET_HOME}/.local/bin/agy" ]]; then
+      sudo ln -sfn "${TARGET_HOME}/.local/bin/agy" /usr/local/bin/agy
+      echo "✅ Installed agy CLI: $(/usr/local/bin/agy --version 2>/dev/null || echo "${TARGET_HOME}/.local/bin/agy")"
+      echo "👉 Run 'agy' once in your SSH session to complete the remote SSH OAuth browser URL sign-in."
+    fi
+    exit 0
+    ;;
+
   --finish-login)
     ensure_packages
     ensure_persistent_profile_symlink
     ensure_xvfb_service
+
+    if [[ ! -x "${TARGET_HOME}/.local/bin/agy" && ! -x /usr/local/bin/agy ]]; then
+      echo "🚀 Installing Google Antigravity CLI (agy) for ${TARGET_USER}..."
+      run_as_target_user bash -c 'curl -fsSL https://antigravity.google/cli/install.sh | bash' || true
+    fi
+    if [[ -x "${TARGET_HOME}/.local/bin/agy" ]]; then
+      sudo ln -sfn "${TARGET_HOME}/.local/bin/agy" /usr/local/bin/agy
+    fi
 
     echo "💾 Gracefully closing interactive Chrome window to flush cookies & localStorage..."
     sudo pkill -TERM -f "google-chrome" 2>/dev/null || true
@@ -231,15 +250,25 @@ case "$MODE" in
     echo "🧹 Stopping any stale Playwright MCP processes on port ${MCP_PORT}..."
     stop_all_playwright_on_port
 
-    echo "⚙️ Configuring standalone .env settings (PLAYWRIGHT_PORT=${MCP_PORT}, PLAYWRIGHT_BROWSER=chrome, DISABLE_VSIN_BACKGROUND_CRON=0)..."
+    echo "⚙️ Configuring standalone .env settings & locking down file permissions (0600)..."
     set_env_var "DISABLE_VSIN_BACKGROUND_CRON" "0"
     set_env_var "PLAYWRIGHT_PORT" "${MCP_PORT}"
     set_env_var "PLAYWRIGHT_MCP_PORT" "${MCP_PORT}"
     set_env_var "PLAYWRIGHT_BROWSER" "chrome"
+    if ! grep -qE '^[[:space:]]*DJANGO_SECRET_KEY=[^[:space:]]+' "${REPO_DIR}/.env" 2>/dev/null; then
+      NEW_DJ_SECRET="$("$PYTHON_BIN" -c 'import secrets; print(secrets.token_urlsafe(48))')"
+      set_env_var "DJANGO_SECRET_KEY" "${NEW_DJ_SECRET}"
+      echo "🔐 Generated and saved cryptographic DJANGO_SECRET_KEY in .env."
+    fi
+    sudo chmod 600 "${REPO_DIR}/.env" "${REPO_DIR}/.env.local" "${REPO_DIR}/env.txt" 2>/dev/null || true
     run_as_target_user bash -c "echo chrome > '/tmp/playwright_browser_flavor_${MCP_PORT}.txt'"
 
     echo "🔍 Pre-scanning flushed Chrome profile storage for PIKKIT_SESSION_ID (Selenium-free)..."
     run_as_target_user "$PYTHON_BIN" "${REPO_DIR}/refresh_pikkit_session.py" --force --profile-dir "$PERSISTENT_PROFILE" || true
+
+    NPX_PATH="$(run_as_target_user bash -lc 'command -v npx' 2>/dev/null || command -v npx || echo '/usr/bin/npx')"
+    NPX_BIN_DIR="$(dirname "$NPX_PATH")"
+    SERVICE_PATH="${NPX_BIN_DIR}:${TARGET_HOME}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
 
     echo "🚀 Enabling persistent systemd service betsy-playwright.service (non-headless Chrome on :1, port ${MCP_PORT})..."
     sudo tee /etc/systemd/system/betsy-playwright.service >/dev/null << EOF
@@ -253,7 +282,7 @@ Type=simple
 User=${TARGET_USER}
 WorkingDirectory=${REPO_DIR}
 Environment=HOME=${TARGET_HOME}
-Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PATH=${SERVICE_PATH}
 Environment=DISPLAY=:1
 Environment=PLAYWRIGHT_LINUX_PORT=${MCP_PORT}
 Environment=PLAYWRIGHT_BROWSER=chrome
@@ -355,12 +384,13 @@ PY
     echo "🔄 Restarting betsy-web so standalone 15-min scheduler picks up new cookies & PIKKIT_SESSION_ID..."
     sudo systemctl restart betsy-web || true
     echo ""
-    echo "🎉 Standalone non-headless Chrome (port ${MCP_PORT}), VSiN cookies, and Pikkit session setup complete!"
+    echo "🎉 Standalone non-headless Chrome (port ${MCP_PORT}), VSiN cookies, Pikkit session, and agy CLI setup complete!"
     echo "   (Temporary VNC ports 5901/6080 are CLOSED. Re-open anytime with: $0 --login-mode)"
+    echo "   (If you haven't signed into agy yet, run: agy )"
     ;;
 
   *)
-    echo "Usage: $0 [--login-mode | --finish-login | --stop-vnc]" >&2
+    echo "Usage: $0 [--login-mode | --finish-login | --install-agy | --stop-vnc]" >&2
     exit 1
     ;;
 esac

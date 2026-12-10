@@ -120,7 +120,7 @@ def cleanup_orphaned_chrome_sessions(max_age_seconds=3600, orphan_age_seconds=30
             if "betsy_watchdog" in args or comm.startswith("python") or comm in ("bash", "sh", "zsh", "grep"):
                 continue
             # Protect active Playwright MCP (8933) browser session and its child workers
-            if any(tok in args for tok in ("--remote-debugging-pipe", "/tmp/chrome-profile", "/tmp/chromium-profile", "/tmp/firefox-profile", "/tmp/webkit-profile", "ms-playwright")):
+            if any(tok in args for tok in ("--remote-debugging-pipe", "betsy-chrome-profile", "/tmp/chrome-profile", "/tmp/chromium-profile", "/tmp/firefox-profile", "/tmp/webkit-profile", "ms-playwright")):
                 continue
             if ppid == 1 and etimes >= orphan_age_seconds:
                 chrome_procs[pid] = {
@@ -803,6 +803,8 @@ def get_cron_and_log_metrics():
                     except Exception:
                         pass
         svc_list = ["betsy-web", "betsy-tunnel"] if is_web_replica else ["betsy-web", "betsy-autopull", "betsy-tunnel", "betsy-slack-listener"]
+        if not is_web_replica and os.path.isfile("/etc/systemd/system/betsy-playwright.service"):
+            svc_list.insert(2, "betsy-playwright")
         if is_web_replica and os.path.isfile("/etc/systemd/system/betsy-autopull.service"):
             svc_list.insert(1, "betsy-autopull")
         for svc in svc_list:
@@ -857,12 +859,15 @@ def get_cron_and_log_metrics():
         except Exception:
             pass
 
-    # 3. Check journalctl for betsy-web & betsy-autopull failures in last 16m
+    # 3. Check journalctl for betsy-web, betsy-autopull & betsy-playwright failures in last 16m
     if shutil.which("journalctl"):
-        for unit_name, target_list, seen_set in (
+        journal_targets = [
             ("betsy-web", data["web_errors"], seen_web_sigs),
             ("betsy-autopull", data["cron_errors"], seen_cron_sigs),
-        ):
+        ]
+        if os.path.isfile("/etc/systemd/system/betsy-playwright.service"):
+            journal_targets.append(("betsy-playwright", data["cron_errors"], seen_cron_sigs))
+        for unit_name, target_list, seen_set in journal_targets:
             try:
                 out = subprocess.check_output(
                     ["journalctl", "-u", unit_name, "--since", "16 minutes ago", "--no-pager"],
@@ -905,6 +910,12 @@ def get_credentials_and_env_health() -> dict:
             try:
                 mode = os.stat(fpath).st_mode & 0o777
                 if mode & 0o077:
+                    try:
+                        os.chmod(fpath, 0o600)
+                        mode = os.stat(fpath).st_mode & 0o777
+                    except Exception:
+                        pass
+                if mode & 0o077:
                     insecure_perm_files.append(f"{fname} ({oct(mode)})")
             except Exception:
                 pass
@@ -925,6 +936,14 @@ def get_credentials_and_env_health() -> dict:
                         present_keys.add(k)
         except Exception:
             pass
+
+    if (
+        shutil.which("agy")
+        or os.path.isfile(os.path.expanduser("~/.local/bin/agy"))
+        or os.path.isfile("/usr/local/bin/agy")
+        or os.path.isfile("/home/ubuntu/.local/bin/agy")
+    ):
+        present_keys.add("AGY_CLI_INSTALLED")
 
     is_web_replica = _is_web_replica_browser_disabled()
 
@@ -980,9 +999,9 @@ def get_credentials_and_env_health() -> dict:
             ),
             (
                 "gemini_api_key",
-                ("GEMINI_API_KEY", "GEMINI_API_KEY2", "GOOGLE_API_KEY"),
+                ("GEMINI_API_KEY", "GEMINI_API_KEY2", "GOOGLE_API_KEY", "AGY_CLI_INSTALLED"),
                 "warning",
-                "GEMINI_API_KEY / GOOGLE_API_KEY",
+                "GEMINI_API_KEY / GOOGLE_API_KEY (or Antigravity CLI `agy`)",
             ),
             (
                 "sharpapi_key",
@@ -1075,7 +1094,11 @@ def get_process_and_cluster_health(pg):
        `lightsail_overnight_backfill`) in `sports.source_feed_status`.
     """
     info = {
-        "host_role": "mac_studio_primary" if sys.platform == "darwin" else "lightsail_web_replica",
+        "host_role": (
+            "mac_studio_primary"
+            if sys.platform == "darwin"
+            else ("lightsail_web_replica" if _is_web_replica_browser_disabled() else "linux_standalone_primary")
+        ),
         "duplicate_processes": {},
         "orphaned_monitors": [],
         "split_brain_detected": False,
