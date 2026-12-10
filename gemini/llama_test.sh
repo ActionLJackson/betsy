@@ -1,3 +1,8 @@
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/betsy_venv_python.sh"
+if [ "${ALLOW_OLLAMA:-0}" != "1" ] && [ "${OLLAMA_PAUSED:-1}" != "0" ]; then
+  echo "PAUSED: Local Ollama script is paused (security hold). Set ALLOW_OLLAMA=1 to re-enable." >&2
+  exit 42
+fi
 
 GAME=$1
 GAME_ID=$2
@@ -20,7 +25,7 @@ MODEL_ID="llama-3.3-70b-versatile"
 #ENERATE_CONTENT_API="streamGenerateContent"
 
 #export GROQ_API_KEY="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"
-python3 run_ollama.py "$MODEL_ID" "$TEXT"
+"$PYTHON_BIN" run_ollama.py "$MODEL_ID" "$TEXT"
 
 # Export the response as an environment variable if needed
 export API_RESPONSE="$response"

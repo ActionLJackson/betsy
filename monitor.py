@@ -99,7 +99,7 @@ print("init picks...\n")
 call([sys.executable, "monitor_dk_init_picks_ai.py", "print"])
 print("monitor_sides\n")
 
-call(["python3", "monitor_sides.py", print_param])
+call([sys.executable, "monitor_sides.py", print_param])
 #call(["./monitor_dk_init.py",print_param])
 #call(["./monitor_dk_insert.py"])
 # print("monitor_total\n")

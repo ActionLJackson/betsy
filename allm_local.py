@@ -19,6 +19,12 @@ import glob
 import json
 import argparse
 
+from venv_python import is_allm_paused
+
+if is_allm_paused():
+    print("[allm_local] PAUSED: Local AnythingLLM queries are paused (security hold). Set ALLOW_ALLM=1 to re-enable.", file=sys.stderr)
+    sys.exit(42)
+
 from openai import OpenAI
 
 # ---------------------------------------------------------------------------

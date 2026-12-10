@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/betsy_venv_python.sh"
 # Read arguments
 PICKS_FILE=$1
 if [ -z "$PICKS_FILE" ]; then
@@ -67,7 +68,7 @@ Extract mainly the 1+ unit plays (sides, totals, period bets, player props, and 
 2. The Pikkit NHL Per-Slip Player & Game Prop Data provided for each matchup (Over Slips vs Under Slips, Total Tracked Slips, Over %, Top Side, and Over/Under Odds).
 It should ONLY look at the NHL game splits and Pikkit NHL prop slip data provided (do NOT reference other sports or Pregame data). Take the game splits seriously when there is a meaningful divergence/gap (e.g. >=15-20% gap between cash/handle and tickets) or strong line movement, and use the Pikkit per-slip prop breakdown to evaluate public crowd concentration vs contrarian value on player props, point parlays, and period totals. Also check general sentiment using trusted NHL handicapping sources and latest injury/goalie news."
 
-"${PYTHON_BIN:-python3}" openai-business.py "$FULL_PROMPT"
+"$PYTHON_BIN" openai-business.py "$FULL_PROMPT"
 
 cp -f answer_approval.html jd_approval.md
 MODEL_USED="${OPENAI_MODEL:-gpt-6-1-astra}"
@@ -81,10 +82,10 @@ perl -i -pe "print \"*== OpenAI (${MODEL_USED}): JD's pick analysis ===*\n\" if 
 export API_RESPONSE=$(cat jd_approval.md)
 cp -f jd_approval.md raw_response_jd.txt
 mkdir -p ~/tmp/responses
-python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_jd.txt 2>/dev/null || rm -f raw_response_*.txt
+"$PYTHON_BIN" "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_jd.txt 2>/dev/null || rm -f raw_response_*.txt
 
 echo "$FULL_PROMPT" > full_prompt_jd.md
-python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_jd.md 2>/dev/null || rm -f full_prompt_jd.md
+"$PYTHON_BIN" "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_jd.md 2>/dev/null || rm -f full_prompt_jd.md
 
 export API_RESPONSE=$(cat jd_approval.md)
 echo "=== OpenAI JD Analysis ==="
@@ -93,9 +94,9 @@ echo "$API_RESPONSE"
 if [ "${SKIP_SLACK:-0}" != "1" ]; then
     export SLACK_API_TOKEN="xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYXJ"
     if [ -n "$MESSAGE_ID" ]; then
-        "${PYTHON_BIN:-python3}" ../post_slack.py --reply-to "$MESSAGE_ID" "$API_RESPONSE" "$CHANNEL"
-        "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "ai-service-plays"
+        "$PYTHON_BIN" ../post_slack.py --reply-to "$MESSAGE_ID" "$API_RESPONSE" "$CHANNEL"
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE" "ai-service-plays"
     else
-        "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "$CHANNEL"
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE" "$CHANNEL"
     fi
 fi

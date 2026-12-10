@@ -791,7 +791,11 @@ def get_cron_and_log_metrics():
                             is_web_replica = True
                     except Exception:
                         pass
-        svc_list = ["betsy-web", "betsy-tunnel"] if is_web_replica else ["betsy-web", "betsy-autopull", "betsy-tunnel", "betsy-slack-listener"]
+        from venv_python import is_cloudflare_paused
+        cf_paused = is_cloudflare_paused()
+        svc_list = ["betsy-web"] if is_web_replica else ["betsy-web", "betsy-autopull", "betsy-slack-listener"]
+        if not cf_paused:
+            svc_list.append("betsy-tunnel")
         if is_web_replica and os.path.isfile("/etc/systemd/system/betsy-autopull.service"):
             svc_list.insert(1, "betsy-autopull")
         for svc in svc_list:
@@ -809,9 +813,12 @@ def get_cron_and_log_metrics():
                 data["services"][svc] = "unknown"
     elif sys.platform == "darwin" and shutil.which("launchctl"):
         try:
+            from venv_python import is_cloudflare_paused
             l_out = subprocess.check_output(["launchctl", "list"], text=True, timeout=3)
             la_dir = os.path.expanduser("~/Library/LaunchAgents")
-            mac_labels = ["com.betsy.playwright", "com.betsy.web", "com.betsy.db-tunnel"]
+            mac_labels = ["com.betsy.playwright", "com.betsy.web"]
+            if not is_cloudflare_paused():
+                mac_labels.append("com.betsy.db-tunnel")
             if os.path.isfile(os.path.join(la_dir, "com.betsy.slack-listener.plist")):
                 mac_labels.append("com.betsy.slack-listener")
             for label in mac_labels:

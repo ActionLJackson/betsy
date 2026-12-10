@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/betsy_venv_python.sh"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -199,11 +200,11 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   export API_RESPONSE=$(cat jd_approval.md)
   echo "Posting JD Gemini analysis to Slack #${CHANNEL} (score: $SCORE)..."
   if [ -n "$MESSAGE_ID" ]; then
-      "${PYTHON_BIN:-python3}" ../post_slack.py --reply-to "$MESSAGE_ID" --slack-provider gemini "$API_RESPONSE" "$CHANNEL"
-      "${PYTHON_BIN:-python3}" ../post_slack.py --slack-provider gemini "$API_RESPONSE" "ai-service-plays"
+      "$PYTHON_BIN" ../post_slack.py --reply-to "$MESSAGE_ID" --slack-provider gemini "$API_RESPONSE" "$CHANNEL"
+      "$PYTHON_BIN" ../post_slack.py --slack-provider gemini "$API_RESPONSE" "ai-service-plays"
   else
-      "${PYTHON_BIN:-python3}" ../post_slack.py --slack-provider gemini "$API_RESPONSE" "$CHANNEL"
-      "${PYTHON_BIN:-python3}" ../post_slack.py --slack-provider gemini "$API_RESPONSE" "ai-service-plays"
+      "$PYTHON_BIN" ../post_slack.py --slack-provider gemini "$API_RESPONSE" "$CHANNEL"
+      "$PYTHON_BIN" ../post_slack.py --slack-provider gemini "$API_RESPONSE" "ai-service-plays"
   fi
   cp -f jd_approval.md ../
 else

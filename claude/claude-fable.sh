@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/betsy_venv_python.sh"
 
 GAME=$1
 GAME_ID=$2
@@ -28,7 +29,7 @@ CLAUDE_SYSTEM_PROMPT="You are running inside Slack automation. Produce the final
 rm -f answer_approval.html approval.md
 
 # Run the python wrapper script which handles the Claude CLI invocation and robust parsing
-python3 claude-fable.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
+"$PYTHON_BIN" claude-fable.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 
 if [ -f answer_approval.html ] || [ -f approval.md ]; then
   if [ -f answer_approval.html ] && [ ! -f approval.md ]; then
@@ -38,12 +39,12 @@ if [ -f answer_approval.html ] || [ -f approval.md ]; then
   perl -i -pe "print \"*== Claude Opus 5.5 $GAME ===*\n\" if $. == 1" approval.md
   cp -f approval.md raw_response_${GAME_ID}.claude.txt
   mkdir -p ~/tmp/responses
-  python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
+  "$PYTHON_BIN" "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
 
   echo "$FULL_PROMPT" > full_prompt_$GAME_ID.md
-  python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_$GAME_ID.md 2>/dev/null || rm -f full_prompt_$GAME_ID.md
+  "$PYTHON_BIN" "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_$GAME_ID.md 2>/dev/null || rm -f full_prompt_$GAME_ID.md
 
-  SCORE=$(python3 -c "import re; t=open('approval.md').read(); m=re.search(r'(?:confidence|rating|score)\s*:?\s*(\d+(?:\.\d+)?)\s*/\s*10', t, re.I) or re.search(r'\b(\d+(?:\.\d+)?)\s*/\s*10\b', t); print(m.group(1) if m else '')" 2>/dev/null)
+  SCORE=$("$PYTHON_BIN" -c "import re; t=open('approval.md').read(); m=re.search(r'(?:confidence|rating|score)\s*:?\s*(\d+(?:\.\d+)?)\s*/\s*10', t, re.I) or re.search(r'\b(\d+(?:\.\d+)?)\s*/\s*10\b', t); print(m.group(1) if m else '')" 2>/dev/null)
   if [ -z "$SCORE" ]; then
       if grep -q "MAD_GOOD_BET" approval.md; then
           SCORE=8
@@ -58,9 +59,9 @@ if [ -f answer_approval.html ] || [ -f approval.md ]; then
   if [ "${SKIP_SLACK:-0}" != "1" ]; then
     echo "printing to slack (score: $SCORE): $API_RESPONSE"
     if [ -n "$MESSAGE_ID" ]; then
-        python3 ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-claude --slack-provider claude
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-claude --slack-provider claude
     else
-        python3 ../post_slack.py "$API_RESPONSE" --slack-provider claude
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE" --slack-provider claude
     fi
   fi
   [ -f approval.md ] && cp -f approval.md ../ 2>/dev/null || true

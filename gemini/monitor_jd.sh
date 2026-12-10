@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/betsy_venv_python.sh"
 
 GAME=$1
 
@@ -12,7 +13,7 @@ FULL_PROMPT="Navigate to https://vsin.com/nhl/ and check if the newest blog post
 Please extract all 1 unit or higher plays and check your best sources to see if they are good +EV plays.  please share them in the output. If you find the article is not published yet, please output NO_UPDATES_YET."
 
 # Use test6.py (Selenium → Gemini web UI) to generate the response
-python3 ./test6.py "$GEMINI_URL" "approval.html" "$FULL_PROMPT" "9222" "$DRIVE_FILES"
+"$PYTHON_BIN" ./test6.py "$GEMINI_URL" "approval.html" "$FULL_PROMPT" "9222" "$DRIVE_FILES"
 
 # test6.py writes the answer to answer_approval.html — use that as approval.md
 cp -f answer_approval.html approval.md

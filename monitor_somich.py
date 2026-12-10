@@ -120,10 +120,14 @@ def extract_picks(driver, include_commentary):
     return "\n\n".join(content_output)
 
 def post_to_slack(message, channel="horse-racing"):
-    res = subprocess.run(["./post_slack.py", message, channel])
+    from venv_python import resolve_venv_python
+    repo_dir = os.path.dirname(os.path.realpath(__file__))
+    py_bin = resolve_venv_python(repo_dir)
+    post_slack_py = os.path.join(repo_dir, "post_slack.py")
+    res = subprocess.run([py_bin, post_slack_py, message, channel], cwd=repo_dir)
     if res.returncode != 0:
         print(f"Failed to post to channel {channel}. Falling back to ai-service-plays...", file=sys.stderr)
-        subprocess.run(["./post_slack.py", message, "ai-service-plays"])
+        subprocess.run([py_bin, post_slack_py, message, "ai-service-plays"], cwd=repo_dir)
     return True
 
 def main():
@@ -161,11 +165,16 @@ def main():
         picks_data = extract_picks(driver, args.commentary)
         
         if picks_data:
+            from venv_python import ensure_venv_env, resolve_venv_python
+            repo_dir = os.path.dirname(os.path.realpath(__file__))
+            py_bin = resolve_venv_python(repo_dir)
+            venv_env = ensure_venv_env(os.environ, repo_dir=repo_dir)
+
             # Write picks to gemini/ so mdconvert can find them
-            somich_picks_path = os.path.join("gemini", "somich_picks.html")
+            somich_picks_path = os.path.join(repo_dir, "gemini", "somich_picks.html")
             with open(somich_picks_path, "w", encoding="utf-8") as f:
                 f.write(picks_data)
-            subprocess.call(["./mdconvert.py", somich_picks_path])
+            subprocess.call([py_bin, os.path.join(repo_dir, "mdconvert.py"), somich_picks_path], cwd=repo_dir, env=venv_env)
 
             post_to_slack(picks_data, "horse-racing")
             
@@ -185,8 +194,10 @@ def main():
                             message_id = parts[1]
                     break
 
-            subprocess.run(["bash", "openai-somich.sh", "somich_picks.md", message_id], cwd="gemini/")
-            subprocess.run(["python3", "gemini-somich-deep-research.py", somich_picks_path, message_id], cwd="gemini/")
+            somich_md_path = os.path.join(repo_dir, "gemini", "somich_picks.md")
+            msg_id_arg = str(message_id) if message_id else ""
+            subprocess.run(["bash", "openai-somich.sh", somich_md_path, msg_id_arg], cwd=os.path.join(repo_dir, "openai"), env=venv_env)
+            subprocess.run([py_bin, "gemini-somich-deep-research.py", somich_picks_path, msg_id_arg], cwd=os.path.join(repo_dir, "gemini"), env=venv_env)
 
             last_url = current_url
             with open(args.last_blog, 'wb') as f:

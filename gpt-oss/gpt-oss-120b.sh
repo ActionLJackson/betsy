@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/betsy_venv_python.sh"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}"
@@ -21,7 +22,7 @@ else
   if [ -n "$SNAPSHOT_FILE" ] && [ -f "$SNAPSHOT_FILE" ]; then
     LOCAL_FILES+=("$SNAPSHOT_FILE")
   else
-    python3 -c "
+    "$PYTHON_BIN" -c "
 import sys, psycopg2, os
 sys.path.insert(0, '${SCRIPT_DIR}/..')
 os.chdir('${SCRIPT_DIR}/..')
@@ -50,7 +51,7 @@ fi
 
 rm -f answer_approval.html approval.md ../approval.md last_model_used.txt
 
-python3 gpt-oss-120b.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
+"$PYTHON_BIN" gpt-oss-120b.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 
 if [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md
@@ -63,10 +64,10 @@ if [ -f answer_approval.html ]; then
   fi
   cp -f approval.md raw_response_${GAME_ID}.gpt_oss.txt
   mkdir -p ~/tmp/responses
-  python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
+  "$PYTHON_BIN" "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
 
   echo "$FULL_PROMPT" > full_prompt_$GAME_ID.md
-  python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_$GAME_ID.md 2>/dev/null || rm -f full_prompt_$GAME_ID.md
+  "$PYTHON_BIN" "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_$GAME_ID.md 2>/dev/null || rm -f full_prompt_$GAME_ID.md
 
   SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' approval.md | head -1 | sed 's/\/.*//' | tr -d ' ')
   if [ -z "$SCORE" ]; then
@@ -83,9 +84,9 @@ if [ -f answer_approval.html ]; then
   if [ "${SKIP_SLACK:-0}" != "1" ]; then
     echo "printing to slack (score: $SCORE): $API_RESPONSE"
     if [ -n "$MESSAGE_ID" ]; then
-        python3 ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gpt-oss --slack-provider gpt_oss
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gpt-oss --slack-provider gpt_oss
     else
-        python3 ../post_slack.py "$API_RESPONSE" --score "$SCORE" --update-score-db-gpt-oss --slack-provider gpt_oss
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE" --score "$SCORE" --update-score-db-gpt-oss --slack-provider gpt_oss
     fi
   fi
   cp -f approval.md ../

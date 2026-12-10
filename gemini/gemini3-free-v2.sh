@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/betsy_venv_python.sh"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -61,7 +62,7 @@ else
   if [ -n "$SNAPSHOT_FILE" ] && [ -f "$SNAPSHOT_FILE" ]; then
     LOCAL_FILES+=("$SNAPSHOT_FILE")
   else
-    python3 -c "
+    "$PYTHON_BIN" -c "
 import os, sys, psycopg2
 sys.path.insert(0, '${REPO_DIR}')
 from fundamental_knn_helper import generate_game_fundamental_knn_context
@@ -137,7 +138,7 @@ if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
     COMBINED_PROMPT="Target Selection: $GAME"$'\n\n'"$FULL_PROMPT"$'\n\n'"Here is the splits-free fundamental & blinded-KNN context data:"
     for f in "${LOCAL_FILES[@]}"; do
       if [ -f "$f" ]; then
-        SANITIZED_CONTENT=$(python3 -c "
+        SANITIZED_CONTENT=$("$PYTHON_BIN" -c "
 import sys
 sys.path.insert(0, '${REPO_DIR}')
 from pathlib import Path
@@ -191,7 +192,7 @@ print(sanitize_context_text_for_v2(Path('''$f''').read_text(encoding='utf-8', er
   run_with_timeout $((AGY_PRIMARY_TIMEOUT + 15)) "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$AGY_MODEL" "${PRIMARY_EFFORT_ARGS[@]}" --output-format json --print-timeout="${AGY_PRIMARY_TIMEOUT}s" --dangerously-skip-permissions > agy_raw_out.json
   python_exit=$?
   if [ $python_exit -eq 0 ] && [ -s agy_raw_out.json ]; then
-    "${PYTHON_BIN:-python3}" "${REPO_DIR}/web_search_lake.py" --extract-agy-json agy_raw_out.json --out-text answer_approval.html --out-cid last_conversation_id.txt --provider gemini
+    "$PYTHON_BIN" "${REPO_DIR}/web_search_lake.py" --extract-agy-json agy_raw_out.json --out-text answer_approval.html --out-cid last_conversation_id.txt --provider gemini
     python_exit=$?
   fi
   rm -f agy_raw_out.json
@@ -209,7 +210,7 @@ print(sanitize_context_text_for_v2(Path('''$f''').read_text(encoding='utf-8', er
         run_with_timeout $((AGY_BACKUP_TIMEOUT + 15)) "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$BACKUP_CANDIDATE" --output-format json --print-timeout="${AGY_BACKUP_TIMEOUT}s" --dangerously-skip-permissions > agy_raw_out.json
         python_exit=$?
         if [ $python_exit -eq 0 ] && [ -s agy_raw_out.json ]; then
-          "${PYTHON_BIN:-python3}" "${REPO_DIR}/web_search_lake.py" --extract-agy-json agy_raw_out.json --out-text answer_approval.html --out-cid last_conversation_id.txt --provider gemini
+          "$PYTHON_BIN" "${REPO_DIR}/web_search_lake.py" --extract-agy-json agy_raw_out.json --out-text answer_approval.html --out-cid last_conversation_id.txt --provider gemini
           python_exit=$?
         fi
         rm -f agy_raw_out.json
@@ -226,7 +227,7 @@ print(sanitize_context_text_for_v2(Path('''$f''').read_text(encoding='utf-8', er
   fi
   if { [ $python_exit -ne 0 ] || [ ! -s answer_approval.html ]; } && [ "$(uname -s)" = "Darwin" ] && [ "${ENABLE_BETSY_AI_FAILOVER:-1}" != "0" ]; then
     echo "All local Mac Studio agy candidates failed; attempting remote agy failover on betsy (${AGY_MODEL})..."
-    COMBINED_PROMPT="$COMBINED_PROMPT" AGY_MODEL="$AGY_MODEL" python3 -c '
+    COMBINED_PROMPT="$COMBINED_PROMPT" AGY_MODEL="$AGY_MODEL" "$PYTHON_BIN" -c '
 import os, subprocess, sys
 from pathlib import Path
 prompt = os.environ["COMBINED_PROMPT"]
@@ -254,7 +255,7 @@ sys.exit(1)
   MODEL_LABEL="agy (${USED_MODEL}, v2 Fundamental+KNN)"
 elif [ -n "$GEMINI_API_KEY" ]; then
   echo "Using GEMINI_API_KEY to call Gemini API directly..."
-  python3 ./gemini_call.py "Target Selection: $GAME"$'\n\n'"$FULL_PROMPT" "${LOCAL_FILES[@]}" > answer_approval.html
+  "$PYTHON_BIN" ./gemini_call.py "Target Selection: $GAME"$'\n\n'"$FULL_PROMPT" "${LOCAL_FILES[@]}" > answer_approval.html
   python_exit=$?
   MODEL_USED=$(cat last_model_used.txt 2>/dev/null || true)
   MODEL_LABEL="${MODEL_USED:-Direct API} (v2 Fundamental+KNN)"
@@ -269,12 +270,12 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   perl -i -pe "print \"*== Gemini ${MODEL_LABEL}: $GAME ===*\n\" if $. == 1" approval.md
   cp -f approval.md raw_response_${GAME_ID}.txt
   mkdir -p ~/tmp/responses
-  python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
+  "$PYTHON_BIN" "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
 
   if [ ! -f full_prompt_$GAME_ID.md ]; then
     echo "$FULL_PROMPT" > full_prompt_$GAME_ID.md
   fi
-  python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_$GAME_ID.md 2>/dev/null || rm -f full_prompt_$GAME_ID.md
+  "$PYTHON_BIN" "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_$GAME_ID.md 2>/dev/null || rm -f full_prompt_$GAME_ID.md
 
   SCORE=$(grep -iE '(prediction\s*score|prediction\s*value|confidence\s*score|score|rating)' approval.md | grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' | tail -1 | sed 's/\/.*//' | tr -d ' ')
   if [ -z "$SCORE" ]; then
@@ -302,9 +303,9 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   if [ "${SKIP_SLACK:-0}" != "1" ]; then
     echo "printing to slack (score: $SCORE): $API_RESPONSE"
     if [ -n "$MESSAGE_ID" ]; then
-        "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini --slack-provider gemini
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini --slack-provider gemini
     else
-        "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE"
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE"
     fi
   fi
   cp -f approval.md ../

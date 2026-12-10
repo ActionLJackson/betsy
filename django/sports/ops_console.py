@@ -489,6 +489,8 @@ def _read_local_log(log_key: str, max_lines: int = 250, query: str = "") -> dict
 
 def _collect_lightsail_or_local_services() -> list[dict]:
     items = []
+    from venv_python import is_cloudflare_paused
+    cf_paused = is_cloudflare_paused()
     if shutil.which("systemctl"):
         for unit, desc in (
             ("betsy-web", "Lightsail Gunicorn WSGI (betsy.gpt-bet.com)"),
@@ -496,6 +498,9 @@ def _collect_lightsail_or_local_services() -> list[dict]:
             ("postgresql", "PostgreSQL 16 Logical Replica"),
             ("cron", "Lightsail Cron Daemon (5m Watchdog)"),
         ):
+            if unit == "betsy-tunnel" and cf_paused:
+                items.append({"unit": unit, "desc": desc, "state": "paused"})
+                continue
             try:
                 st = subprocess.check_output(
                     ["systemctl", "is-active", unit], stderr=subprocess.STDOUT, text=True, timeout=2
@@ -750,39 +755,46 @@ def ops_studio_node_api(request):
             return JsonResponse({"ok": False, "error": "Empty prompt"}, status=400)
 
         repo = _repo_dir()
+        from venv_python import is_ollama_paused
+        from .analysis import is_grok_disabled
+
         # 1. Optional local free LLM check (Ollama on 11434 or LM Studio on 1234) when runner == "local_llm"
+        # Paused by default (security hold) unless ALLOW_OLLAMA=1; falls directly to agy gpt-oss-120b-medium.
         if runner == "local_llm":
-            # Try Ollama (http://127.0.0.1:11434/api/generate) or LM Studio (http://127.0.0.1:1234/v1/chat/completions)
-            try:
-                req_o = urllib.request.Request(
-                    "http://127.0.0.1:11434/api/generate",
-                    data=json.dumps({"model": model if model not in ("local", "free") else "llama3.3", "prompt": prompt, "stream": False}).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                )
-                with urllib.request.urlopen(req_o, timeout=90) as r_o:
-                    d_o = json.loads(r_o.read().decode("utf-8"))
-                    if (d_o.get("response") or "").strip():
-                        return JsonResponse({"ok": True, "text": d_o["response"].strip(), "model": d_o.get("model", model), "machine": "Mac Studio (Local LLM)"})
-            except Exception:
-                pass
-            try:
-                req_lm = urllib.request.Request(
-                    "http://127.0.0.1:1234/v1/chat/completions",
-                    data=json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}], "temperature": 0.3}).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                )
-                with urllib.request.urlopen(req_lm, timeout=90) as r_lm:
-                    d_lm = json.loads(r_lm.read().decode("utf-8"))
-                    txt = (((d_lm.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
-                    if txt:
-                        return JsonResponse({"ok": True, "text": txt, "model": d_lm.get("model", model), "machine": "Mac Studio (Local LLM)"})
-            except Exception:
-                pass
+            if not is_ollama_paused():
+                # Try Ollama (http://127.0.0.1:11434/api/generate) or LM Studio (http://127.0.0.1:1234/v1/chat/completions)
+                try:
+                    req_o = urllib.request.Request(
+                        "http://127.0.0.1:11434/api/generate",
+                        data=json.dumps({"model": model if model not in ("local", "free") else "llama3.3", "prompt": prompt, "stream": False}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                    )
+                    with urllib.request.urlopen(req_o, timeout=90) as r_o:
+                        d_o = json.loads(r_o.read().decode("utf-8"))
+                        if (d_o.get("response") or "").strip():
+                            return JsonResponse({"ok": True, "text": d_o["response"].strip(), "model": d_o.get("model", model), "machine": "Mac Studio (Local LLM)"})
+                except Exception:
+                    pass
+                try:
+                    req_lm = urllib.request.Request(
+                        "http://127.0.0.1:1234/v1/chat/completions",
+                        data=json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}], "temperature": 0.3}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                    )
+                    with urllib.request.urlopen(req_lm, timeout=90) as r_lm:
+                        d_lm = json.loads(r_lm.read().decode("utf-8"))
+                        txt = (((d_lm.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+                        if txt:
+                            return JsonResponse({"ok": True, "text": txt, "model": d_lm.get("model", model), "machine": "Mac Studio (Local LLM)"})
+                except Exception:
+                    pass
             # Fallback to free GPT-OSS 120B via Mac Studio agy
             if model in ("local", "free", "economical", ""):
                 model = "gpt-oss-120b-medium"
 
         if runner == "grok":
+            if is_grok_disabled():
+                return JsonResponse({"ok": False, "error": "Grok runner is paused (set ENABLE_GROK=1 to re-enable)."}, status=503)
             grok_bin = (
                 os.environ.get("GROK_BIN")
                 or shutil.which("grok")

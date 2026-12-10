@@ -32,7 +32,7 @@ strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".all"
 if print_all:
-    call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK", filename])
+    call([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK", filename])
     call(["cp", filename + ".html", "todays_splits/dk.all.html"])
         
 with gzip.open(filename + ".html.gz", 'rb') as fp:

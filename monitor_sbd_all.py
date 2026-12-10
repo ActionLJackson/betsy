@@ -17,7 +17,8 @@ import psycopg2
 from dk_splits_db import ensure_sbd_split_columns
 
 
-DEFAULT_SPORTS = ["mlb", "nfl", "nhl", "ncaafb", "nba", "ncaamb"]
+# Baseball season is over — skip MLB in default SBD scraping (still supported via --sport mlb)
+DEFAULT_SPORTS = ["nfl", "nhl", "ncaafb", "nba", "ncaamb"]
 SBD_SPORT_ALIASES = {
     "cfb": "ncaafb",
     "ncaaf": "ncaafb",

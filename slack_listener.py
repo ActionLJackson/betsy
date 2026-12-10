@@ -177,9 +177,14 @@ openai_socket_client = (
     if OPENAI_APP_TOKEN and OPENAI_APP_TOKEN not in (APP_TOKEN, GEMINI_APP_TOKEN)
     else None
 )
+GROK_ENABLED = (
+    os.environ.get("ENABLE_GROK", "").strip().lower() in ("1", "true", "yes")
+    and os.environ.get("DISABLE_GROK", "").strip().lower() not in ("1", "true", "yes")
+    and not os.path.isfile(os.path.join(REPO_DIR, ".grok_disabled"))
+)
 grok_socket_client = (
     SocketModeClient(app_token=GROK_APP_TOKEN, web_client=grok_web_client)
-    if GROK_APP_TOKEN and GROK_APP_TOKEN not in (APP_TOKEN, GEMINI_APP_TOKEN, OPENAI_APP_TOKEN)
+    if GROK_ENABLED and GROK_APP_TOKEN and GROK_APP_TOKEN not in (APP_TOKEN, GEMINI_APP_TOKEN, OPENAI_APP_TOKEN)
     else None
 )
 
@@ -1439,9 +1444,10 @@ def _run_openai_chat_prompt(prompt: str, cfg: dict, force_codex: bool = False, m
                         pass
             print("[openai-chat] All Codex CLI candidates failed; falling back to free LLM.")
 
-    # Economical / Free LLM path: try Mac Studio free local LLM / GPT-OSS 120B first, then Lightsail GPT-OSS 120B
+    # Economical / Free LLM path: route directly to GPT-OSS 120B via agy when Ollama/local_llm is paused
     free_model = model_override if (model_override and not use_codex) else "gpt-oss-120b-medium"
-    if sys.platform != "darwin":
+    from venv_python import is_ollama_paused
+    if sys.platform != "darwin" and not is_ollama_paused():
         try:
             out, m_lbl = _call_mac_studio_over_tunnel(prompt=prompt, model=free_model, effort="medium", runner="local_llm")
             if out:
@@ -2182,9 +2188,11 @@ def dispatch_incoming_message_event(event: dict, source: str = "socket") -> None
         or text_lower.startswith(("openai ", "openai:", "openai,", "chatgpt ", "chatgpt:", "betsy2 ", "betsy2:", "besty2 ", "besty2:"))
     )
     is_grok_tag = bool(
-        (GROK_BOT_USER_ID and f"<@{GROK_BOT_USER_ID.lower()}>" in text_lower)
-        or re.search(r"(?:^|[\s(\[])@grok(?:4\.?7)?\b", text_lower)
-        or text_lower.startswith(("grok ", "grok:", "grok,", "grok47 ", "grok47:", "grok4.7 ", "grok4.7:"))
+        GROK_ENABLED and (
+            (GROK_BOT_USER_ID and f"<@{GROK_BOT_USER_ID.lower()}>" in text_lower)
+            or re.search(r"(?:^|[\s(\[])@grok(?:4\.?7)?\b", text_lower)
+            or text_lower.startswith(("grok ", "grok:", "grok,", "grok47 ", "grok47:", "grok4.7 ", "grok4.7:"))
+        )
     )
 
     # In a 1:1 DM with Gemini (unless explicitly tagging @openAI or @Grok), route to Gemini
@@ -2200,7 +2208,7 @@ def dispatch_incoming_message_event(event: dict, source: str = "socket") -> None
                 is_gemini_tag = True
             elif active_thread_provider == "openai":
                 is_openai_tag = True
-            elif active_thread_provider == "grok":
+            elif active_thread_provider == "grok" and GROK_ENABLED:
                 is_grok_tag = True
 
     if is_gemini_tag or is_openai_tag or is_grok_tag:

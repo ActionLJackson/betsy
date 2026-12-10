@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/betsy_venv_python.sh"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -60,7 +61,7 @@ else
   if [ -n "$SNAPSHOT_FILE" ] && [ -f "$SNAPSHOT_FILE" ]; then
     LOCAL_FILES+=("$SNAPSHOT_FILE")
   else
-    python3 -c "
+    "$PYTHON_BIN" -c "
 import os, sys, psycopg2
 sys.path.insert(0, '${REPO_DIR}')
 from fundamental_knn_helper import generate_game_fundamental_knn_context
@@ -166,7 +167,7 @@ done
 COMBINED_PROMPT="$FULL_PROMPT"$'\n\n'"Target Selection: $GAME"$'\n\n'"Here is the splits-free fundamental & blinded-KNN context data:"
 for f in "${LOCAL_FILES[@]}"; do
   if [ -f "$f" ]; then
-    SANITIZED_CONTENT=$(python3 -c "
+    SANITIZED_CONTENT=$("$PYTHON_BIN" -c "
 import sys
 sys.path.insert(0, '${REPO_DIR}')
 from pathlib import Path
@@ -187,7 +188,7 @@ for CANDIDATE in "${CANDIDATES[@]}"; do
   "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$CANDIDATE" --output-format json --print-timeout 5m0s --dangerously-skip-permissions > agy_raw_out.json
   agy_exit=$?
   if [ $agy_exit -eq 0 ] && [ -s agy_raw_out.json ]; then
-    "${PYTHON_BIN:-python3}" "${REPO_DIR}/web_search_lake.py" --extract-agy-json agy_raw_out.json --out-text answer_approval.html --out-cid last_conversation_id.txt --provider claude
+    "$PYTHON_BIN" "${REPO_DIR}/web_search_lake.py" --extract-agy-json agy_raw_out.json --out-text answer_approval.html --out-cid last_conversation_id.txt --provider claude
     agy_exit=$?
   fi
   rm -f agy_raw_out.json
@@ -204,7 +205,7 @@ done
 
 if [ $MODEL_SUCCESS -eq 0 ] && [ "$(uname -s)" = "Darwin" ] && [ "${ENABLE_BETSY_AI_FAILOVER:-1}" != "0" ]; then
   echo "All local Mac Studio Claude agy candidates failed; attempting remote agy failover on betsy (${PRIMARY_MODEL})..."
-  COMBINED_PROMPT="$COMBINED_PROMPT" PRIMARY_MODEL="$PRIMARY_MODEL" python3 -c '
+  COMBINED_PROMPT="$COMBINED_PROMPT" PRIMARY_MODEL="$PRIMARY_MODEL" "$PYTHON_BIN" -c '
 import os, subprocess, sys
 from pathlib import Path
 prompt = os.environ["COMBINED_PROMPT"]
@@ -242,12 +243,12 @@ if [ $MODEL_SUCCESS -eq 1 ] && [ -f answer_approval.html ] && [ -s answer_approv
   perl -i -pe "print \"*== ${DISPLAY_MODEL}: $GAME ===*\n\" if $. == 1" approval.md
   cp -f approval.md raw_response_${GAME_ID}.claude.txt
   mkdir -p ~/tmp/responses
-  python3 "$REPO_DIR/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
+  "$PYTHON_BIN" "$REPO_DIR/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
 
   if [ ! -f full_prompt_$GAME_ID.md ]; then
     echo "$FULL_PROMPT" > full_prompt_$GAME_ID.md
   fi
-  python3 "$REPO_DIR/betsy_tar_store.py" prompt --rm full_prompt_$GAME_ID.md 2>/dev/null || rm -f full_prompt_$GAME_ID.md
+  "$PYTHON_BIN" "$REPO_DIR/betsy_tar_store.py" prompt --rm full_prompt_$GAME_ID.md 2>/dev/null || rm -f full_prompt_$GAME_ID.md
 
   SCORE=$(grep -iE '(prediction\s*score|prediction\s*value|confidence\s*score|rating)' approval.md | grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' | tail -1 | sed 's/\/.*//' | tr -d ' ')
   if [ -z "$SCORE" ]; then
@@ -275,9 +276,9 @@ if [ $MODEL_SUCCESS -eq 1 ] && [ -f answer_approval.html ] && [ -s answer_approv
   if [ "${SKIP_SLACK:-0}" != "1" ]; then
     echo "printing to slack (score: $SCORE): $API_RESPONSE"
     if [ -n "$MESSAGE_ID" ]; then
-        python3 ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-claude --slack-provider claude
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-claude --slack-provider claude
     else
-        python3 ../post_slack.py "$API_RESPONSE" --score "$SCORE" --update-score-db-claude --slack-provider claude
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE" --score "$SCORE" --update-score-db-claude --slack-provider claude
     fi
   fi
   cp -f approval.md ../

@@ -14,6 +14,9 @@ from .slack_alerts import WebClient, resolve_channel, resolve_slack_token
 
 logger = logging.getLogger(__name__)
 REPO_DIR = Path(settings.BASE_DIR).resolve().parent
+if str(REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(REPO_DIR))
+from venv_python import ensure_venv_env, resolve_venv_python  # noqa: E402
 
 
 @task
@@ -43,11 +46,12 @@ def check_starting_soon_alerts_task(dry_run: bool = False, channel: str = "ai-se
     if not script.exists():
         return {"status": "error", "message": f"Script not found at {script}"}
 
-    cmd = [sys.executable, "-u", str(script), "--channel", channel]
+    py_bin = resolve_venv_python(REPO_DIR)
+    cmd = [py_bin, "-u", str(script), "--channel", channel]
     if dry_run:
         cmd.append("--dry-run")
 
-    env = os.environ.copy()
+    env = ensure_venv_env(os.environ, repo_dir=REPO_DIR)
     env["PYTHONUNBUFFERED"] = "1"
     env["VSIN_CRON_ENABLED"] = "0"
     env["RUN_ALL_CRON"] = "0"
@@ -83,13 +87,14 @@ def run_all_monitors_task(force_morning: bool = False, dry_run: bool = False) ->
     if not script.exists():
         return {"status": "error", "message": f"Script not found at {script}"}
 
-    cmd = [sys.executable, "-u", str(script)]
+    py_bin = resolve_venv_python(REPO_DIR)
+    cmd = [py_bin, "-u", str(script)]
     if force_morning:
         cmd.append("--force-morning")
     if dry_run:
         cmd.append("--dry-run")
 
-    env = os.environ.copy()
+    env = ensure_venv_env(os.environ, repo_dir=REPO_DIR)
     env["PYTHONUNBUFFERED"] = "1"
     env["VSIN_CRON_ENABLED"] = "0"
     env["RUN_ALL_CRON"] = "0"

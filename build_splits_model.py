@@ -28,6 +28,12 @@ import argparse
 import subprocess
 from datetime import date
 
+from venv_python import is_ollama_paused
+
+if is_ollama_paused():
+    print("[build] PAUSED: Local Ollama model builds are paused (security hold). Set ALLOW_OLLAMA=1 to re-enable.", file=sys.stderr)
+    sys.exit(42)
+
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # ---------------------------------------------------------------------------

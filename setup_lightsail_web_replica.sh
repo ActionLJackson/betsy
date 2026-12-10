@@ -164,10 +164,16 @@ BEGIN
 END \$\$;
 "
 
-# E. Start Gunicorn (betsy-web) and ensure cloudflared is running on Lightsail
+# E. Start Gunicorn (betsy-web); keep cloudflared/betsy-tunnel paused unless explicitly re-enabled
 sudo systemctl restart betsy-web
-if ! pgrep -f "cloudflared.*tunnel" >/dev/null 2>&1; then
-  sudo systemctl start cloudflared 2>/dev/null || sudo systemctl start cloudflared-tunnel 2>/dev/null || true
+if [ "${CLOUDFLARE_PAUSED:-1}" = "0" ] || [ "${ENABLE_CLOUDFLARE:-0}" = "1" ]; then
+  if ! pgrep -f "cloudflared.*tunnel" >/dev/null 2>&1; then
+    sudo systemctl start betsy-tunnel 2>/dev/null || sudo systemctl start cloudflared 2>/dev/null || sudo systemctl start cloudflared-tunnel 2>/dev/null || true
+  fi
+else
+  echo "⏸️ Cloudflare tunnel is PAUSED (security hold). Stopping cloudflared/betsy-tunnel if running..."
+  sudo systemctl stop betsy-tunnel cloudflared cloudflared-tunnel 2>/dev/null || true
+  pkill -f "cloudflared.*tunnel" 2>/dev/null || true
 fi
 sleep 2
 sudo systemctl is-active postgresql betsy-web

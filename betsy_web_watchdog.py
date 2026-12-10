@@ -283,11 +283,13 @@ def get_website_endpoints_and_log_metrics() -> dict:
             }
 
     # Process checks (gunicorn & cloudflared)
-    processes = {"gunicorn": False, "cloudflared": False}
+    from venv_python import is_cloudflare_paused
+    cf_paused = is_cloudflare_paused()
+    processes = {"gunicorn": False, "cloudflared": False, "cloudflared_paused": cf_paused}
     try:
         ps_out = subprocess.check_output(["ps", "aux"], text=True, timeout=5)
         processes["gunicorn"] = "gunicorn" in ps_out and "8001" in ps_out
-        processes["cloudflared"] = "cloudflared" in ps_out and "tunnel" in ps_out
+        processes["cloudflared"] = (not cf_paused) and ("cloudflared" in ps_out and "tunnel" in ps_out)
     except Exception:
         pass
 
@@ -600,8 +602,9 @@ def post_to_slack_if_new(warnings: list[dict], dry_run: bool = False) -> list[di
 
     if os.path.isfile(POST_SLACK_PY):
         try:
+            from venv_python import resolve_venv_python
             subprocess.run(
-                [sys.executable, POST_SLACK_PY, msg, SLACK_CHANNEL],
+                [resolve_venv_python(REPO_DIR), POST_SLACK_PY, msg, SLACK_CHANNEL],
                 cwd=REPO_DIR,
                 capture_output=True,
                 text=True,
@@ -684,13 +687,18 @@ def format_web_summary(summary: dict) -> str:
     mr = summary.get("morning_reports", {})
     warnings = summary.get("active_warnings", [])
 
+    cf_status_str = (
+        "⏸️ Paused (security hold)"
+        if procs.get("cloudflared_paused")
+        else ("🟢 Running" if procs.get("cloudflared") else "🔴 Stopped")
+    )
     lines = [
         f"### {status_icon} — Betsy Website, SQL Latency & Morning Reports Watchdog",
         f"**Checked at:** {summary.get('timestamp', 'N/A')}",
         "",
         "#### 1. Website & Tunnel Health",
         f"- **Gunicorn (127.0.0.1:8001):** {'🟢 Running' if procs.get('gunicorn') else '🔴 Stopped'}",
-        f"- **Cloudflared Tunnel (betsy-app):** {'🟢 Running' if procs.get('cloudflared') else '🔴 Stopped'}",
+        f"- **Cloudflared Tunnel (betsy-app):** {cf_status_str}",
     ]
     for name, ep in eps.items():
         sym = "✅" if ep.get("ok") else "❌"

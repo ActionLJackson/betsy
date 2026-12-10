@@ -29,6 +29,7 @@ from fundamental_knn_helper import (  # noqa: E402
     generate_fundamental_markdown_from_context,
     sanitize_context_text_for_v2,
 )
+from venv_python import ensure_venv_env, resolve_venv_python  # noqa: E402
 
 from .board import MARKET_PICK_OPTIONS, normalize_board_row, impute_three_way_soccer_moneyline
 from .models import GameAnalysisSnapshot, GameDataRefresh, ModelAnalysisAttempt
@@ -75,7 +76,7 @@ PROVIDERS = {
     },
 }
 PROVIDER_ORDER = tuple(PROVIDERS)
-DEFAULT_ACTIVE_PROVIDERS = ("openai", "gemini", "gpt_oss", "claude", "grok")
+DEFAULT_ACTIVE_PROVIDERS = MAIN_PROVIDERS  # ("openai", "gemini", "gpt_oss") — Codex, agy Gemini, agy GPT-OSS 120B (splits-free v2)
 
 # Mapping of model providers to their underlying CLI runners
 PROVIDER_CLI_MAP = {
@@ -112,9 +113,25 @@ def is_grok_disabled():
         return True
     if os.environ.get("DISABLE_GROK", "").strip().lower() in ("1", "true", "yes"):
         return True
-    if os.environ.get("ENABLE_GROK", "").strip().lower() in ("0", "false", "no"):
-        return True
-    return False
+    # Paused by default; require explicit ENABLE_GROK=1 to re-enable.
+    return os.environ.get("ENABLE_GROK", "").strip().lower() not in ("1", "true", "yes")
+
+
+def active_game_providers():
+    """
+    Returns the active AI providers for full-game prompts (splits-free v2).
+    Defaults strictly to MAIN_PROVIDERS: ('openai', 'gemini', 'gpt_oss')
+    i.e. Codex, agy Gemini, and agy GPT-OSS 120B.
+    Set ENABLE_SECONDARY_PROVIDERS=1 to opt back into secondary providers.
+    """
+    providers = list(DEFAULT_ACTIVE_PROVIDERS)
+    if os.environ.get("ENABLE_SECONDARY_PROVIDERS", "").strip().lower() in ("1", "true", "yes"):
+        for sec in SECONDARY_PROVIDERS:
+            if sec == "grok" and is_grok_disabled():
+                continue
+            if sec not in providers:
+                providers.append(sec)
+    return tuple(providers)
 
 
 def set_grok_disabled(reason="429 / resources exhausted"):
@@ -559,7 +576,7 @@ def create_attempt(snapshot, provider, requested_by=None):
 
 def queue_all_providers(snapshot, requested_by=None):
     attempt_ids = []
-    providers_to_queue = list(DEFAULT_ACTIVE_PROVIDERS)
+    providers_to_queue = list(active_game_providers())
     if is_grok_disabled():
         # Fall back from grok to gpt_oss when grok is disabled/exhausted
         providers_to_queue = [p if p != "grok" else "gpt_oss" for p in providers_to_queue]
@@ -793,9 +810,8 @@ def run_attempt(attempt_id):
     provider_dir = REPO_DIR / provider["directory"]
     approval_path = provider_dir / "approval.md"
     timeout = env_timeout(provider["timeout_env"], provider["default_timeout"])
-    env = os.environ.copy()
+    env = ensure_venv_env(os.environ, repo_dir=REPO_DIR)
     env["SKIP_SLACK"] = "1"
-    env["PYTHON_BIN"] = sys.executable
 
     is_agy_provider = PROVIDER_CLI_MAP.get(attempt.provider) == "agy"
     provider_lock = PROVIDER_LOCKS.get(attempt.provider, Lock())
@@ -1484,13 +1500,13 @@ def run_data_refresh(refresh_id):
         if not context:
             raise ValueError("sports.data row no longer exists.")
         sport = (context.get("sport") or "")[:3].upper()
-        env = os.environ.copy()
-        env["PATH"] = f"{Path(sys.executable).parent}:{env.get('PATH', '')}"
+        py_bin = resolve_venv_python(REPO_DIR)
+        env = ensure_venv_env(os.environ, repo_dir=REPO_DIR)
         major_sports = {"MLB", "NBA", "NFL", "NHL", "CFB", "CBB", "WNB"}
         monitor_command = (
             ["bash", "run_all_monitors.sh"]
             if sport in major_sports
-            else [sys.executable, "monitor_dk_other.py", "print"]
+            else [py_bin, "monitor_dk_other.py", "print"]
         )
         code, output = run_command(monitor_command, 1200, env)
         if code != 0:
@@ -1499,7 +1515,7 @@ def run_data_refresh(refresh_id):
         if context.get("pk_id"):
             code, output = run_command(
                 [
-                    sys.executable,
+                    py_bin,
                     "pikkit_refresh_event.py",
                     "--sports-data-id",
                     str(refresh.sports_data_id),

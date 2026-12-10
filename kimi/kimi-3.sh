@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/betsy_venv_python.sh"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}"
@@ -24,7 +25,7 @@ else
     LOCAL_FILES+=("$SNAPSHOT_FILE")
   else
     # Generate database single-game context on the fly
-    python3 -c "
+    "$PYTHON_BIN" -c "
 import psycopg2, os
 from splits_helper import generate_game_splits_context
 try:
@@ -47,7 +48,7 @@ fi
 FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play) and check player props or projections if available. Also evaluate derivative market value: check if an implied team total (Over/Under) or 1H/First 5 Innings wager provides better value than the full game line (or for Tennis, evaluate Set Spread +1.5/-1.5 vs match line). Provide handicapping analysis. Return the complete final answer in this run. Do not say you need to do more work, check back later, or get back to me; if a piece of external information is unavailable, state the assumption and finish the analysis."
 rm -f answer_approval.html approval.md ../approval.md
 
-python3 kimi-3.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
+"$PYTHON_BIN" kimi-3.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 
 if [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md
@@ -55,10 +56,10 @@ if [ -f answer_approval.html ]; then
   perl -i -pe "print \"*== Kimi 3: $GAME ===*\n\" if $. == 1" approval.md
   cp -f approval.md raw_response_${GAME_ID}.kimi.txt
   mkdir -p ~/tmp/responses
-  python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
+  "$PYTHON_BIN" "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
 
   echo "$FULL_PROMPT" > full_prompt_$GAME_ID.md
-  python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_$GAME_ID.md 2>/dev/null || rm -f full_prompt_$GAME_ID.md
+  "$PYTHON_BIN" "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_$GAME_ID.md 2>/dev/null || rm -f full_prompt_$GAME_ID.md
 
   SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' approval.md | head -1 | sed 's/\/.*//' | tr -d ' ')
   if [ -z "$SCORE" ]; then
@@ -75,9 +76,9 @@ if [ -f answer_approval.html ]; then
   if [ "${SKIP_SLACK:-0}" != "1" ]; then
     echo "printing to slack (score: $SCORE): $API_RESPONSE"
     if [ -n "$MESSAGE_ID" ]; then
-        python3 ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-kimi --slack-provider kimi
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-kimi --slack-provider kimi
     else
-        python3 ../post_slack.py "$API_RESPONSE" --slack-provider kimi
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE" --slack-provider kimi
     fi
   fi
   cp -f approval.md ../

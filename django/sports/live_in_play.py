@@ -396,8 +396,17 @@ def _execute_cli_model(provider, prompt, game_data=None):
         prompt_file.write_text(prompt, encoding="utf-8")
         timeout = provider_info.get("timeout", 900)
 
+        from venv_python import ensure_venv_env
+        from .analysis import is_grok_disabled
+        if provider == "grok_46" and is_grok_disabled():
+            return {
+                "ok": False,
+                "status": "failed",
+                "error": "Grok is paused (set ENABLE_GROK=1 to re-enable).",
+            }
+
         cmd = [str(script_path), game_label, sports_data_id, ""]
-        env = dict(os.environ)
+        env = ensure_venv_env(os.environ, repo_dir=REPO_DIR)
         # CRITICAL: Do not post automatically to Slack on live in-play background runs
         env["SKIP_SLACK"] = "1"
         env["CUSTOM_PROMPT"] = prompt

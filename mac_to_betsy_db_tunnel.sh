@@ -9,6 +9,11 @@ TUNNEL_PORT="${TUNNEL_PORT:-15432}"
 OPS_TUNNEL_PORT="${OPS_TUNNEL_PORT:-18001}"
 LOG_FILE="/tmp/mac_to_betsy_db_tunnel.log"
 
+if [ "${CLOUDFLARE_PAUSED:-1}" != "0" ] && [ "${ENABLE_CLOUDFLARE:-0}" != "1" ]; then
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] PAUSED: Cloudflare Access SSH tunnel is paused (security hold). Set CLOUDFLARE_PAUSED=0 or ENABLE_CLOUDFLARE=1 to re-enable." | tee -a "$LOG_FILE"
+  exit 0
+fi
+
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Starting Mac Studio -> Lightsail reverse tunnel loop (PG ${TUNNEL_PORT}->5432, Ops ${OPS_TUNNEL_PORT}->8001)..." >> "$LOG_FILE"
 
 while true; do

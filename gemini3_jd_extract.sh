@@ -1,3 +1,4 @@
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/betsy_venv_python.sh"
 export GATEDATE=$(date +%Y-%m-%d)
 export FILENAME="jd-picks-$GATEDATE.html"
 if [ -f "$FILENAME" ] && grep -q "NOT_YET_FOUND" "$FILENAME"; then
@@ -43,4 +44,4 @@ export API_RESPONSE=$(cat jd-picks-$GATEDATE.html)
 export GATEDATE=$(date +%Y-%m-%d)
 
 # Send it to Python script (pass as argument or read env in Python)
-$(pyenv which python3 || which python3) post_slack.py "$API_RESPONSE" hockey
+"$PYTHON_BIN" post_slack.py "$API_RESPONSE" hockey

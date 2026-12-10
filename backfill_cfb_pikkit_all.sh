@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/betsy_venv_python.sh"
 # ==============================================================================
 # backfill_cfb_pikkit_all.sh
 #
@@ -66,7 +67,7 @@ if [ "$TARGET_ZONE" = "ALL" ] || [ "$TARGET_ZONE" = "5" ]; then
     echo "    Prefix: $PREFIX_2024_BOWL"
     echo "    Range:  0xa69da0 -> 0xa6a200 [🔥 5 Games with DK + Circa]"
     echo "----------------------------------------------------------------------"
-    python3 pikkit_probe_event_range.py \
+    "$PYTHON_BIN" pikkit_probe_event_range.py \
         --prefix "$PREFIX_2024_BOWL" \
         --start a69da0 \
         --end a6a200 \
@@ -89,7 +90,7 @@ if [ "$TARGET_ZONE" = "ALL" ] || [ "$TARGET_ZONE" = "6A" ] || [ "$TARGET_ZONE" =
     echo "    Prefix: $PREFIX_2025_REG"
     echo "    Range:  0x8eab00 -> 0x8eaf80 [🔥 27 Games with DK + Circa]"
     echo "----------------------------------------------------------------------"
-    python3 pikkit_probe_event_range.py \
+    "$PYTHON_BIN" pikkit_probe_event_range.py \
         --prefix "$PREFIX_2025_REG" \
         --start 8eab00 \
         --end 8eaf80 \
@@ -112,7 +113,7 @@ if [ "$TARGET_ZONE" = "ALL" ] || [ "$TARGET_ZONE" = "6B" ] || [ "$TARGET_ZONE" =
     echo "    Prefix: $PREFIX_2025_REG"
     echo "    Range:  0x8eaf80 -> 0x8eb480 [🔥 30 Games with DK + Circa]"
     echo "----------------------------------------------------------------------"
-    python3 pikkit_probe_event_range.py \
+    "$PYTHON_BIN" pikkit_probe_event_range.py \
         --prefix "$PREFIX_2025_REG" \
         --start 8eaf80 \
         --end 8eb480 \
@@ -135,7 +136,7 @@ if [ "$TARGET_ZONE" = "ALL" ] || [ "$TARGET_ZONE" = "6C" ] || [ "$TARGET_ZONE" =
     echo "    Prefix: $PREFIX_2025_REG"
     echo "    Range:  0x8eb480 -> 0x8ebaa0 [🔥 83 Games with DK + Circa]"
     echo "----------------------------------------------------------------------"
-    python3 pikkit_probe_event_range.py \
+    "$PYTHON_BIN" pikkit_probe_event_range.py \
         --prefix "$PREFIX_2025_REG" \
         --start 8eb480 \
         --end 8ebaa0 \
@@ -157,7 +158,7 @@ if [ "$TARGET_ZONE" = "ALL" ] || [ "$TARGET_ZONE" = "6D" ] || [ "$TARGET_ZONE" =
     echo "    Prefix: $PREFIX_2025_REG"
     echo "    Range:  0x8ebaa0 -> 0x8ebe90"
     echo "----------------------------------------------------------------------"
-    python3 pikkit_probe_event_range.py \
+    "$PYTHON_BIN" pikkit_probe_event_range.py \
         --prefix "$PREFIX_2025_REG" \
         --start 8ebaa0 \
         --end 8ebe90 \
@@ -179,7 +180,7 @@ if [ "$TARGET_ZONE" = "ALL" ] || [ "$TARGET_ZONE" = "7" ]; then
     echo "    Prefix: $PREFIX_2025_BOWL"
     echo "    Range:  0x4a4da0 -> 0x4a4df0"
     echo "----------------------------------------------------------------------"
-    python3 pikkit_probe_event_range.py \
+    "$PYTHON_BIN" pikkit_probe_event_range.py \
         --prefix "$PREFIX_2025_BOWL" \
         --start 4a4da0 \
         --end 4a4df0 \
@@ -201,7 +202,7 @@ if [ "$TARGET_ZONE" = "ALL" ] || [ "$TARGET_ZONE" = "8" ]; then
     echo "    Prefix: $PREFIX_2026_CURR"
     echo "    Range:  0xf69d20 -> 0xf69e20 (189 cached files on disk)"
     echo "----------------------------------------------------------------------"
-    python3 pikkit_probe_event_range.py \
+    "$PYTHON_BIN" pikkit_probe_event_range.py \
         --prefix "$PREFIX_2026_CURR" \
         --start f69d20 \
         --end f69e20 \

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/betsy_venv_python.sh"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -62,7 +63,7 @@ else
     LOCAL_FILES+=("$SNAPSHOT_FILE")
   else
     # Generate database single-game context on the fly
-    python3 -c "
+    "$PYTHON_BIN" -c "
 import psycopg2, os
 from splits_helper import generate_game_splits_context
 try:
@@ -208,7 +209,7 @@ if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
   MODEL_LABEL="agy (${USED_MODEL})"
 elif [ -n "$GEMINI_API_KEY" ]; then
   echo "Using GEMINI_API_KEY to call Gemini API directly..."
-  python3 ./gemini_call.py "$FULL_PROMPT" "${LOCAL_FILES[@]}" > answer_approval.html
+  "$PYTHON_BIN" ./gemini_call.py "$FULL_PROMPT" "${LOCAL_FILES[@]}" > answer_approval.html
   python_exit=$?
   MODEL_USED=$(cat last_model_used.txt 2>/dev/null || true)
   MODEL_LABEL="${MODEL_USED:-Direct API}"
@@ -224,12 +225,12 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   perl -i -pe "print \"*== Gemini ${MODEL_LABEL}: $GAME ===*\n\" if $. == 1" approval.md
   # Archive raw response & prompt into separate true .tar.gz archives
   cp -f approval.md raw_response_${GAME_ID}.txt
-  python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
+  "$PYTHON_BIN" "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
 
   if [ ! -f full_prompt_$GAME_ID.md ]; then
     echo "$FULL_PROMPT" > full_prompt_$GAME_ID.md
   fi
-  python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_$GAME_ID.md 2>/dev/null || rm -f full_prompt_$GAME_ID.md
+  "$PYTHON_BIN" "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_$GAME_ID.md 2>/dev/null || rm -f full_prompt_$GAME_ID.md
 
   # Send analysis to slack
   # Extract score from approval.md so we can add the correct reactions to the original pick
@@ -259,9 +260,9 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   if [ "${SKIP_SLACK:-0}" != "1" ]; then
     echo "printing to slack (score: $SCORE): $API_RESPONSE"
     if [ -n "$MESSAGE_ID" ]; then
-        "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini --slack-provider gemini
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini --slack-provider gemini
     else
-        "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE"
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE"
     fi
   fi
   cp -f approval.md ../

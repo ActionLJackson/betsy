@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=../betsy_venv_python.sh
+source "${REPO_DIR}/betsy_venv_python.sh"
 cd "${SCRIPT_DIR}"
 
-if [ -f "../.grok_disabled" ] || [ -f ".grok_disabled" ]; then
-  echo "Grok is disabled via marker file (.grok_disabled). Skipping Grok execution."
+if [ -f "../.grok_disabled" ] || [ -f ".grok_disabled" ] || [ "${DISABLE_GROK:-0}" = "1" ] || [ "${ENABLE_GROK:-0}" != "1" ]; then
+  echo "Grok is paused/disabled (set ENABLE_GROK=1 and remove .grok_disabled to re-enable). Skipping Grok execution."
   exit 42
 fi
 
@@ -29,7 +32,7 @@ else
     LOCAL_FILES+=("$SNAPSHOT_FILE")
   else
     # Generate database single-game context on the fly
-    python3 -c "
+    "$PYTHON_BIN" -c "
 import psycopg2, os
 from splits_helper import generate_game_splits_context
 try:
@@ -55,7 +58,7 @@ if [ -n "$CUSTOM_PROMPT" ]; then
 fi
 rm -f answer_approval.html approval.md ../approval.md
 
-python3 grok-4.5.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
+"$PYTHON_BIN" grok-4.5.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 
 if [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md
@@ -63,10 +66,10 @@ if [ -f answer_approval.html ]; then
   perl -i -pe "print \"*== Grok 4.7: $GAME ===*\n\" if $. == 1" approval.md
   cp -f approval.md raw_response_${GAME_ID}.grok.txt
   mkdir -p ~/tmp/responses
-  python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
+  "$PYTHON_BIN" "${REPO_DIR}/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
 
   echo "$FULL_PROMPT" > full_prompt_$GAME_ID.md
-  python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_$GAME_ID.md 2>/dev/null || rm -f full_prompt_$GAME_ID.md
+  "$PYTHON_BIN" "${REPO_DIR}/betsy_tar_store.py" prompt --rm full_prompt_$GAME_ID.md 2>/dev/null || rm -f full_prompt_$GAME_ID.md
 
   SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' approval.md | head -1 | sed 's/\/.*//' | tr -d ' ')
   if [ -z "$SCORE" ]; then
@@ -83,9 +86,9 @@ if [ -f answer_approval.html ]; then
   if [ "${SKIP_SLACK:-0}" != "1" ]; then
     echo "printing to slack (score: $SCORE): $API_RESPONSE"
     if [ -n "$MESSAGE_ID" ]; then
-        python3 ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-grok --slack-provider grok
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-grok --slack-provider grok
     else
-        python3 ../post_slack.py "$API_RESPONSE" --slack-provider grok
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE" --slack-provider grok
     fi
   fi
   cp -f approval.md ../

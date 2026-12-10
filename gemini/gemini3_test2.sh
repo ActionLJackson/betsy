@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/betsy_venv_python.sh"
+if [ "${ALLOW_OLLAMA:-0}" != "1" ] && [ "${OLLAMA_PAUSED:-1}" != "0" ]; then
+  echo "PAUSED: Local Ollama script is paused (security hold). Set ALLOW_OLLAMA=1 to re-enable." >&2
+  exit 42
+fi
 
 GAME=$1
 MESSAGE_ID=$2
@@ -15,7 +20,7 @@ FULL_PROMPT="Dig deep and try to find some good hidden advantages in the followi
     Lastly, if the player or team in question has a recent revenge narrative, or it's someone's birthday on the team, consider this a very strong factor, but it has be their exact birthday, not week or month."
 
 # Use ollama_query.py (local Ollama endpoint, OpenAI-compatible API)
-python3 ./ollama_query.py "approval.html" "$FULL_PROMPT"
+"$PYTHON_BIN" ./ollama_query.py "approval.html" "$FULL_PROMPT"
 
 # ollama_query.py writes the answer to answer_approval.html — use that as approval.md
 cp -f answer_approval.html approval.md

@@ -39,6 +39,7 @@ from zoneinfo import ZoneInfo
 
 from pikkit_lock import is_pikkit_busy
 from pikkit_probe_event_range import load_dotenv
+from venv_python import ensure_venv_env, resolve_venv_python
 from vsin_captcha_guard import is_vsin_captcha_tripped, read_vsin_paused_flag
 
 
@@ -972,7 +973,17 @@ def main():
 
     load_dotenv()
     repo_dir = os.path.dirname(os.path.realpath(__file__))
-    env = os.environ.copy()
+    venv_py = resolve_venv_python(repo_dir)
+    if (
+        os.path.realpath(venv_py) != os.path.realpath(sys.executable)
+        and os.path.isfile(venv_py)
+        and os.access(venv_py, os.X_OK)
+        and os.environ.get("BETSY_VENV_REEXEC") != "1"
+    ):
+        reexec_env = ensure_venv_env(os.environ, repo_dir=repo_dir)
+        reexec_env["BETSY_VENV_REEXEC"] = "1"
+        os.execve(venv_py, [venv_py] + sys.argv, reexec_env)
+    env = ensure_venv_env(os.environ, repo_dir=repo_dir)
     env["PYTHONUNBUFFERED"] = "1"
     env["VSIN_CRON_ENABLED"] = "0"
     env["RUN_ALL_CRON"] = "0"
@@ -994,7 +1005,7 @@ def main():
     if args.backfill_pikkit:
         backfill_script = os.path.join(repo_dir, "pikkit_backfill_search.py")
         print("🔍 Manually running pikkit_backfill_search.py...")
-        subprocess.run([sys.executable, "-u", backfill_script, "--force"], cwd=repo_dir, env=env)
+        subprocess.run([venv_py, "-u", backfill_script, "--force"], cwd=repo_dir, env=env)
         return
 
     interval_minutes = args.interval or args.loop

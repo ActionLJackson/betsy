@@ -1110,10 +1110,12 @@ def start_background_vsin_scheduler():
                     pass
                 else:
                     import update_live_scores as uls
+                    from venv_python import ensure_venv_env, resolve_venv_python
                     if uls_script.exists() and uls.has_active_started_games():
                         subprocess.run(
-                            [sys.executable, str(uls_script), "--only-started", "--no-agy"],
+                            [resolve_venv_python(repo_dir), str(uls_script), "--only-started", "--no-agy"],
                             cwd=str(repo_dir),
+                            env=ensure_venv_env(os.environ, repo_dir=repo_dir),
                             timeout=180,
                             check=False,
                         )
@@ -1181,16 +1183,19 @@ def start_background_vsin_scheduler():
                 if str(repo_dir) not in sys.path:
                     sys.path.insert(0, str(repo_dir))
                 import update_live_scores as uls
+                from venv_python import ensure_venv_env, resolve_venv_python
                 now_est = datetime.now(ZoneInfo("America/New_York"))
                 today_date = now_est.date()
                 uls_script = repo_dir / "update_live_scores.py"
+                py_bin = resolve_venv_python(repo_dir)
+                venv_env = ensure_venv_env(os.environ, repo_dir=repo_dir)
 
                 # Check SQL for unconfirmed game start times (00:00:00 or start_time_confirmed != True)
                 if not should_run_all and uls.has_unconfirmed_start_times(target_date=today_date):
                     print(f"[vsin-cron] 🕒 Unconfirmed game start times detected for {today_date} -> syncing start times...", flush=True)
                     subprocess.run(
                         [
-                            sys.executable,
+                            py_bin,
                             str(uls_script),
                             "--date",
                             today_date.isoformat(),
@@ -1201,6 +1206,7 @@ def start_background_vsin_scheduler():
                             "low",
                         ],
                         cwd=str(repo_dir),
+                        env=venv_env,
                         timeout=180,
                         check=False,
                     )
@@ -1210,8 +1216,9 @@ def start_background_vsin_scheduler():
                     if uls.has_active_started_games():
                         print("[vsin-cron] Active started games detected -> running update_live_scores.py...", flush=True)
                         subprocess.run(
-                            [sys.executable, str(uls_script), "--only-started", "--no-agy"],
+                            [py_bin, str(uls_script), "--only-started", "--no-agy"],
                             cwd=str(repo_dir),
+                            env=venv_env,
                             timeout=300,
                             check=False,
                         )
@@ -2852,8 +2859,9 @@ def analyze_vsin_pick(mid):
     except Exception as mod_err:
         print(f"[vsin] Error checking modified_at: {mod_err}")
 
+    from venv_python import ensure_venv_env, resolve_venv_python
     cmd = [
-        sys.executable,
+        resolve_venv_python(repo_dir),
         str(repo_dir / "run_pick_pipeline.py"),
         "--pick", pick_text,
         "--expert", expert_name,
@@ -2865,7 +2873,7 @@ def analyze_vsin_pick(mid):
         cmd.extend(["--sport", sport])
 
     try:
-        res = subprocess.run(cmd, cwd=repo_dir, timeout=1800, check=False)
+        res = subprocess.run(cmd, cwd=repo_dir, env=ensure_venv_env(os.environ, repo_dir=repo_dir), timeout=1800, check=False)
         print(f"[vsin] run_pick_pipeline exit code: {res.returncode}")
     except Exception as exc:
         print(f"[vsin] run_pick_pipeline error: {exc}")

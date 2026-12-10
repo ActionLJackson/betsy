@@ -15,6 +15,7 @@ from .analysis import (
     PROVIDER_ORDER,
     PROVIDERS,
     TERMINAL_STATUSES,
+    active_game_providers,
     compute_three_model_average,
     create_attempt,
     create_snapshot,
@@ -29,17 +30,19 @@ from .analysis import (
 from .board import normalize_board_row
 from .models import AutomatedPickAlert
 from .slack_alerts import post_auto_alert
+from venv_python import resolve_venv_python
 
+_VENV_PYTHON = resolve_venv_python()
 
 MAJOR_SPORTS = {"MLB", "NBA", "NFL", "NHL", "CFB", "CBB", "WNB", "XFB"}
 MARKET_REFRESH_COMMANDS = {
     "major": (
-        ("dk", [sys.executable, "monitor_dk_all.py", "print"], 1200),
-        ("circa", [sys.executable, "monitor_circa_all.py", "print"], 1200),
-        ("sbd", [sys.executable, "monitor_sbd_all.py"], 1200),
+        ("dk", [_VENV_PYTHON, "monitor_dk_all.py", "print"], 1200),
+        ("circa", [_VENV_PYTHON, "monitor_circa_all.py", "print"], 1200),
+        ("sbd", [_VENV_PYTHON, "monitor_sbd_all.py"], 1200),
     ),
     "other": (
-        ("dk", [sys.executable, "monitor_dk_other.py", "print"], 1200),
+        ("dk", [_VENV_PYTHON, "monitor_dk_other.py", "print"], 1200),
     ),
 }
 
@@ -423,7 +426,7 @@ def refresh_and_revalidate_alerts(
                     ]
                 )
                 attempts = latest_attempts(snapshot)
-                for provider in PROVIDER_ORDER:
+                for provider in active_game_providers():
                     if provider == "grok" and is_grok_disabled():
                         continue
                     if provider not in attempts:
@@ -475,7 +478,7 @@ def process_alert(alert, score_threshold=5.75, min_successful_models=2):
 
     recover_stale_attempts(snapshot)
     attempts = latest_attempts(snapshot)
-    for provider in PROVIDER_ORDER:
+    for provider in active_game_providers():
         if provider == "grok" and is_grok_disabled():
             continue
         if provider not in attempts:

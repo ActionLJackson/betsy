@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/betsy_venv_python.sh"
 
 GAME=$1
 GAME_ID=$2
@@ -59,14 +60,14 @@ RESPONSE=$(curl -s -X POST http://10.0.0.239:3000/api/search \
     },  
     \"optimizationMode\": \"$QUALITY\",
     \"sources\": [\"speed\"],
-    \"query\": $(echo "$FULL_PROMPT" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'),
+    \"query\": $(echo "$FULL_PROMPT" | "$PYTHON_BIN" -c 'import json,sys; print(json.dumps(sys.stdin.read()))'),
     \"history\": [],
     \"systemInstructions\": \"Focus on analyzing the bet using the bet split data provided and then search the internet for fundamental analysis of finding out why the sharps might like the game.\",
     \"stream\": false
   }")
 
 # Extract message + sources from the Vane JSON response
-echo "$RESPONSE" | python3 -c "
+echo "$RESPONSE" | "$PYTHON_BIN" -c "
 import json, sys
 data = json.load(sys.stdin)
 answer = data.get('message', '')

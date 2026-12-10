@@ -71,7 +71,8 @@ def make_goldmine_prop_key(gid: int, player_name: str, stat_type: str, direction
 
 
 def post_to_slack(message: str, channel: str = "goldmine-props", dry_run: bool = False) -> bool:
-    cmd = [sys.executable, os.path.join(REPO_DIR, "post_slack.py"), message, channel]
+    from venv_python import resolve_venv_python
+    cmd = [resolve_venv_python(REPO_DIR), os.path.join(REPO_DIR, "post_slack.py"), message, channel]
     if dry_run:
         cmd.append("--dry-run")
     res = subprocess.run(cmd, cwd=REPO_DIR, capture_output=True, text=True, check=False, timeout=25)

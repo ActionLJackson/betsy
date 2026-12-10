@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/betsy_venv_python.sh"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}"
@@ -25,7 +26,7 @@ else
     LOCAL_FILES+=("$SNAPSHOT_FILE")
   else
     # Generate database single-game context on the fly
-    python3 -c "
+    "$PYTHON_BIN" -c "
 import psycopg2, os
 from splits_helper import generate_game_splits_context
 try:
@@ -148,7 +149,7 @@ for RAW_MODEL in "${MODEL_CANDIDATES[@]}"; do
     if [ -s answer_approval.html ]; then
       MODEL_USED="$MODEL"
       rm -f tmp_codex_err.txt
-      python3 "${SCRIPT_DIR}/codex_accounts.py" mark-working >/dev/null 2>&1 || true
+      "$PYTHON_BIN" "${SCRIPT_DIR}/codex_accounts.py" mark-working >/dev/null 2>&1 || true
       break
     fi
   fi
@@ -156,13 +157,13 @@ for RAW_MODEL in "${MODEL_CANDIDATES[@]}"; do
   rm -f tmp_codex_err.txt
   if [ -n "$CODEX_ERR" ]; then
     echo "Codex error: $CODEX_ERR"
-    if python3 "${SCRIPT_DIR}/codex_accounts.py" handle-429 --error "$CODEX_ERR" --model "$MODEL"; then
+    if "$PYTHON_BIN" "${SCRIPT_DIR}/codex_accounts.py" handle-429 --error "$CODEX_ERR" --model "$MODEL"; then
       echo "Rotated Codex account; retrying $MODEL..."
       rm -f answer_approval.html
       if echo "$COMBINED_PROMPT" | "$CODEX_BIN" $SEARCH_FLAG exec -m "$MODEL" -c "model_reasoning_effort=$REASONING_EFFORT" -c "web_search=\"$WEB_SEARCH_MODE\"" --ephemeral --dangerously-bypass-approvals-and-sandbox -o answer_approval.html; then
         if [ -s answer_approval.html ]; then
           MODEL_USED="$MODEL"
-          python3 "${SCRIPT_DIR}/codex_accounts.py" mark-working >/dev/null 2>&1 || true
+          "$PYTHON_BIN" "${SCRIPT_DIR}/codex_accounts.py" mark-working >/dev/null 2>&1 || true
           break
         fi
       fi
@@ -179,7 +180,7 @@ fi
 if { [ -z "$MODEL_USED" ] || [ ! -s answer_approval.html ]; } && [ "$(uname -s)" = "Darwin" ] && [ "${ENABLE_BETSY_AI_FAILOVER:-1}" != "0" ]; then
   echo "Local OpenAI Codex unavailable/failed; attempting remote failover to betsy Codex..."
   rm -f answer_approval.html
-  COMBINED_PROMPT="$COMBINED_PROMPT" REASONING_EFFORT="$REASONING_EFFORT" WEB_SEARCH_MODE="$WEB_SEARCH_MODE" python3 -c '
+  COMBINED_PROMPT="$COMBINED_PROMPT" REASONING_EFFORT="$REASONING_EFFORT" WEB_SEARCH_MODE="$WEB_SEARCH_MODE" "$PYTHON_BIN" -c '
 import os, subprocess, sys
 from pathlib import Path
 prompt = os.environ["COMBINED_PROMPT"]
@@ -218,7 +219,7 @@ if [ -z "$MODEL_USED" ] || [ ! -s answer_approval.html ]; then
   if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
     echo "All OpenAI Codex candidates failed; falling back to agy backup '${OPENAI_BACKUP_MODEL}'..."
     rm -f answer_approval.html
-    AGY_BIN="$AGY_BIN" OPENAI_BACKUP_MODEL="$OPENAI_BACKUP_MODEL" COMBINED_PROMPT="$COMBINED_PROMPT" REPO_DIR="$REPO_DIR" python3 -c '
+    AGY_BIN="$AGY_BIN" OPENAI_BACKUP_MODEL="$OPENAI_BACKUP_MODEL" COMBINED_PROMPT="$COMBINED_PROMPT" REPO_DIR="$REPO_DIR" "$PYTHON_BIN" -c '
 import fcntl, os, subprocess, sys
 from pathlib import Path
 lock_path = Path(os.environ["REPO_DIR"]) / ".agy_cli.lock"
@@ -254,12 +255,12 @@ if [ -n "$MODEL_USED" ] && [ -s answer_approval.html ]; then
   export API_RESPONSE=$(cat approval.md)
   perl -i -pe "print \"*== OpenAI Codex $MODEL_USED: $GAME ===*\n\" if $. == 1" approval.md
   cp -f approval.md raw_response_${GAME_ID}.openai.txt
-  python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
+  "$PYTHON_BIN" "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" response --rm raw_response_*.txt 2>/dev/null || rm -f raw_response_*.txt
 
   if [ ! -f full_prompt_$GAME_ID.md ]; then
     echo "$FULL_PROMPT" > full_prompt_$GAME_ID.md
   fi
-  python3 "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_$GAME_ID.md 2>/dev/null || rm -f full_prompt_$GAME_ID.md
+  "$PYTHON_BIN" "$(cd "$(dirname "$0")/.." && pwd)/betsy_tar_store.py" prompt --rm full_prompt_$GAME_ID.md 2>/dev/null || rm -f full_prompt_$GAME_ID.md
 
   SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' approval.md | head -1 | sed 's/\/.*//' | tr -d ' ')
   if [ -z "$SCORE" ]; then
@@ -276,9 +277,9 @@ if [ -n "$MODEL_USED" ] && [ -s answer_approval.html ]; then
   if [ "${SKIP_SLACK:-0}" != "1" ]; then
     echo "printing to slack (score: $SCORE): $API_RESPONSE"
     if [ -n "$MESSAGE_ID" ]; then
-        python3 ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-openai --slack-provider openai
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-openai --slack-provider openai
     else
-        python3 ../post_slack.py "$API_RESPONSE"
+        "$PYTHON_BIN" ../post_slack.py "$API_RESPONSE"
     fi
   fi
   cp -f approval.md ../

@@ -25,6 +25,12 @@ import os
 import glob
 import argparse
 
+from venv_python import is_ollama_paused
+
+if is_ollama_paused():
+    print("[ollama] PAUSED: Local Ollama queries are paused (security hold). Set ALLOW_OLLAMA=1 to re-enable.", file=sys.stderr)
+    sys.exit(42)
+
 try:
     from openai import OpenAI
 except ImportError:

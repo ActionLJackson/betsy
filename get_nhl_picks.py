@@ -24,8 +24,8 @@ def run_downloader(url, output_path):
     script_path = os.path.abspath(SELENIUM_SCRIPT)
     output_abs_path = os.path.abspath(output_path)
     
-    # Use lowercase 'python' for the command
-    cmd = ['python3', script_path, url, output_abs_path]
+    from venv_python import resolve_venv_python
+    cmd = [resolve_venv_python(BASE_DIR), script_path, url, output_abs_path]
     print("Executing: " + ' '.join(cmd))
     
     # Run from BASE_DIR to ensure cookies.txt is found

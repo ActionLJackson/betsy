@@ -64,6 +64,7 @@ try:
         launch_attempts,
         generate_and_save_ai_summary,
         is_grok_disabled,
+        active_game_providers,
         PROVIDER_ORDER,
         MAIN_PROVIDERS,
     )
@@ -103,10 +104,13 @@ except Exception:
     def run_attempts(*args, **kwargs): return None
     def launch_attempts(*args, **kwargs): return None
     def is_grok_disabled(*args, **kwargs): return True
+    def active_game_providers(): return ("openai", "gemini", "gpt_oss")
     PROVIDER_ORDER = []
     MAIN_PROVIDERS = ("openai", "gemini", "gpt_oss")
     def provider_results(*args, **kwargs): return []
     def successful_scores(*args, **kwargs): return []
+
+from venv_python import resolve_venv_python
 
 STATE_FILE = os.path.join(REPO_DIR, "sent_starting_soon_alerts.json")
 EXCLUDED_SPORTS = set()
@@ -1551,7 +1555,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 if snapshot:
                     analysis_url = f"https://betsy.gpt-bet.com/betsy/analysis/{snapshot.pk}"
                     attempts = latest_attempts(snapshot)
-                    for provider in PROVIDER_ORDER:
+                    for provider in active_game_providers():
                         if provider == "grok" and is_grok_disabled():
                             continue
                         if provider not in attempts:
@@ -1802,7 +1806,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             print(f"\n🚀 TRIGGERING 30-MIN SLACK ALERT ({alert_channel}): {msg}")
 
             post_slack_py = os.path.join(REPO_DIR, "post_slack.py")
-            cmd = [sys.executable, post_slack_py, "--alert", msg, alert_channel]
+            cmd = [resolve_venv_python(REPO_DIR), post_slack_py, "--alert", msg, alert_channel]
             if dry_run:
                 cmd.append("--dry-run")
 

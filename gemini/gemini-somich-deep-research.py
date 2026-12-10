@@ -88,9 +88,9 @@ while True:
         slack_message = f"*== Gemini Deep Research: Mike Somich's Horse Racing Analysis ==*\n\n{result_text}"
         
         if message_id:
-            subprocess.run(["./post_slack.py", slack_message, "--reply-to", message_id, "horse-racing"])
+            subprocess.run([sys.executable, "./post_slack.py", slack_message, "--reply-to", message_id, "horse-racing"])
         else:
-            subprocess.run(["./post_slack.py", slack_message, "horse-racing"])
+            subprocess.run([sys.executable, "./post_slack.py", slack_message, "horse-racing"])
         break
     elif interaction.status == "failed":
         print(f"Research failed: {interaction.error}")

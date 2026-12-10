@@ -19,6 +19,7 @@ import psycopg2
 
 from splits_helper import find_game_in_db, generate_game_splits_context
 from fundamental_knn_helper import generate_game_fundamental_knn_context
+from venv_python import ensure_venv_env, is_allm_paused, resolve_venv_python
 from pikkit_props_store import (
     compute_50_50_prop_score,
     ensure_pikkit_prop_table,
@@ -126,23 +127,24 @@ def classify_bet_type(pick_text):
         "Return only JSON in the form {\"type\": \"prop\"} or "
         "{\"type\": \"side_total\"}.\nPick: " + pick_text
     )
-    # 1. Try AnythingLLM (allm/agy) local API
-    try:
-        from openai import OpenAI
-        allm_host = os.environ.get("ALLM_HOST", "http://localhost:3001")
-        allm_key = os.environ.get("ALLM_API_KEY", "ZH09DE4-V8CM8CX-MPXBFCY-HZQSJE1")
-        client = OpenAI(base_url=f"{allm_host}/api/v1/openai", api_key=allm_key)
-        resp = client.chat.completions.create(
-            model="my-workspace",
-            messages=[{"role": "user", "content": prompt}],
-            timeout=5,
-        )
-        if resp.choices and resp.choices[0].message.content:
-            txt = resp.choices[0].message.content.strip()
-            txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", txt)
-            return json.loads(txt).get("type") == "prop"
-    except Exception:
-        pass
+    # 1. Optional AnythingLLM (allm) local API — paused by default (security hold) unless ALLOW_ALLM=1
+    if not is_allm_paused():
+        try:
+            from openai import OpenAI
+            allm_host = os.environ.get("ALLM_HOST", "http://localhost:3001")
+            allm_key = os.environ.get("ALLM_API_KEY", "ZH09DE4-V8CM8CX-MPXBFCY-HZQSJE1")
+            client = OpenAI(base_url=f"{allm_host}/api/v1/openai", api_key=allm_key)
+            resp = client.chat.completions.create(
+                model="my-workspace",
+                messages=[{"role": "user", "content": prompt}],
+                timeout=5,
+            )
+            if resp.choices and resp.choices[0].message.content:
+                txt = resp.choices[0].message.content.strip()
+                txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", txt)
+                return json.loads(txt).get("type") == "prop"
+        except Exception:
+            pass
 
     # 2. Vertex AI Gemini fallback
     try:
@@ -166,7 +168,7 @@ def classify_bet_type(pick_text):
 def run_command(command, timeout=None):
     print("Running:", " ".join(command))
     try:
-        return subprocess.run(command, cwd=REPO_DIR, timeout=timeout, check=False).returncode
+        return subprocess.run(command, cwd=REPO_DIR, env=ensure_venv_env(os.environ, repo_dir=REPO_DIR), timeout=timeout, check=False).returncode
     except subprocess.TimeoutExpired:
         print(f"Command timed out after {timeout}s: {' '.join(command)}")
         return 124
@@ -174,23 +176,25 @@ def run_command(command, timeout=None):
 
 def refresh_betting_splits(sport, date_str):
     sport = sport.upper()[:3]
+    py_bin = resolve_venv_python(REPO_DIR)
     if sport in {"MLB", "NBA", "NFL", "NHL", "CFB", "CBB"}:
-        run_command([sys.executable, "monitor_dk_all.py", "print"], timeout=180)
+        run_command([py_bin, "monitor_dk_all.py", "print"], timeout=180)
     elif sport == "TEN":
-        run_command([sys.executable, "monitor_dk_tennis.py", "print"], timeout=180)
+        run_command([py_bin, "monitor_dk_tennis.py", "print"], timeout=180)
     else:
-        run_command([sys.executable, "monitor_dk_other.py", "print"], timeout=600)
+        run_command([py_bin, "monitor_dk_other.py", "print"], timeout=600)
 
     # pikkit_sport = get_pikkit_sport_code(sport)
     # run_command([
-    #     sys.executable, "pikkit_get_league.py", "--sport", pikkit_sport, "--today", "--import_db"
+    #     py_bin, "pikkit_get_league.py", "--sport", pikkit_sport, "--today", "--import_db"
     # ], timeout=600)
 
-    if sport == "MLB":
-        run_command([sys.executable, "monitor_sbd_all.py"], timeout=120)
+    # MLB season is over — only scrape active in-season sports in SBD
+    if sport in {"NBA", "NFL", "NHL", "CFB", "CBB"}:
+        run_command([py_bin, "monitor_sbd_all.py"], timeout=120)
 
     if sport in {"MLB", "NBA", "NFL", "NHL", "CFB", "CBB"}:
-        run_command([sys.executable, "monitor_circa_all.py", "print"], timeout=180)
+        run_command([py_bin, "monitor_circa_all.py", "print"], timeout=180)
 
     print(f"Split refresh complete for {sport} on {date_str}.")
 
@@ -383,7 +387,7 @@ def clear_provider_outputs():
 def run_provider(provider, script, timeout_env, default_timeout, pick, mid, message_id, context_file, skip_slack=False):
     provider_dir = REPO_DIR / provider
     command = ["bash", script, pick, str(mid), message_id, context_file]
-    env = os.environ.copy()
+    env = ensure_venv_env(os.environ, repo_dir=REPO_DIR)
     if skip_slack:
         env["SKIP_SLACK"] = "1"
     try:
@@ -616,10 +620,12 @@ def main():
             if scores[p][0] is not None:
                 print(f"{p} score: {scores[p][0]}")
 
-        # If GPT-OSS failed/EOL on a non-prop pick and Grok hasn't run yet, invoke Grok 4.7 on-demand as replacement
+        # If GPT-OSS failed/EOL on a non-prop pick and Grok hasn't run yet, invoke Grok 4.7 ONLY when explicitly enabled
         oss_attempted = any(p == "gpt_oss" for (p, _, _, _) in active_providers)
-        grok_disabled_flag = (REPO_DIR / ".grok_disabled").is_file() or (
-            os.environ.get("DISABLE_GROK", "").strip().lower() in ("1", "true", "yes")
+        grok_disabled_flag = (
+            (REPO_DIR / ".grok_disabled").is_file()
+            or os.environ.get("DISABLE_GROK", "").strip().lower() in ("1", "true", "yes")
+            or os.environ.get("ENABLE_GROK", "").strip().lower() not in ("1", "true", "yes")
         )
         if (
             not is_prop

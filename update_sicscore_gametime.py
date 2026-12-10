@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Wrapper to make directly executable
-"exec" "python3" "$0" "$@"
+""":"
+_sc_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+if [ -x "$_sc_dir/.venv/bin/python" ]; then
+    exec "$_sc_dir/.venv/bin/python" "$0" "$@"
+else
+    exec python3 "$0" "$@"
+fi
+":"""
 """
 Targeted SICScore NFL & NBA Gametime Health Grades Monitor & Updater
 ====================================================================
