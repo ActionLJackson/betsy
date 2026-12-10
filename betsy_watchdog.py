@@ -447,16 +447,29 @@ def get_postgres_metrics():
                 data["idle_connections"] += count
 
         try:
-            cur.execute("""
-                SELECT s.subname, s.subenabled, st.pid,
-                       st.received_lsn::text AS received_lsn,
-                       st.latest_end_lsn::text AS latest_end_lsn,
-                       COALESCE(ss.apply_error_count, 0) AS apply_error_count,
-                       COALESCE(ss.confl_insert_exists, 0) AS confl_insert_exists
-                FROM pg_subscription s
-                LEFT JOIN pg_stat_subscription st ON st.subid = s.oid AND st.relid IS NULL
-                LEFT JOIN pg_stat_subscription_stats ss ON ss.subid = s.oid;
-            """)
+            try:
+                cur.execute("""
+                    SELECT s.subname, s.subenabled, st.pid,
+                           st.received_lsn::text AS received_lsn,
+                           st.latest_end_lsn::text AS latest_end_lsn,
+                           COALESCE(ss.apply_error_count, 0) AS apply_error_count,
+                           COALESCE(ss.confl_insert_exists, 0) AS confl_insert_exists
+                    FROM pg_subscription s
+                    LEFT JOIN pg_stat_subscription st ON st.subid = s.oid AND st.relid IS NULL
+                    LEFT JOIN pg_stat_subscription_stats ss ON ss.subid = s.oid;
+                """)
+            except Exception:
+                conn.rollback()
+                cur.execute("""
+                    SELECT s.subname, s.subenabled, st.pid,
+                           st.received_lsn::text AS received_lsn,
+                           st.latest_end_lsn::text AS latest_end_lsn,
+                           COALESCE(ss.apply_error_count, 0) AS apply_error_count,
+                           0 AS confl_insert_exists
+                    FROM pg_subscription s
+                    LEFT JOIN pg_stat_subscription st ON st.subid = s.oid AND st.relid IS NULL
+                    LEFT JOIN pg_stat_subscription_stats ss ON ss.subid = s.oid;
+                """)
             subs = cur.fetchall()
             data["logical_subscriptions"] = []
             for srow in subs:
@@ -467,7 +480,6 @@ def get_postgres_metrics():
                 healed = 0
                 healed_tennis = 0
                 if sub_enabled and (sub_pid is None or received_lsn is None):
-                    # 1. Auto-heal subscriber-local rows (id >= 50000000) across published serial-PK tables
                     for pub_tbl in (
                         "sports.team_translations",
                         "sports.pikkit_prop_markets",
@@ -481,7 +493,6 @@ def get_postgres_metrics():
                             healed += cur.rowcount or 0
                         except Exception:
                             conn.rollback()
-                    # 2. Auto-heal subscriber-local sports.tennis rows that collide with publisher sports.tennis
                     try:
                         pub_conn = psycopg2.connect("dbname='sports' user='postgres' host='127.0.0.1' port='15432' connect_timeout=4")
                         with pub_conn.cursor() as pcur:
@@ -496,7 +507,7 @@ def get_postgres_metrics():
                                 healed_tennis += cur.rowcount or 0
                         pub_conn.close()
                     except Exception:
-                        pass
+                        conn.rollback()
                     if healed > 0 or healed_tennis > 0:
                         conn.commit()
                         print(
@@ -514,7 +525,7 @@ def get_postgres_metrics():
                     "auto_healed_tennis": healed_tennis,
                 })
         except Exception:
-            pass
+            conn.rollback()
 
         # 2. Long running queries (> 15s for active queries, > 60s for uncommitted idle transactions)
         cur.execute("""
@@ -804,7 +815,29 @@ def get_cron_and_log_metrics():
                 ).strip()
                 data["services"][svc] = out
             except subprocess.CalledProcessError as cpe:
-                data["services"][svc] = cpe.output.strip() or "failed"
+                st_val = cpe.output.strip() or "failed"
+                if svc == "betsy-tunnel" and st_val != "active":
+                    # Check standard cloudflared systemd unit or running cloudflared process on Azure/Ubuntu VMs
+                    for alt_unit in ("cloudflared", "cloudflared-tunnel"):
+                        try:
+                            alt_out = subprocess.check_output(
+                                ["systemctl", "is-active", alt_unit],
+                                stderr=subprocess.STDOUT,
+                                text=True,
+                                timeout=2,
+                            ).strip()
+                            if alt_out == "active":
+                                st_val = "active"
+                                break
+                        except Exception:
+                            pass
+                    if st_val != "active":
+                        try:
+                            if subprocess.run(["pgrep", "-f", "cloudflared.*tunnel"], capture_output=True, timeout=2).returncode == 0:
+                                st_val = "active"
+                        except Exception:
+                            pass
+                data["services"][svc] = st_val
             except Exception:
                 data["services"][svc] = "unknown"
     elif sys.platform == "darwin" and shutil.which("launchctl"):
@@ -980,8 +1013,8 @@ def get_credentials_and_env_health() -> dict:
 def get_endpoint_metrics():
     """Pings local Django endpoints on port 8001 and records TTFB latency."""
     endpoints = [
-        {"name": "admin_login", "url": "http://127.0.0.1:8001/admin/login/", "expected_status": 200},
-        {"name": "root_redirect", "url": "http://127.0.0.1:8001/", "expected_status": 302},
+        {"name": "admin_login", "url": "http://127.0.0.1:8001/admin/login/", "expected_statuses": (200,)},
+        {"name": "root_redirect", "url": "http://127.0.0.1:8001/", "expected_statuses": (200, 301, 302)},
     ]
     results = {}
 
@@ -1001,7 +1034,7 @@ def get_endpoint_metrics():
                     "url": ep["url"],
                     "status_code": status,
                     "latency_ms": elapsed_ms,
-                    "ok": status == ep["expected_status"],
+                    "ok": status in ep["expected_statuses"],
                 }
         except urllib.error.HTTPError as he:
             elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
@@ -1009,7 +1042,7 @@ def get_endpoint_metrics():
                 "url": ep["url"],
                 "status_code": he.code,
                 "latency_ms": elapsed_ms,
-                "ok": he.code == ep["expected_status"],
+                "ok": he.code in ep["expected_statuses"],
             }
         except Exception as exc:
             elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
