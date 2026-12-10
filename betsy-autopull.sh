@@ -38,6 +38,26 @@ load_azure_devops_pat() {
     return 1
 }
 
+load_github_pat() {
+    for var_name in GITHUB_PAT GITHUB_TOKEN GH_TOKEN; do
+        val="${!var_name:-}"
+        if [ -n "$val" ]; then
+            printf '%s' "$val"
+            return 0
+        fi
+    done
+    for env_f in "$REPO_DIR/.env.local" "$REPO_DIR/.env"; do
+        if [ -f "$env_f" ]; then
+            val=$(grep -E '^[[:space:]]*(export[[:space:]]+)?(GITHUB_PAT|GITHUB_TOKEN|GH_TOKEN)=' "$env_f" | tail -n 1 | cut -d= -f2- | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")
+            if [ -n "$val" ]; then
+                printf '%s' "$val"
+                return 0
+            fi
+        fi
+    done
+    return 1
+}
+
 git_fetch_branch() {
     ORIGIN_URL=$(git remote get-url origin 2>/dev/null || echo "")
     if printf '%s' "$ORIGIN_URL" | grep -qiE 'dev\.azure\.com|visualstudio\.com'; then
@@ -47,6 +67,19 @@ git_fetch_branch() {
             unset ADO_PAT
             GIT_CONFIG_COUNT=1 \
             GIT_CONFIG_KEY_0="http.https://dev.azure.com/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: Basic ${B64_AUTH}" \
+            git fetch origin "$BRANCH" --quiet
+            rc=$?
+            unset B64_AUTH
+            return $rc
+        fi
+    elif printf '%s' "$ORIGIN_URL" | grep -qiE '^https://github\.com/'; then
+        GH_PAT=$(load_github_pat || true)
+        if [ -n "$GH_PAT" ]; then
+            B64_AUTH=$(printf 'x-access-token:%s' "$GH_PAT" | base64 | tr -d '\r\n')
+            unset GH_PAT
+            GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
             GIT_CONFIG_VALUE_0="AUTHORIZATION: Basic ${B64_AUTH}" \
             git fetch origin "$BRANCH" --quiet
             rc=$?
