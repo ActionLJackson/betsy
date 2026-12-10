@@ -1035,6 +1035,15 @@ def poll_splits_via_cookie_or_test5_fallback(output_dir="selenium", dry_run=Fals
 
     if not dry_run and cur is not None:
         try:
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sports.source_feed_status (
+                    source_key TEXT PRIMARY KEY,
+                    last_updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    note TEXT
+                );
+                """
+            )
             for fk, cnt in (("dk", total_inserted_dk + total_updated_dk), ("circa", total_updated_circa)):
                 if cnt > 0:
                     cur.execute(
@@ -1045,8 +1054,8 @@ def poll_splits_via_cookie_or_test5_fallback(output_dir="selenium", dry_run=Fals
                         """,
                         (fk,),
                     )
-        except Exception:
-            pass
+        except Exception as hb_exc:
+            print(f"[dk_circa_browser] Warning updating source_feed_status: {hb_exc}")
 
     if cur:
         cur.close()
@@ -1489,6 +1498,15 @@ def poll_browser_splits(host="127.0.0.1", port=8932, mcp_url=None, output_dir="s
 
     if not dry_run and cur is not None:
         try:
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sports.source_feed_status (
+                    source_key TEXT PRIMARY KEY,
+                    last_updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    note TEXT
+                );
+                """
+            )
             for fk, cnt in (("dk", total_inserted_dk + total_updated_dk), ("circa", total_updated_circa)):
                 if cnt > 0:
                     cur.execute(
@@ -1499,8 +1517,8 @@ def poll_browser_splits(host="127.0.0.1", port=8932, mcp_url=None, output_dir="s
                         """,
                         (fk,),
                     )
-        except Exception:
-            pass
+        except Exception as hb_exc:
+            print(f"[dk_circa_browser] Warning updating source_feed_status: {hb_exc}")
 
     if cur:
         cur.close()

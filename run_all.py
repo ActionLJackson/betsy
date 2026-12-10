@@ -120,6 +120,7 @@ def check_unlinked_upcoming_games(upcoming_hours: float = 4.0) -> int:
 
 
 _TASK_LOG_TO_FEED_KEYS = {
+    "bootstrap_dk_circa_tabs.log": ("dk", "circa"),
     "update_dk_circa_browser.log": ("dk", "circa"),
     "update_covers.log": ("covers",),
     "monitor_sbd_all.log": ("sbd",),
@@ -171,6 +172,16 @@ def _record_source_feed_heartbeat(log_name: str, repo_dir: str) -> None:
         conn = psycopg2.connect(dsn)
         conn.autocommit = True
         with conn.cursor() as cur:
+            cur.execute(
+                """
+                CREATE SCHEMA IF NOT EXISTS sports;
+                CREATE TABLE IF NOT EXISTS sports.source_feed_status (
+                    source_key TEXT PRIMARY KEY,
+                    last_updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    note TEXT
+                );
+                """
+            )
             for k in keys:
                 cur.execute(
                     """
@@ -181,8 +192,8 @@ def _record_source_feed_heartbeat(log_name: str, repo_dir: str) -> None:
                     (k,),
                 )
         conn.close()
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"⚠️ [run_all] Warning recording source_feed_status heartbeat for {log_name}: {exc}")
 
 
 def run_tasks_in_parallel(tasks, repo_dir, env, default_timeout=240):

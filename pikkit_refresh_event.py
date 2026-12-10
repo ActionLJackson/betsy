@@ -848,13 +848,18 @@ def _run_refresh_main(args):
                     try:
                         cursor.execute(
                             """
+                            CREATE TABLE IF NOT EXISTS sports.source_feed_status (
+                                source_key TEXT PRIMARY KEY,
+                                last_updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                                note TEXT
+                            );
                             INSERT INTO sports.source_feed_status (source_key, last_updated_at)
                             VALUES ('pk', NOW())
                             ON CONFLICT (source_key) DO UPDATE SET last_updated_at = NOW();
                             """
                         )
-                    except Exception:
-                        pass
+                    except Exception as hb_exc:
+                        print(f"[pikkit_refresh_event] Warning updating source_feed_status: {hb_exc}")
                     try:
                         from pikkit_props_store import sync_pikkit_props_to_temp_picks
                         sync_pikkit_props_to_temp_picks(conn, days=7)

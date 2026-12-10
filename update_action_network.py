@@ -1053,13 +1053,18 @@ def run_action_network_pipeline(
         try:
             cur.execute(
                 """
+                CREATE TABLE IF NOT EXISTS sports.source_feed_status (
+                    source_key TEXT PRIMARY KEY,
+                    last_updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    note TEXT
+                );
                 INSERT INTO sports.source_feed_status (source_key, last_updated_at)
                 VALUES ('action', NOW())
                 ON CONFLICT (source_key) DO UPDATE SET last_updated_at = NOW();
                 """
             )
-        except Exception:
-            pass
+        except Exception as hb_exc:
+            print(f"[action] Warning updating source_feed_status: {hb_exc}")
 
     print(
         f"\n✅ [update_action_network] Done: fetched={stats['fetched_unique']}, "
