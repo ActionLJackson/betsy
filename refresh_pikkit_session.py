@@ -1,32 +1,52 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+"""
+refresh_pikkit_session.py
 
-import os
-import sys
-import re
-import time
+Selenium-free Pikkit session_id extractor & validator for Betsy.
+Extracts the active 24-character hex PIKKIT_SESSION_ID from an already-authenticated
+Chrome browser (without requiring selenium) using three automatic methods:
+  1. Live Playwright MCP browser (PlaywrightMCPDriver on port 8933 / PLAYWRIGHT_PORT / 8932 / 8931),
+     inspecting any open app.pikkit.com tab first (or navigating to https://app.pikkit.com/events).
+  2. Live Chrome DevTools Protocol (127.0.0.1:9222) if raw Chrome was launched with --remote-debugging-port=9222.
+  3. On-disk Chrome profile Local Storage / Session Storage LevelDB scanner
+     (/home/ubuntu/.config/betsy-chrome-profile, /tmp/chrome-profile, ~/.config/google-chrome),
+     safe to run even while an interactive Chrome window is open.
+
+Verifies extracted candidates against https://prod-website.pikkit.app/events/all (HTTP 200)
+and updates PIKKIT_SESSION_ID in .env / .env.local.
+"""
+
 import argparse
-import requests
+import base64
 from datetime import datetime
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import struct
+import sys
+import tempfile
+import time
+import urllib.request
+import requests
 
-# Target files where session_id needs to be updated (kept for fallback pattern matching if needed)
-TARGET_FILES = [
-    "pikkit_get_today.py",
-    "pikkit_get_league.py",
-    "pikkit_nfl.py",
-    "pikkit_get_all.py"
-]
+REPO_DIR = os.path.dirname(os.path.realpath(__file__))
+if REPO_DIR not in sys.path:
+    sys.path.insert(0, REPO_DIR)
+
+HEX_24_EXACT_RE = re.compile(r"^[a-f0-9]{24}$")
+HEX_24_FIND_RE = re.compile(r"\b([a-f0-9]{24})\b")
+BYTES_HEX24_RE = re.compile(rb"(?<![a-f0-9])([a-f0-9]{24})(?![a-f0-9])")
+UTF16LE_HEX24_RE = re.compile(rb"(?<![a-f0-9]\x00)((?:[a-f0-9]\x00){24})(?![a-f0-9]\x00)")
+
 
 def load_dotenv():
     """Loads environment variables from .env.local and .env files in the script directory."""
-    repo_dir = os.path.dirname(os.path.realpath(__file__))
-    for filename in [".env.local", ".env"]:
-        path = os.path.join(repo_dir, filename)
+    for filename in (".env.local", ".env"):
+        path = os.path.join(REPO_DIR, filename)
         if not os.path.isfile(path):
             continue
         try:
@@ -35,484 +55,506 @@ def load_dotenv():
                     line = line.strip()
                     if not line or line.startswith("#") or "=" not in line:
                         continue
+                    if line.startswith("export "):
+                        line = line[7:].strip()
                     key, value = line.split("=", 1)
                     key = key.strip()
                     value = value.strip().strip('"').strip("'")
                     if key:
                         os.environ.setdefault(key, value)
-        except Exception as e:
-            print(f"Error loading {filename}: {e}")
+        except Exception as exc:
+            print(f"Error loading {filename}: {exc}")
+
 
 def read_current_session_id():
-    """Reads the current session_id from .env.local, .env, or falls back to pikkit_get_today.py."""
+    """Reads the current PIKKIT_SESSION_ID from .env.local, .env, or pikkit_get_today.py."""
     load_dotenv()
     session_id = os.environ.get("PIKKIT_SESSION_ID")
     if session_id:
-        return session_id
+        return session_id.strip()
 
-    filename = "pikkit_get_today.py"
+    filename = os.path.join(REPO_DIR, "pikkit_get_today.py")
     if not os.path.exists(filename):
         return None
     try:
-        with open(filename, "r") as f:
+        with open(filename, "r", encoding="utf-8") as f:
             content = f.read()
-        match = re.search(r'session_id\s*=\s*(?:os\.environ\.get\(\s*["\']PIKKIT_SESSION_ID["\']\s*,\s*)?["\']([a-f0-9]{24})["\']', content)
+        match = re.search(
+            r'session_id\s*=\s*(?:os\.environ\.get\(\s*["\']PIKKIT_SESSION_ID["\']\s*,\s*)?["\']([a-f0-9]{24})["\']',
+            content,
+        )
         if match:
             return match.group(1)
-    except Exception as e:
-        print(f"Error reading session_id from {filename}: {e}")
+    except Exception as exc:
+        print(f"Error reading session_id from {filename}: {exc}")
     return None
 
-def verify_session_id(session_id):
-    """Sends a request to the Pikkit API to check if the session_id is valid."""
-    if not session_id:
+
+def verify_session_id(session_id: str | None, quiet: bool = False) -> bool:
+    """Sends an authenticated request to Pikkit API to confirm `session_id` returns HTTP 200."""
+    if not session_id or not HEX_24_EXACT_RE.match(session_id):
         return False
     url = "https://prod-website.pikkit.app/events/all"
     headers = {
         "Authorization": session_id,
         "Accept": "application/json, text/plain, */*",
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
+        "User-Agent": (
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
+        ),
     }
     params = {
         "query_date": datetime.now().strftime("%Y-%m-%d"),
-        "league_offset": 0
+        "league_offset": 0,
     }
     try:
-        print(f"Verifying session ID {session_id} against Pikkit API...")
+        if not quiet:
+            print(f"Verifying session ID {session_id[:6]}...{session_id[-4:]} against Pikkit API...")
         response = requests.get(url, headers=headers, params=params, timeout=10)
         if response.status_code == 200:
-            print("Session ID is VALID.")
+            if not quiet:
+                print("Session ID is VALID (HTTP 200).")
             return True
-        else:
-            print(f"Session ID is INVALID (Status Code: {response.status_code}).")
-            return False
-    except Exception as e:
-        print(f"Error validating session ID: {e}")
+        if not quiet:
+            print(f"Session ID rejected (HTTP {response.status_code}).")
+        return False
+    except Exception as exc:
+        if not quiet:
+            print(f"Error validating session ID: {exc}")
         return False
 
-def update_session_id_in_env(new_session_id):
-    """Updates or adds PIKKIT_SESSION_ID in .env.local or .env."""
-    repo_dir = os.path.dirname(os.path.realpath(__file__))
-    local_env_path = os.path.join(repo_dir, ".env.local")
-    env_path = os.path.join(repo_dir, ".env")
-    
-    # Determine target file:
-    # 1. If PIKKIT_SESSION_ID already exists in .env.local, use that
-    # 2. If it already exists in .env, use that
-    # 3. Otherwise, if .env.local exists, use that
-    # 4. Otherwise, if .env exists, use that
-    # 5. Default to .env.local
-    target_path = None
+
+def update_session_id_in_env(new_session_id: str) -> None:
+    """Updates or appends PIKKIT_SESSION_ID in .env (and .env.local if it already defines PIKKIT_SESSION_ID)."""
+    local_env_path = os.path.join(REPO_DIR, ".env.local")
+    env_path = os.path.join(REPO_DIR, ".env")
+
+    targets = []
+    if os.path.isfile(env_path):
+        targets.append(env_path)
     if os.path.isfile(local_env_path):
-        with open(local_env_path, "r", encoding="utf-8") as f:
-            if "PIKKIT_SESSION_ID" in f.read():
-                target_path = local_env_path
-                
-    if not target_path and os.path.isfile(env_path):
-        with open(env_path, "r", encoding="utf-8") as f:
-            if "PIKKIT_SESSION_ID" in f.read():
-                target_path = env_path
-                
-    if not target_path:
-        if os.path.isfile(local_env_path):
-            target_path = local_env_path
-        elif os.path.isfile(env_path):
-            target_path = env_path
-        else:
-            target_path = local_env_path
-            
-    lines = []
-    updated = False
-    if os.path.isfile(target_path):
-        with open(target_path, "r", encoding="utf-8") as f:
-            for line in f:
-                if line.strip().startswith("PIKKIT_SESSION_ID"):
-                    lines.append(f"PIKKIT_SESSION_ID={new_session_id}\n")
-                    updated = True
-                else:
-                    lines.append(line)
-                    
-    if not updated:
-        if lines and not lines[-1].endswith("\n"):
-            lines[-1] += "\n"
-        lines.append(f"PIKKIT_SESSION_ID={new_session_id}\n")
-        
-    with open(target_path, "w", encoding="utf-8") as f:
-        f.writelines(lines)
-        
-    print(f"Updated PIKKIT_SESSION_ID to {new_session_id} in {os.path.basename(target_path)}")
+        with open(local_env_path, "r", encoding="utf-8", errors="ignore") as fh:
+            if "PIKKIT_SESSION_ID" in fh.read() or not targets:
+                targets.append(local_env_path)
+    if not targets:
+        targets.append(env_path)
 
-def scan_for_session_id(driver):
-    """Scans localStorage, sessionStorage, and cookies for a 24-character hexadecimal session ID."""
-    hex_24_pattern = re.compile(r'^[a-f0-9]{24}$')
-    
-    # 1. Scan localStorage
-    try:
-        keys = driver.execute_script("return Object.keys(window.localStorage);")
-        for key in keys:
-            val = driver.execute_script(f"return window.localStorage.getItem('{key}');")
-            if val and hex_24_pattern.match(val):
-                print(f"Found session_id in localStorage key '{key}': {val}")
-                return val
-    except Exception as e:
-        print(f"Error scanning localStorage: {e}")
+    for target_path in targets:
+        lines = []
+        updated = False
+        if os.path.isfile(target_path):
+            with open(target_path, "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    stripped = line.strip()
+                    if stripped.startswith("PIKKIT_SESSION_ID=") or stripped.startswith("export PIKKIT_SESSION_ID="):
+                        lines.append(f"PIKKIT_SESSION_ID={new_session_id}\n")
+                        updated = True
+                    else:
+                        lines.append(line)
 
-    # 2. Scan sessionStorage
-    try:
-        keys = driver.execute_script("return Object.keys(window.sessionStorage);")
-        for key in keys:
-            val = driver.execute_script(f"return window.sessionStorage.getItem('{key}');")
-            if val and hex_24_pattern.match(val):
-                print(f"Found session_id in sessionStorage key '{key}': {val}")
-                return val
-    except Exception as e:
-        print(f"Error scanning sessionStorage: {e}")
+        if not updated:
+            if lines and not lines[-1].endswith("\n"):
+                lines[-1] += "\n"
+            lines.append(f"PIKKIT_SESSION_ID={new_session_id}\n")
 
-    # 3. Scan cookies
-    try:
-        cookies = driver.get_cookies()
-        for cookie in cookies:
-            val = cookie.get('value')
-            if val and hex_24_pattern.match(val):
-                print(f"Found session_id in cookie '{cookie.get('name')}': {val}")
-                return val
-    except Exception as e:
-        print(f"Error scanning cookies: {e}")
+        with open(target_path, "w", encoding="utf-8") as f:
+            f.writelines(lines)
+        try:
+            os.chmod(target_path, 0o600)
+        except Exception:
+            pass
+        print(f"Updated PIKKIT_SESSION_ID in {os.path.basename(target_path)}")
 
-    # 4. Scan nested JSON objects in localStorage
+
+def _collect_candidates_from_storage_dump(dump_obj, out_list: list[str], seen: set[str]) -> None:
+    if not dump_obj:
+        return
+    if isinstance(dump_obj, dict):
+        # Prioritize exact 24-hex values and keys mentioning session / token / auth / user
+        priority_items = sorted(
+            dump_obj.items(),
+            key=lambda kv: 0 if any(w in str(kv[0]).lower() for w in ("session", "token", "auth", "user", "pikkit")) else 1,
+        )
+        for _k, v in priority_items:
+            sval = str(v or "").strip().strip('"')
+            if HEX_24_EXACT_RE.match(sval) and sval not in seen:
+                seen.add(sval)
+                out_list.append(sval)
+        for _k, v in priority_items:
+            for m in HEX_24_FIND_RE.findall(str(v or "")):
+                if m not in seen:
+                    seen.add(m)
+                    out_list.append(m)
+    elif isinstance(dump_obj, str):
+        for m in HEX_24_FIND_RE.findall(dump_obj):
+            if m not in seen:
+                seen.add(m)
+                out_list.append(m)
+
+
+def scan_for_session_id(driver) -> str | None:
+    """
+    Scans localStorage, sessionStorage, and cookies of an active PlaywrightMCPDriver
+    (or compatible browser driver) for a verified 24-hex Pikkit session ID.
+    """
+    candidates: list[str] = []
+    seen: set[str] = set()
+
+    # 1. Dump entire localStorage & sessionStorage in two single JS calls
+    for storage_expr in (
+        "JSON.stringify(Object.assign({}, window.localStorage))",
+        "JSON.stringify(Object.assign({}, window.sessionStorage))",
+    ):
+        try:
+            raw_json = driver.execute_script(f"return {storage_expr};")
+            if raw_json:
+                parsed = json.loads(raw_json) if isinstance(raw_json, str) else raw_json
+                _collect_candidates_from_storage_dump(parsed, candidates, seen)
+        except Exception as exc:
+            print(f"Notice scanning web storage: {exc}")
+
+    # 2. Scan cookies for pikkit.com / pikkit.app
     try:
-        keys = driver.execute_script("return Object.keys(window.localStorage);")
-        for key in keys:
-            val = driver.execute_script(f"return window.localStorage.getItem('{key}');")
-            if val and (val.startswith('{') or val.startswith('[')):
-                matches = re.findall(r'\b[a-f0-9]{24}\b', val)
-                if matches:
-                    print(f"Found nested session_id in localStorage key '{key}': {matches[0]}")
-                    return matches[0]
-    except Exception as e:
-        print(f"Error scanning nested localStorage: {e}")
+        try:
+            cookies = driver.get_cookies(["https://app.pikkit.com", "https://pikkit.com", "https://prod-website.pikkit.app"])
+        except TypeError:
+            cookies = driver.get_cookies()
+        for cookie in cookies or []:
+            val = str(cookie.get("value") or "").strip().strip('"')
+            if HEX_24_EXACT_RE.match(val) and val not in seen:
+                seen.add(val)
+                candidates.append(val)
+            else:
+                for m in HEX_24_FIND_RE.findall(val):
+                    if m not in seen:
+                        seen.add(m)
+                        candidates.append(m)
+    except Exception as exc:
+        print(f"Notice scanning cookies: {exc}")
+
+    # Verify candidates against live Pikkit API
+    for cand in candidates:
+        if verify_session_id(cand, quiet=True):
+            print(f"Found verified Pikkit session_id in live browser: {cand[:6]}...{cand[-4:]}")
+            return cand
+
+    # If live API verification wasn't reachable or only one exact candidate existed, return first exact match
+    if len(candidates) == 1:
+        return candidates[0]
+    return None
+
+
+def extract_from_playwright_mcp() -> str | None:
+    """Connects to an active Playwright MCP browser server (8933/8932/8931) and extracts PIKKIT_SESSION_ID."""
+    try:
+        from playwright_mcp_driver import (
+            PlaywrightMCPDriver,
+            get_configured_playwright_port,
+            is_playwright_mcp_available,
+        )
+    except Exception as exc:
+        print(f"PlaywrightMCPDriver unavailable: {exc}")
+        return None
+
+    cfg_port = get_configured_playwright_port(8933)
+    ports_to_try = []
+    for p in (cfg_port, 8933, 8932, 8931):
+        if p not in ports_to_try:
+            ports_to_try.append(p)
+
+    active_port = None
+    for p in ports_to_try:
+        if is_playwright_mcp_available(port=p, timeout=3.0):
+            active_port = p
+            break
+
+    if not active_port:
+        return None
+
+    print(f"Connecting to active Playwright MCP browser on 127.0.0.1:{active_port}...")
+    drv = PlaywrightMCPDriver(mcp_url=f"http://127.0.0.1:{active_port}/mcp", port=active_port, timeout=30.0)
+    try:
+        # 1. Check if an app.pikkit.com tab is already open right now!
+        switched_to_open_pikkit = False
+        try:
+            tabs = drv.list_tabs_metadata()
+            for tab in tabs or []:
+                t_url = (tab.get("url") or "").lower()
+                if "pikkit.com" in t_url or "pikkit.app" in t_url:
+                    drv.switch_to.window(tab["handle"])
+                    switched_to_open_pikkit = True
+                    print(f"Switched to already-open Pikkit tab: {tab.get('url')}")
+                    break
+        except Exception:
+            pass
+
+        if switched_to_open_pikkit:
+            tok = scan_for_session_id(drv)
+            if tok and verify_session_id(tok):
+                return tok
+
+        # 2. Navigate to https://app.pikkit.com/events using the authenticated profile
+        for url in ("https://app.pikkit.com/events", "https://app.pikkit.com/"):
+            print(f"Loading {url} in Playwright MCP browser...")
+            drv.get(url)
+            time.sleep(4.0)
+            tok = scan_for_session_id(drv)
+            if tok and verify_session_id(tok):
+                return tok
+    finally:
+        drv.quit()
 
     return None
 
-def delete_all_matching_emails(driver):
-    """Searches for starred Pikkit verification emails, selects all, and deletes them."""
-    print("Checking for and deleting any stale Pikkit verification emails...")
-    try:
-        driver.get("https://mail.google.com/mail/u/0/#search/%22Pikkit+verification%22+is%3Astarred")
-        
-        # Wait for either rows to appear or the "no messages" container
-        start_wait = time.time()
-        has_emails = False
-        while time.time() - start_wait < 10:
-            # Check if we are redirected to a Google Account login page
-            current_url = driver.current_url
-            if "accounts.google.com" in current_url or "workspace.google.com" in current_url:
-                print("Warning: Gmail is not logged in on this profile.")
-                return
-                
-            rows = driver.find_elements(By.XPATH, "//tr[@role='row']")
-            if rows:
-                has_emails = True
+
+def _cdp_ws_eval(ws_url: str, expression: str, timeout: float = 5.0) -> str | None:
+    """Minimal stdlib RFC-6455 WebSocket client to evaluate JS on a local Chrome CDP port (9222)."""
+    m = re.match(r"^ws://([^/:]+):(\d+)(/.*)$", ws_url)
+    if not m:
+        return None
+    host, port, path = m.group(1), int(m.group(2)), m.group(3)
+    key = base64.b64encode(os.urandom(16)).decode("ascii")
+    req = (
+        f"GET {path} HTTP/1.1\r\n"
+        f"Host: {host}:{port}\r\n"
+        f"Upgrade: websocket\r\n"
+        f"Connection: Upgrade\r\n"
+        f"Sec-WebSocket-Key: {key}\r\n"
+        f"Sec-WebSocket-Version: 13\r\n\r\n"
+    ).encode("ascii")
+
+    with socket.create_connection((host, port), timeout=timeout) as sock:
+        sock.settimeout(timeout)
+        sock.sendall(req)
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            chunk = sock.recv(4096)
+            if not chunk:
+                return None
+            buf += chunk
+        header_end = buf.index(b"\r\n\r\n") + 4
+        leftover = buf[header_end:]
+
+        payload = json.dumps({
+            "id": 1,
+            "method": "Runtime.evaluate",
+            "params": {"expression": expression, "returnByValue": True},
+        }).encode("utf-8")
+        mask = os.urandom(4)
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        plen = len(payload)
+        if plen < 126:
+            frame_hdr = struct.pack("!BB", 0x81, 0x80 | plen)
+        elif plen < 65536:
+            frame_hdr = struct.pack("!BBH", 0x81, 0x80 | 126, plen)
+        else:
+            frame_hdr = struct.pack("!BBQ", 0x81, 0x80 | 127, plen)
+        sock.sendall(frame_hdr + mask + masked)
+
+        # Read single server response frame
+        data = leftover
+        while len(data) < 2:
+            chunk = sock.recv(8192)
+            if not chunk:
+                return None
+            data += chunk
+        b1 = data[1] & 0x7F
+        idx = 2
+        if b1 == 126:
+            while len(data) < 4:
+                data += sock.recv(8192)
+            msg_len = struct.unpack("!H", data[2:4])[0]
+            idx = 4
+        elif b1 == 127:
+            while len(data) < 10:
+                data += sock.recv(8192)
+            msg_len = struct.unpack("!Q", data[2:10])[0]
+            idx = 10
+        else:
+            msg_len = b1
+        while len(data) < idx + msg_len:
+            chunk = sock.recv(16384)
+            if not chunk:
                 break
-            
-            # Check if Gmail shows "No messages match your search"
+            data += chunk
+        raw_msg = data[idx : idx + msg_len].decode("utf-8", errors="ignore")
+        resp_obj = json.loads(raw_msg)
+        return (((resp_obj.get("result") or {}).get("result") or {}).get("value"))
+
+
+def extract_from_cdp_port(port: int = 9222) -> str | None:
+    """Extracts PIKKIT_SESSION_ID directly from a running Chrome with --remote-debugging-port=9222."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2.5) as r:
+            targets = json.loads(r.read().decode("utf-8"))
+    except Exception:
+        return None
+
+    candidates: list[str] = []
+    seen: set[str] = set()
+    for tgt in targets or []:
+        t_url = (tgt.get("url") or "").lower()
+        ws_url = tgt.get("webSocketDebuggerUrl")
+        if not ws_url or ("pikkit.com" not in t_url and "pikkit.app" not in t_url):
+            continue
+        print(f"Found open Pikkit tab on CDP port {port}: {tgt.get('url')}")
+        for expr in (
+            "JSON.stringify(Object.assign({}, window.localStorage))",
+            "JSON.stringify(Object.assign({}, window.sessionStorage))",
+            "document.cookie",
+        ):
             try:
-                body_text = driver.find_element(By.TAG_NAME, "body").text
-                if "No messages match your search" in body_text or "No mail matches" in body_text:
-                    break
+                val = _cdp_ws_eval(ws_url, expr)
+                if val:
+                    try:
+                        parsed = json.loads(val)
+                    except Exception:
+                        parsed = val
+                    _collect_candidates_from_storage_dump(parsed, candidates, seen)
             except Exception:
                 pass
-            time.sleep(1)
-            
-        if not has_emails:
-            print("No starred Pikkit verification emails found to clean up.")
-            return
-            
-        print("Found starred Pikkit verification emails. Deleting them...")
-        
-        # Click the "Select all" checkbox at the top-left of the toolbar
-        select_all_checkboxes = [
-            "//span[@role='checkbox' and @aria-label='Select']",
-            "//span[@role='checkbox' and contains(@aria-label, 'Select')]",
-            "//div[@role='button' and @aria-label='Select']//span[@role='checkbox']",
-            "//div[@aria-label='Select']",
-            "//div[@role='presentation']//div[@role='button' and @aria-label='Select']"
+
+    for cand in candidates:
+        if verify_session_id(cand):
+            return cand
+    return None
+
+
+def scan_chrome_profile_storage(profile_dirs: list[str] | None = None) -> str | None:
+    """
+    Scans Chrome's on-disk Local Storage / Session Storage LevelDB files (UTF-8 & UTF-16LE)
+    for 24-hex Pikkit tokens and verifies them live against Pikkit's API.
+    Works safely even while Chrome is currently open (copies small LevelDB files to temp dir).
+    """
+    if not profile_dirs:
+        home = os.path.expanduser("~")
+        profile_dirs = [
+            os.environ.get("CHROME_USER_DATA_DIR") or "",
+            "/home/ubuntu/.config/betsy-chrome-profile",
+            "/tmp/chrome-profile",
+            os.path.join(home, ".config", "betsy-chrome-profile"),
+            os.path.join(home, ".config", "google-chrome"),
+            os.path.join(home, "Library", "Application Support", "Google", "Chrome"),
         ]
-        
-        clicked_select_all = False
-        for xpath in select_all_checkboxes:
-            try:
-                checkboxes = driver.find_elements(By.XPATH, xpath)
-                for cb in checkboxes:
-                    if cb.is_displayed():
-                        cb.click()
-                        clicked_select_all = True
-                        print("Clicked 'Select all' checkbox.")
-                        break
-                if clicked_select_all:
-                    break
-            except Exception:
-                continue
-                
-        if not clicked_select_all:
-            # Fallback: try to select individual row checkboxes
-            print("Could not click 'Select all' checkbox. Trying individual checkboxes...")
-            row_checkboxes = driver.find_elements(By.XPATH, "//tr[@role='row']//div[@role='checkbox']")
-            for cb in row_checkboxes:
-                try:
-                    if cb.is_displayed():
-                        cb.click()
-                        clicked_select_all = True
-                except Exception:
-                    pass
-            if clicked_select_all:
-                print("Selected individual checkboxes.")
-            
-        time.sleep(1)
-        
-        # Click the Delete button in the toolbar
-        delete_xpaths = [
-            "//div[@act='10']",
-            "//div[@aria-label='Delete' or @data-tooltip='Delete']",
-            "//div[contains(@class, 'ar9')]"
-        ]
-        
-        clicked_delete = False
-        for xpath in delete_xpaths:
-            try:
-                delete_btns = driver.find_elements(By.XPATH, xpath)
-                for btn in delete_btns:
-                    if btn.is_displayed() and btn.is_enabled():
-                        btn.click()
-                        clicked_delete = True
-                        print("Clicked 'Delete' button.")
-                        break
-                if clicked_delete:
-                    break
-            except Exception:
-                continue
-                
-        if not clicked_delete:
-            # Try javascript click on any found delete button
-            for xpath in delete_xpaths:
-                try:
-                    delete_btns = driver.find_elements(By.XPATH, xpath)
-                    for btn in delete_btns:
-                        if btn.is_displayed():
-                            driver.execute_script("arguments[0].click();", btn)
-                            clicked_delete = True
-                            print("Clicked 'Delete' button via JS.")
-                            break
-                    if clicked_delete:
-                        break
-                except Exception:
+
+    near_pikkit: list[str] = []
+    other_candidates: list[str] = []
+    seen: set[str] = set()
+    seen_realpaths: set[str] = set()
+
+    pikkit_utf8 = b"pikkit"
+    pikkit_utf16 = "pikkit".encode("utf-16le")
+
+    for base in profile_dirs:
+        if not base or not os.path.isdir(base):
+            continue
+        real_base = os.path.realpath(base)
+        if real_base in seen_realpaths:
+            continue
+        seen_realpaths.add(real_base)
+
+        for sub_prof in ("Default", "Profile 1", "Profile 2", "."):
+            for storage_rel in (
+                os.path.join(sub_prof, "Local Storage", "leveldb"),
+                os.path.join(sub_prof, "Session Storage"),
+            ):
+                src_dir = os.path.join(real_base, storage_rel)
+                if not os.path.isdir(src_dir):
                     continue
-                    
-        if clicked_delete:
-            print("Successfully deleted stale Pikkit verification emails.")
-            time.sleep(2)
-        else:
-            print("Warning: Could not find or click the 'Delete' button.")
-            
-    except Exception as e:
-        print(f"Error during stale email deletion: {e}")
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    try:
+                        for entry in os.listdir(src_dir):
+                            if entry.endswith((".ldb", ".log", ".sst")):
+                                shutil.copy2(os.path.join(src_dir, entry), os.path.join(tmp_dir, entry))
+                    except Exception:
+                        continue
+
+                    # Sort newest files first (.log contains the most recent uncompacted writes!)
+                    files = sorted(
+                        Path(tmp_dir).iterdir(),
+                        key=lambda p: (0 if p.suffix == ".log" else 1, -p.stat().st_mtime),
+                    )
+                    for fpath in files:
+                        try:
+                            blob = fpath.read_bytes()
+                        except Exception:
+                            continue
+                        low_blob = blob.lower()
+
+                        for m in BYTES_HEX24_RE.finditer(low_blob):
+                            tok = m.group(1).decode("ascii")
+                            if tok in seen:
+                                continue
+                            window = low_blob[max(0, m.start() - 2048) : min(len(low_blob), m.end() + 2048)]
+                            seen.add(tok)
+                            if pikkit_utf8 in window or pikkit_utf16 in window:
+                                near_pikkit.append(tok)
+                            else:
+                                other_candidates.append(tok)
+
+                        for m in UTF16LE_HEX24_RE.finditer(low_blob):
+                            tok = m.group(1)[::2].decode("ascii")
+                            if tok in seen:
+                                continue
+                            window = low_blob[max(0, m.start() - 4096) : min(len(low_blob), m.end() + 4096)]
+                            seen.add(tok)
+                            if pikkit_utf8 in window or pikkit_utf16 in window:
+                                near_pikkit.append(tok)
+                            else:
+                                other_candidates.append(tok)
+
+    ordered = near_pikkit + other_candidates[:40]
+    if ordered:
+        print(
+            f"Scanning {len(near_pikkit)} Pikkit-adjacent token(s) "
+            f"(+{min(40, len(other_candidates))} fallback) from Chrome profile storage..."
+        )
+    for cand in ordered:
+        if verify_session_id(cand, quiet=True):
+            print(f"Verified active Pikkit session_id from Chrome profile storage: {cand[:6]}...{cand[-4:]}")
+            return cand
+
+    return None
+
 
 def main():
-    parser = argparse.ArgumentParser(description="Refresh Pikkit session ID")
-    parser.add_argument('--force', action='store_true', help="Force refresh even if current session ID is valid")
-    parser.add_argument('--stealth', action='store_true', help="Use undetected-chromedriver for stealth browser interaction")
+    parser = argparse.ArgumentParser(description="Extract and verify Pikkit session ID from open Chrome / Playwright MCP")
+    parser.add_argument("--force", action="store_true", help="Force extraction from browser even if current .env PIKKIT_SESSION_ID is valid")
+    parser.add_argument("--stealth", action="store_true", help="Compatibility flag (no-op; Selenium removed)")
+    parser.add_argument("--profile-dir", default=None, help="Optional Chrome user-data-dir path to scan")
     args = parser.parse_args()
 
-    # Step 1: Read and verify current session ID
     current_sid = read_current_session_id()
     if current_sid and not args.force:
         if verify_session_id(current_sid):
-            print("Pikkit session is still active and valid. No refresh needed.")
+            print("Current PIKKIT_SESSION_ID in .env is active and valid. No refresh needed.")
             return
 
-    print("Refreshing Pikkit session ID...")
+    print("Extracting PIKKIT_SESSION_ID from open Chrome browser / profile (Selenium-free)...")
 
-    # Step 2: Initialize Chrome driver
-    driver = None
-    if args.stealth:
-        try:
-            import undetected_chromedriver as uc
-            options = uc.ChromeOptions()
-            options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
-            driver = uc.Chrome(options=options)
-            print("Initialized stealth undetected_chromedriver driver attached to port 9222.")
-        except Exception as uc_err:
-            print(f"Notice: undetected_chromedriver error: {uc_err}. Falling back to standard Chrome options...")
+    # 1. Try live Chrome CDP port 9222 first if interactive Chrome was opened with --remote-debugging-port=9222
+    token = extract_from_cdp_port(9222)
 
-    if not driver:
-        chrome_options = Options()
-        chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
-        try:
-            driver = webdriver.Chrome(options=chrome_options)
-        except Exception as e:
-            print(f"Error connecting to Chrome on port 9222: {e}")
-            print("Please ensure Chrome is running with --remote-debugging-port=9222.")
-            sys.exit(1)
+    # 2. Try live Playwright MCP server (port 8933 / PLAYWRIGHT_PORT / 8932 / 8931)
+    if not token:
+        token = extract_from_playwright_mcp()
 
-    gmail_handle = None
-    try:
-        # Step 3: Check if already logged in by navigating to events page first
-        driver.get("https://app.pikkit.com/events")
-        time.sleep(5)
-        
-        token = scan_for_session_id(driver)
-        if token:
-            print(f"Successfully extracted valid session token from active browser state: {token}")
-            update_session_id_in_env(token)
-            return
+    # 3. Scan Chrome's on-disk Local Storage / Session Storage LevelDB (works even while raw Chrome is open!)
+    if not token:
+        custom_dirs = [args.profile_dir] if args.profile_dir else None
+        token = scan_chrome_profile_storage(profile_dirs=custom_dirs)
 
-        # Step 4: Automate login flow since not currently logged in
-        print("Not logged in. Initiating phone and Gmail MFA verification flow...")
-        
-        # Open Gmail first to clean up any stale starred verification codes
-        original_handle = driver.current_window_handle
-        driver.switch_to.new_window('tab')
-        gmail_handle = driver.current_window_handle
-        delete_all_matching_emails(driver)
-        
-        # Switch back to Pikkit to initiate login
-        driver.switch_to.window(original_handle)
-        driver.get("https://app.pikkit.com/login")
-        
-        # Find and input phone number
-        phone_input = WebDriverWait(driver, 15).until(
-            EC.presence_of_element_located((By.XPATH, "//input[@type='tel' or @placeholder='Phone Number' or contains(@class, 'phone')]"))
-        )
-        phone_input.clear()
-        phone_input.send_keys("8572711711")
-        time.sleep(2)  # Wait for React state to update
-        
-        # Click Send Code
-        send_btn = WebDriverWait(driver, 10).until(
-            EC.element_to_be_clickable((By.XPATH, "//button[contains(., 'Continue') or contains(., 'Send') or @type='submit']"))
-        )
-        try:
-            send_btn.click()
-        except Exception:
-            driver.execute_script("arguments[0].click();", send_btn)
-            
-        print("Waiting for MFA code screen to appear...")
-        # Verify page transitioned to the verification code screen
-        WebDriverWait(driver, 15).until(
-            EC.presence_of_element_located((By.XPATH, "//input[@placeholder='MFA Code' or contains(@placeholder, 'Code') or contains(@placeholder, 'code')]"))
-        )
-        print("MFA code screen loaded successfully. Waiting 10 seconds before checking Gmail...")
-        time.sleep(10)
+    if token:
+        update_session_id_in_env(token)
+        print(f"✅ Successfully extracted and saved active PIKKIT_SESSION_ID ({token[:6]}...{token[-4:]}).")
+        return
 
-        # Step 5: Switch to Gmail tab to retrieve the verification code
-        driver.switch_to.window(gmail_handle)
-        
-        verification_code = None
-        start_time = time.time()
-        
-        # Polling Gmail for up to 60 seconds
-        while time.time() - start_time < 60:
-            driver.get("https://mail.google.com/mail/u/0/#search/%22Pikkit+verification%22+is%3Astarred")
-            time.sleep(5)
-            
-            # Check if we are redirected to a Google Account login page
-            current_url = driver.current_url
-            if "accounts.google.com" in current_url or "workspace.google.com" in current_url:
-                print("\n" + "="*80)
-                print("ERROR: Gmail is not logged in on the debug Chrome profile!")
-                print("Please follow these steps to authenticate:")
-                print("1. Open Chrome by running: bash open_chrome.sh")
-                print("   (Or open_chrome2.sh depending on your profile preferences)")
-                print("2. In the opened browser window, go to https://mail.google.com")
-                print("3. Sign in to your Gmail account (wallstsports@gmail.com)")
-                print("4. Keep the Chrome window open, and then run this script again.")
-                print("="*80 + "\n")
-                driver.close()
-                gmail_handle = None
-                driver.switch_to.window(original_handle)
-                sys.exit(1)
-            
-            try:
-                # Wait for email rows to appear and click the first one
-                first_email = WebDriverWait(driver, 10).until(
-                    EC.element_to_be_clickable((By.XPATH, "//tr[@role='row'][1]"))
-                )
-                first_email.click()
-                time.sleep(3)
-                
-                body_text = driver.find_element(By.TAG_NAME, "body").text
-                # Match: "Your Pikkit verification code is: <1159>"
-                match = re.search(r'Your Pikkit verification code is:\s*<(\d{4})>', body_text)
-                if not match:
-                    match = re.search(r'Your Pikkit verification code is:\s*(\d{4})', body_text)
-                
-                if match:
-                    verification_code = match.group(1)
-                    print(f"Successfully retrieved MFA code: {verification_code}")
-                    break
-            except Exception as ex:
-                print("Waiting for search results or email body to load...")
-                time.sleep(3)
-        
-        # Switch back to Pikkit, keeping Gmail tab open for deletion later
-        driver.switch_to.window(original_handle)
+    print(
+        "❌ Could not find an active Pikkit session in Playwright MCP, CDP :9222, or Chrome profile storage.\n"
+        "   Ensure you are logged into https://app.pikkit.com in Chrome (/tmp/chrome-profile) and re-run."
+    )
+    sys.exit(1)
 
-        if not verification_code:
-            print("Error: Could not retrieve verification code from Gmail within 60 seconds.")
-            sys.exit(1)
-
-        # Step 6: Enter MFA code
-        code_input = WebDriverWait(driver, 15).until(
-            EC.presence_of_element_located((By.XPATH, "//input[@placeholder='MFA Code' or contains(@placeholder, 'Code') or contains(@placeholder, 'code') or @maxlength='4' or @maxlength='6']"))
-        )
-        code_input.send_keys(verification_code)
-        
-        # Submit MFA code
-        submit_btn = driver.find_element(By.XPATH, "//button[@type='submit' or contains(., 'Submit') or contains(., 'Verify') or contains(., 'Continue')]")
-        submit_btn.click()
-        
-        # Wait for redirection to events/dashboard
-        print("MFA code submitted. Waiting for dashboard to load...")
-        time.sleep(10)
-        
-        # Step 7: Scan storage for the new session token
-        token = scan_for_session_id(driver)
-        if token:
-            print(f"Successfully retrieved new session token: {token}")
-            update_session_id_in_env(token)
-            
-            # Switch back to Gmail to delete the message
-            print("Successfully logged in. Deleting the Gmail verification message...")
-            try:
-                driver.switch_to.window(gmail_handle)
-                delete_all_matching_emails(driver)
-            except Exception as outer_ex:
-                print(f"Warning: Could not perform Gmail actions: {outer_ex}")
-            finally:
-                try:
-                    driver.close()
-                    gmail_handle = None
-                except Exception:
-                    pass
-                driver.switch_to.window(original_handle)
-        else:
-            print("Error: Could not find valid token in browser storage after login.")
-            sys.exit(1)
-
-    finally:
-        if gmail_handle:
-            try:
-                if gmail_handle in driver.window_handles:
-                    driver.switch_to.window(gmail_handle)
-                    driver.close()
-            except Exception:
-                pass
-            try:
-                driver.switch_to.window(original_handle)
-            except Exception:
-                pass
-        # Do not close the driver so that the user's active Chrome remains untouched
-        print("Finished script execution.")
 
 if __name__ == "__main__":
     main()

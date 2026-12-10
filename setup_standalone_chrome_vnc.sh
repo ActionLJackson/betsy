@@ -26,16 +26,31 @@ if [[ ! -d "$REPO_DIR/.git" && -d "$SCRIPT_DIR/.git" ]]; then
   REPO_DIR="$SCRIPT_DIR"
 fi
 PYTHON_BIN="${REPO_DIR}/.venv/bin/python"
-PERSISTENT_PROFILE="/home/ubuntu/.config/betsy-chrome-profile"
+
+TARGET_USER="${SUDO_USER:-$(id -un)}"
+if [[ "$TARGET_USER" == "root" ]]; then
+  TARGET_USER="ubuntu"
+fi
+TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6 || true)"
+TARGET_HOME="${TARGET_HOME:-/home/ubuntu}"
+PERSISTENT_PROFILE="${TARGET_HOME}/.config/betsy-chrome-profile"
 TMP_PROFILE="/tmp/chrome-profile"
 MCP_PORT=8933
 
 MODE="${1:---login-mode}"
 
+run_as_target_user() {
+  if [[ "$(id -un)" == "$TARGET_USER" ]]; then
+    "$@"
+  else
+    sudo -u "$TARGET_USER" -H "$@"
+  fi
+}
+
 ensure_packages() {
   echo "📦 Checking non-headless Google Chrome, Xvfb, Fluxbox, x11vnc, noVNC, and Node.js..."
   local need_apt=0
-  for cmd in Xvfb fluxbox x11vnc websockify; do
+  for cmd in Xvfb fluxbox x11vnc websockify fuser; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
       need_apt=1
     fi
@@ -46,7 +61,7 @@ ensure_packages() {
   if [[ "$need_apt" -eq 1 ]]; then
     sudo apt-get update -y
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
-      xvfb fluxbox x11vnc novnc websockify x11-utils dbus-x11 fonts-liberation wget curl gnupg ca-certificates
+      xvfb fluxbox x11vnc novnc websockify x11-utils psmisc dbus-x11 fonts-liberation wget curl gnupg ca-certificates
   fi
 
   if [[ ! -x /usr/bin/google-chrome-stable ]]; then
@@ -65,28 +80,29 @@ ensure_packages() {
 }
 
 ensure_persistent_profile_symlink() {
-  mkdir -p "$PERSISTENT_PROFILE/Default"
+  sudo mkdir -p "$PERSISTENT_PROFILE/Default"
   if [[ -d "$TMP_PROFILE" && ! -L "$TMP_PROFILE" ]]; then
-    cp -a "$TMP_PROFILE/." "$PERSISTENT_PROFILE/" 2>/dev/null || true
-    rm -rf "$TMP_PROFILE"
+    sudo cp -a "$TMP_PROFILE/." "$PERSISTENT_PROFILE/" 2>/dev/null || true
+    sudo rm -rf "$TMP_PROFILE"
   fi
-  if [[ ! -L "$TMP_PROFILE" ]]; then
-    ln -sfn "$PERSISTENT_PROFILE" "$TMP_PROFILE"
-  fi
+  sudo chown -R "${TARGET_USER}:${TARGET_USER}" "$PERSISTENT_PROFILE"
+  sudo rm -f "$TMP_PROFILE"
+  run_as_target_user ln -s "$PERSISTENT_PROFILE" "$TMP_PROFILE"
 }
 
 ensure_xvfb_service() {
-  sudo tee /etc/systemd/system/betsy-xvfb.service >/dev/null << 'EOF'
+  sudo tee /etc/systemd/system/betsy-xvfb.service >/dev/null << EOF
 [Unit]
 Description=Betsy Persistent Xvfb Virtual Display :1 (1920x1080x24 for Non-Headless Chrome)
 After=network.target
 
 [Service]
 Type=simple
-User=ubuntu
-ExecStartPre=/bin/sh -c 'rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 || true'
+User=${TARGET_USER}
+Environment=HOME=${TARGET_HOME}
+ExecStartPre=-/bin/sh -c 'rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 || true'
 ExecStart=/usr/bin/Xvfb :1 -screen 0 1920x1080x24 -ac +extension GLX +render -noreset
-ExecStartPost=/bin/sh -c 'sleep 1 && DISPLAY=:1 /usr/bin/fluxbox >/dev/null 2>&1 &'
+ExecStartPost=-/bin/sh -c 'sleep 1 && DISPLAY=:1 /usr/bin/fluxbox >/dev/null 2>&1 &'
 Restart=always
 RestartSec=3
 
@@ -102,21 +118,40 @@ EOF
 }
 
 stop_vnc_listeners() {
-  pkill -f "websockify.*6080" 2>/dev/null || true
-  pkill -f "x11vnc.*5901" 2>/dev/null || true
+  sudo pkill -f "websockify.*6080" 2>/dev/null || true
+  sudo pkill -f "x11vnc.*5901" 2>/dev/null || true
+}
+
+stop_all_playwright_on_port() {
+  sudo systemctl stop betsy-playwright 2>/dev/null || true
+  bash "${REPO_DIR}/playwright_linux.sh" --stop 2>/dev/null || true
+  sudo pkill -f "@playwright/mcp" 2>/dev/null || true
+  sudo pkill -f "playwright-mcp" 2>/dev/null || true
+  sudo pkill -f "mcp-config-linux" 2>/dev/null || true
+  if command -v fuser >/dev/null 2>&1; then
+    sudo fuser -k "${MCP_PORT}/tcp" 2>/dev/null || true
+  fi
+  sudo rm -f /tmp/mcp-config-linux-* "/tmp/playwright_browser_flavor_${MCP_PORT}.txt" /tmp/betsy_playwright_mcp_sessions.json 2>/dev/null || true
+  for _ in {1..12}; do
+    if ! ss -tln 2>/dev/null | grep -q ":${MCP_PORT} "; then
+      break
+    fi
+    sleep 0.5
+  done
 }
 
 set_env_var() {
   local key="$1"
   local val="$2"
   local env_file="${REPO_DIR}/.env"
-  touch "$env_file"
+  run_as_target_user touch "$env_file"
   chmod 600 "$env_file"
   if grep -qE "^[[:space:]]*${key}=" "$env_file"; then
     sed -i -E "s|^[[:space:]]*${key}=.*|${key}=${val}|" "$env_file"
   else
     printf '%s=%s\n' "$key" "$val" >> "$env_file"
   fi
+  sudo chown "${TARGET_USER}:${TARGET_USER}" "$env_file"
 }
 
 case "$MODE" in
@@ -132,39 +167,39 @@ case "$MODE" in
     ensure_xvfb_service
 
     echo "⏸️ Pausing background Playwright MCP while interactive Chrome uses the profile..."
-    sudo systemctl stop betsy-playwright 2>/dev/null || true
-    bash "${REPO_DIR}/playwright_linux.sh" --stop 2>/dev/null || true
-    pkill -f "google-chrome.*chrome-profile" 2>/dev/null || true
+    stop_all_playwright_on_port
+    sudo pkill -f "google-chrome" 2>/dev/null || true
     sleep 1
-    rm -f "$PERSISTENT_PROFILE/SingletonLock" "$PERSISTENT_PROFILE/SingletonCookie" "$PERSISTENT_PROFILE/SingletonSocket" 2>/dev/null || true
+    sudo rm -f "$PERSISTENT_PROFILE/SingletonLock" "$PERSISTENT_PROFILE/SingletonCookie" "$PERSISTENT_PROFILE/SingletonSocket" 2>/dev/null || true
 
     stop_vnc_listeners
     echo "🖥️ Starting loopback-only x11vnc (127.0.0.1:5901) and browser noVNC (127.0.0.1:6080)..."
-    nohup x11vnc -display :1 -localhost -rfbport 5901 -forever -shared -nopw -quiet >/tmp/betsy_x11vnc.log 2>&1 &
+    run_as_target_user bash -c 'nohup x11vnc -display :1 -localhost -rfbport 5901 -forever -shared -nopw -quiet >/tmp/betsy_x11vnc.log 2>&1 &'
     sleep 1
-    nohup websockify --web=/usr/share/novnc/ 127.0.0.1:6080 127.0.0.1:5901 >/tmp/betsy_novnc.log 2>&1 &
+    run_as_target_user bash -c 'nohup websockify --web=/usr/share/novnc/ 127.0.0.1:6080 127.0.0.1:5901 >/tmp/betsy_novnc.log 2>&1 &'
     sleep 1
 
     echo "🌐 Launching non-headless Google Chrome on DISPLAY=:1 with VSiN & Pikkit login tabs..."
-    DISPLAY=:1 nohup /usr/bin/google-chrome-stable \
-      --user-data-dir="$TMP_PROFILE" \
+    run_as_target_user bash -c "DISPLAY=:1 nohup /usr/bin/google-chrome-stable \
+      --user-data-dir='${PERSISTENT_PROFILE}' \
       --profile-directory=Default \
+      --remote-debugging-port=9222 \
       --no-first-run \
       --no-default-browser-check \
       --no-sandbox \
       --disable-dev-shm-usage \
       --window-size=1920,1080 \
       --window-position=0,0 \
-      "https://vsin.com/login/" \
-      "https://data.vsin.com/draftkings/betting-splits/" \
-      "https://app.pikkit.com/" >/tmp/betsy_interactive_chrome.log 2>&1 &
+      'https://vsin.com/login/' \
+      'https://data.vsin.com/draftkings/betting-splits/' \
+      'https://app.pikkit.com/' >/tmp/betsy_interactive_chrome.log 2>&1 &"
 
     echo ""
     echo "=========================================================================="
     echo "✅ Non-headless Chrome + temporary loopback VNC is READY!"
     echo ""
     echo "1. Make sure your SSH session from your Mac has port-forwarding enabled:"
-    echo "     ssh -i ~/.ssh/betsy_azure -L 6080:127.0.0.1:6080 -L 5901:127.0.0.1:5901 ubuntu@20.29.84.45"
+    echo "     ssh -F /dev/null -i ~/.ssh/betsy_azure -o IdentitiesOnly=yes -L 127.0.0.1:6080:127.0.0.1:6080 -L 127.0.0.1:5901:127.0.0.1:5901 ubuntu@20.29.84.45"
     echo ""
     echo "2. Open this URL in Chrome/Safari on your Mac (zero VNC app install needed):"
     echo "     http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale"
@@ -179,62 +214,86 @@ case "$MODE" in
     ;;
 
   --finish-login)
+    ensure_packages
     ensure_persistent_profile_symlink
     ensure_xvfb_service
 
     echo "💾 Gracefully closing interactive Chrome window to flush cookies & localStorage..."
-    pkill -TERM -f "google-chrome" 2>/dev/null || true
+    sudo pkill -TERM -f "google-chrome" 2>/dev/null || true
     sleep 3
-    pkill -KILL -f "google-chrome" 2>/dev/null || true
-    rm -f "$PERSISTENT_PROFILE/SingletonLock" "$PERSISTENT_PROFILE/SingletonCookie" "$PERSISTENT_PROFILE/SingletonSocket" 2>/dev/null || true
+    sudo pkill -KILL -f "google-chrome" 2>/dev/null || true
+    sudo rm -f "$PERSISTENT_PROFILE/SingletonLock" "$PERSISTENT_PROFILE/SingletonCookie" "$PERSISTENT_PROFILE/SingletonSocket" 2>/dev/null || true
+    sudo chown -R "${TARGET_USER}:${TARGET_USER}" "$PERSISTENT_PROFILE"
 
     echo "🔒 Shutting down temporary VNC / noVNC listeners (keeping DISPLAY=:1 active for non-headless Chrome)..."
     stop_vnc_listeners
 
-    echo "⚙️ Configuring standalone .env settings (PLAYWRIGHT_PORT=${MCP_PORT}, DISABLE_VSIN_BACKGROUND_CRON=0)..."
+    echo "🧹 Stopping any stale Playwright MCP processes on port ${MCP_PORT}..."
+    stop_all_playwright_on_port
+
+    echo "⚙️ Configuring standalone .env settings (PLAYWRIGHT_PORT=${MCP_PORT}, PLAYWRIGHT_BROWSER=chrome, DISABLE_VSIN_BACKGROUND_CRON=0)..."
     set_env_var "DISABLE_VSIN_BACKGROUND_CRON" "0"
     set_env_var "PLAYWRIGHT_PORT" "${MCP_PORT}"
     set_env_var "PLAYWRIGHT_MCP_PORT" "${MCP_PORT}"
     set_env_var "PLAYWRIGHT_BROWSER" "chrome"
-    echo "chrome" > "/tmp/playwright_browser_flavor_${MCP_PORT}.txt"
+    run_as_target_user bash -c "echo chrome > '/tmp/playwright_browser_flavor_${MCP_PORT}.txt'"
+
+    echo "🔍 Pre-scanning flushed Chrome profile storage for PIKKIT_SESSION_ID (Selenium-free)..."
+    run_as_target_user "$PYTHON_BIN" "${REPO_DIR}/refresh_pikkit_session.py" --force --profile-dir "$PERSISTENT_PROFILE" || true
 
     echo "🚀 Enabling persistent systemd service betsy-playwright.service (non-headless Chrome on :1, port ${MCP_PORT})..."
     sudo tee /etc/systemd/system/betsy-playwright.service >/dev/null << EOF
 [Unit]
 Description=Betsy Non-Headless Chrome Playwright MCP Server (Port ${MCP_PORT})
 After=network-online.target betsy-xvfb.service
-Requires=betsy-xvfb.service
+Wants=betsy-xvfb.service
 
 [Service]
 Type=simple
-User=ubuntu
+User=${TARGET_USER}
 WorkingDirectory=${REPO_DIR}
+Environment=HOME=${TARGET_HOME}
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 Environment=DISPLAY=:1
 Environment=PLAYWRIGHT_LINUX_PORT=${MCP_PORT}
 Environment=PLAYWRIGHT_BROWSER=chrome
-ExecStartPre=/bin/ln -sfn ${PERSISTENT_PROFILE} ${TMP_PROFILE}
+Environment=CHROME_USER_DATA_DIR=${PERSISTENT_PROFILE}
+ExecStartPre=-/bin/mkdir -p ${PERSISTENT_PROFILE}/Default
 ExecStart=/bin/bash ${REPO_DIR}/playwright_linux.sh --chrome --force
 Restart=always
 RestartSec=5
-StandardOutput=append:/tmp/playwright_mcp_${MCP_PORT}.log
-StandardError=append:/tmp/playwright_mcp_${MCP_PORT}.log
+StandardOutput=journal
+StandardError=journal
 
 [Install]
 WantedBy=multi-user.target
 EOF
     sudo systemctl daemon-reload
-    sudo systemctl enable --now betsy-playwright
+    sudo systemctl enable betsy-playwright
+    if ! sudo systemctl restart betsy-playwright; then
+      echo "❌ betsy-playwright.service failed to start. Diagnostics:"
+      sudo systemctl status betsy-playwright --no-pager -l || true
+      sudo journalctl -u betsy-playwright -n 30 --no-pager || true
+      exit 1
+    fi
 
-    echo "⏳ Waiting for Playwright MCP on 127.0.0.1:${MCP_PORT}..."
-    for _ in {1..30}; do
+    echo "⏳ Waiting for Chrome Playwright MCP on 127.0.0.1:${MCP_PORT}..."
+    MCP_READY=0
+    for _ in {1..40}; do
       if ss -tln 2>/dev/null | grep -q ":${MCP_PORT} "; then
+        MCP_READY=1
         break
       fi
       sleep 1
     done
+    if [[ "$MCP_READY" -ne 1 ]]; then
+      echo "❌ Playwright MCP did not bind 127.0.0.1:${MCP_PORT} within 40s. Journal output:"
+      sudo journalctl -u betsy-playwright -n 40 --no-pager || true
+      exit 1
+    fi
 
-    echo "🔑 Extracting VSiN cookies & PIKKIT_SESSION_ID from authenticated Chrome profile..."
-    "$PYTHON_BIN" - "$REPO_DIR" "$MCP_PORT" << 'PY'
+    echo "🔑 Extracting VSiN cookies & verifying PIKKIT_SESSION_ID via Chrome Playwright MCP..."
+    run_as_target_user "$PYTHON_BIN" - "$REPO_DIR" "$MCP_PORT" "$PERSISTENT_PROFILE" << 'PY'
 import json
 import pickle
 import sys
@@ -243,36 +302,52 @@ from pathlib import Path
 
 repo_dir = Path(sys.argv[1]).resolve()
 mcp_port = int(sys.argv[2])
+profile_dir = sys.argv[3]
 sys.path.insert(0, str(repo_dir))
 
-from playwright_mcp_driver import PlaywrightMCPDriver, sanitize_vsin_cookies
-from refresh_pikkit_session import scan_for_session_id, update_session_id_in_env, verify_session_id
+from playwright_mcp_driver import PlaywrightMCPDriver, get_assigned_vsin_account, sanitize_vsin_cookies
+from refresh_pikkit_session import (
+    read_current_session_id,
+    scan_chrome_profile_storage,
+    scan_for_session_id,
+    update_session_id_in_env,
+    verify_session_id,
+)
 
-drv = PlaywrightMCPDriver(mcp_url=f"http://127.0.0.1:{mcp_port}/mcp", port=mcp_port, timeout=35.0)
+acct = get_assigned_vsin_account()
+drv = PlaywrightMCPDriver(mcp_url=f"http://127.0.0.1:{mcp_port}/mcp", port=mcp_port, timeout=45.0)
 try:
-    # 1. Capture & persist VSiN cookies
+    # 1. Capture & persist VSiN cookies to gitignored files (vsin_cookies.json/.pkl & <acct>_cookies.json)
     drv.get("https://data.vsin.com/draftkings/betting-splits/")
-    time.sleep(3.0)
+    time.sleep(3.5)
     raw_cookies = drv.get_cookies(["https://vsin.com", "https://www.vsin.com", "https://data.vsin.com"])
     clean_cookies = sanitize_vsin_cookies(raw_cookies or [])
+    has_vsin_auth = any(
+        isinstance(c, dict) and str(c.get("name") or "") in ("__utp", "N1owYIiApu__ut")
+        for c in (raw_cookies or [])
+    )
     if clean_cookies:
         (repo_dir / "vsin_cookies.json").write_text(json.dumps(clean_cookies, indent=2), encoding="utf-8")
+        (repo_dir / f"{acct}_cookies.json").write_text(json.dumps(clean_cookies, indent=2), encoding="utf-8")
         with open(repo_dir / "vsin_cookies.pkl", "wb") as pf:
             pickle.dump(clean_cookies, pf)
-        print(f"✅ Saved {len(clean_cookies)} VSiN cookie(s) to vsin_cookies.json & vsin_cookies.pkl.")
+        print(f"✅ Saved {len(clean_cookies)} VSiN cookie(s) (authenticated={has_vsin_auth}) to vsin_cookies.json, vsin_cookies.pkl, and {acct}_cookies.json.")
     else:
         print("⚠️ No VSiN cookies detected yet — re-run --login-mode if VSiN splits appear locked.")
 
-    # 2. Capture, verify & persist PIKKIT_SESSION_ID into .env
-    drv.get("https://app.pikkit.com/")
-    time.sleep(4.0)
-    pikkit_sid = scan_for_session_id(drv)
-    if pikkit_sid:
-        is_ok = verify_session_id(pikkit_sid)
-        update_session_id_in_env(pikkit_sid)
-        print(f"✅ Captured PIKKIT_SESSION_ID (verified={is_ok}) and saved to .env.")
+    # 2. Verify PIKKIT_SESSION_ID (already extracted from LevelDB if present; otherwise extract from live Pikkit tab)
+    current_sid = read_current_session_id()
+    if current_sid and verify_session_id(current_sid, quiet=True):
+        print(f"✅ Verified active PIKKIT_SESSION_ID in .env ({current_sid[:6]}...{current_sid[-4:]}).")
     else:
-        print("⚠️ Could not find 24-hex PIKKIT_SESSION_ID on app.pikkit.com — verify you are logged in on app.pikkit.com.")
+        drv.get("https://app.pikkit.com/events")
+        time.sleep(4.5)
+        pikkit_sid = scan_for_session_id(drv) or scan_chrome_profile_storage([profile_dir])
+        if pikkit_sid and verify_session_id(pikkit_sid):
+            update_session_id_in_env(pikkit_sid)
+            print(f"✅ Captured & verified PIKKIT_SESSION_ID ({pikkit_sid[:6]}...{pikkit_sid[-4:]}) into .env.")
+        else:
+            print("⚠️ Could not verify 24-hex PIKKIT_SESSION_ID on app.pikkit.com — check login via --login-mode if needed.")
 finally:
     drv.quit()
 PY
