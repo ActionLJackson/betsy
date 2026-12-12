@@ -69,3 +69,5 @@ last_model_used.txt
 *.crx
 .playwright-mcp/
 .grok_disabled
+.env.*
+!modal_betsy/README.md

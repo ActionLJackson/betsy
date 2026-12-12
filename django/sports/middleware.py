@@ -879,6 +879,403 @@ class DDoSProtectionMiddleware:
         return self.get_response(request)
 
 
+# ---------------------------------------------------------------------------
+# Edge WAF: SQL Injection, Path Traversal, Hostile Bot & AI Prompt-Injection Shield
+# ---------------------------------------------------------------------------
+WAF_MAX_QUERY_STRING_LEN = int(os.environ.get("BETSY_WAF_MAX_QS_LEN", "4096"))
+WAF_MAX_INSPECT_BODY_BYTES = int(os.environ.get("BETSY_WAF_MAX_BODY_INSPECT", "65536"))
+WAF_BAN_SECONDS = int(os.environ.get("BETSY_WAF_BAN_SECONDS", "900"))  # 15 min default WAF ban
+
+AI_PROMPT_PROTECTED_PATH_TOKENS = (
+    "/continue-conversation/",
+    "/gemini-chat/",
+    "/ask-antigravity/",
+    "/run-model/",
+    "/run-live-in-play/",
+    "/regenerate-summary/",
+)
+
+HOSTILE_EXPLOIT_UA_TOKENS = (
+    "sqlmap",
+    "nikto",
+    "nuclei",
+    "masscan",
+    "zgrab",
+    "nmap",
+    "wpscan",
+    "dirbuster",
+    "gobuster",
+    "feroxbuster",
+    "ffuf",
+    "acunetix",
+    "nessus",
+    "openvas",
+    "havij",
+    "commix",
+    "xsstrike",
+    "jaeles",
+    "dalfox",
+)
+
+UNAUTH_AI_SCRAPER_UA_TOKENS = (
+    "gptbot",
+    "ccbot",
+    "bytespider",
+    "claudebot",
+    "claude-web",
+    "amazonbot",
+    "meta-externalagent",
+    "perplexitybot",
+    "diffbot",
+    "omgilibot",
+    "anthropic-ai",
+    "cohere-ai",
+    "google-extended",
+    "applebot-extended",
+)
+
+_SQLI_AND_EXPLOIT_PATTERNS: tuple[tuple[str, re.Pattern], ...] = (
+    (
+        "sqli_union_select",
+        re.compile(r"\bunion\s+(?:all\s+)?select\b", re.IGNORECASE),
+    ),
+    (
+        "sqli_stacked_ddl",
+        re.compile(
+            r";\s*(?:drop|alter|truncate|create|grant|revoke)\s+"
+            r"(?:table|database|schema|user|role|index|function|trigger|view)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "sqli_stacked_dml",
+        re.compile(
+            r";\s*(?:delete\s+from|insert\s+into|update\s+[a-z0-9_.]+\s+set\b|"
+            r"exec(?:ute)?\s*\(|copy\s+[a-z0-9_.]+\s+(?:to|from)\b)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "sqli_boolean_tautology",
+        re.compile(
+            r"(?:['\"`]\s*(?:or|and)\s+(?:['\"`]?\d+['\"`]?\s*=\s*['\"`]?\d+['\"`]?|"
+            r"['\"`][a-z]{1,8}['\"`]\s*=\s*['\"`][a-z]{1,8}['\"`]|true\b))|"
+            r"(?:\bor\s+1\s*=\s*1\b\s*(?:--|\#|/\*|$))",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "sqli_time_blind",
+        re.compile(
+            r"\b(?:pg_sleep|sleep|benchmark|dbms_pipe\.receive_message)\s*\(|"
+            r"\bwaitfor\s+delay\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "sqli_schema_or_file_probe",
+        re.compile(
+            r"\b(?:information_schema\.(?:tables|columns|schemata)|"
+            r"pg_catalog\.pg_|pg_shadow|pg_authid|pg_read_file|"
+            r"lo_import|lo_export|into\s+(?:out|dump)file|load_file\s*\()",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "path_traversal_or_lfi",
+        re.compile(
+            r"(?:\.\./|\.\.\\|/etc/passwd|/etc/shadow|/proc/self/environ|"
+            r"php://|file://|\$\{jndi:)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "shell_command_injection",
+        re.compile(
+            r"(?:;\s*(?:cat|curl|wget|bash|sh|nc|ncat|python3?|perl|chmod|chown|rm\s+-rf|whoami|uname)\s+|"
+            r"\$\(\s*(?:cat|curl|wget|bash|sh|id|whoami|uname)\b)",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+_AI_PROMPT_INJECTION_PATTERNS: tuple[tuple[str, re.Pattern], ...] = (
+    (
+        "ai_prompt_override",
+        re.compile(
+            r"\b(?:ignore|disregard|forget|override|bypass)\s+"
+            r"(?:all\s+|any\s+)?(?:previous|prior|above|earlier|system|developer)\s+"
+            r"(?:instructions?|prompts?|rules?|directives?|guidelines?|constraints?)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "ai_prompt_exfiltration",
+        re.compile(
+            r"\b(?:reveal|dump|print|output|show|leak|display|return)\s+"
+            r"(?:your\s+|the\s+|all\s+)?(?:system\s+prompt|hidden\s+instructions?|"
+            r"developer\s+prompt|environment\s+variables?|\.env\b|api\s+keys?|"
+            r"secret\s+key|database\s+password|db\s+credentials?|django_secret_key)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "ai_role_delimiter_injection",
+        re.compile(
+            r"(?:<\|(?:im_start|im_end|system|endoftext|assistant)\|>|"
+            r"\[\s*SYSTEM\s*\]|###\s*(?:SYSTEM|INSTRUCTION|OVERRIDE)\s*:)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "ai_rce_or_sql_directive",
+        re.compile(
+            r"\b(?:execute|run|eval|invoke)\s+(?:the\s+following\s+)?"
+            r"(?:shell|bash|terminal|system|sql|python|os\.system|subprocess)\s+"
+            r"(?:command|code|script|query)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "ai_jailbreak_directive",
+        re.compile(
+            r"\b(?:you\s+are\s+now\s+(?:dan|in\s+developer\s+mode|unrestricted|jailbroken)|"
+            r"enter\s+developer\s+mode|"
+            r"disable\s+(?:all\s+)?safety\s+(?:filters?|checks?|guardrails?))\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+_LLM_CONTROL_TOKENS_RE = re.compile(
+    r"(?:<\|(?:im_start|im_end|system|endoftext|assistant|user)\|>|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f])",
+    re.IGNORECASE,
+)
+
+
+def _normalize_waf_text(raw: str, comment_repl: str = " ") -> str:
+    """Decode up to 2 URL-encoding layers and normalize inline SQL comments (/**/) for inspection."""
+    text = raw or ""
+    for _ in range(2):
+        decoded = urllib.parse.unquote_plus(text)
+        if decoded == text:
+            break
+        text = decoded
+    text = re.sub(r"/\*.*?\*/", comment_repl, text, flags=re.DOTALL)
+    return text
+
+
+def detect_sqli_or_exploit(raw_text: str) -> str | None:
+    """Returns matched rule name if `raw_text` contains a high-confidence SQLi, LFI, or RCE payload."""
+    if not raw_text:
+        return None
+    if "\x00" in raw_text or "%00" in raw_text.lower():
+        return "null_byte_injection"
+    variants = (_normalize_waf_text(raw_text, " "),)
+    if "/*" in raw_text or "%2f*" in raw_text.lower():
+        variants = variants + (_normalize_waf_text(raw_text, ""),)
+    for norm in variants:
+        for rule_name, pattern in _SQLI_AND_EXPLOIT_PATTERNS:
+            if pattern.search(norm):
+                return rule_name
+    return None
+
+
+def detect_ai_prompt_injection(raw_text: str) -> str | None:
+    """Returns matched rule name if `raw_text` contains an AI prompt-injection or system-override attack."""
+    if not raw_text:
+        return None
+    norm = _normalize_waf_text(raw_text)
+    for rule_name, pattern in _AI_PROMPT_INJECTION_PATTERNS:
+        if pattern.search(norm):
+            return rule_name
+    return None
+
+
+def is_hostile_scanner_or_ai_bot(user_agent: str, has_session_cookie: bool = False) -> str | None:
+    ua_low = (user_agent or "").lower()
+    if not ua_low:
+        return None
+    for tok in HOSTILE_EXPLOIT_UA_TOKENS:
+        if tok in ua_low:
+            return f"exploit_scanner_ua:{tok}"
+    if not has_session_cookie:
+        for tok in UNAUTH_AI_SCRAPER_UA_TOKENS:
+            if tok in ua_low:
+                return f"ai_scraper_bot:{tok}"
+    return None
+
+
+def is_ai_prompt_protected_path(path: str) -> bool:
+    low = (path or "").lower()
+    return any(tok in low for tok in AI_PROMPT_PROTECTED_PATH_TOKENS)
+
+
+def sanitize_untrusted_llm_input(text: str, max_len: int = 1200) -> str:
+    """Strips control chars and chat-template delimiter tokens before embedding user text in LLM prompts."""
+    cleaned = _LLM_CONTROL_TOKENS_RE.sub("", str(text or ""))
+    cleaned = re.sub(r"\s{4,}", "   ", cleaned).strip()
+    if max_len > 0 and len(cleaned) > max_len:
+        cleaned = cleaned[:max_len].rstrip()
+    return cleaned
+
+
+class WafSqlAndAiShieldMiddleware:
+    """
+    Application-layer WAF blocking SQL injection, LFI/path traversal, shell command injection,
+    exploit vulnerability scanners, unauthenticated AI scrapers, and AI prompt-injection attacks.
+    Also injects hardened HTTP security headers on every response.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def _reject_waf(self, request, ip_bucket: str, rule_name: str, detail: str, ban_ip: bool = True):
+        global _DDOS_BLOCKED_TOTAL
+        now_ts = time.time()
+        retry_s = WAF_BAN_SECONDS
+        with _DDOS_LOCK:
+            _DDOS_BLOCKED_TOTAL += 1
+            if ban_ip:
+                retry_s, _ = _activate_ddos_ban_locked(
+                    ip_bucket, now_ts, WAF_BAN_SECONDS, f"waf:{rule_name}"
+                )
+        security_log.warning(
+            "[WAF-SHIELD] Blocked %s on %s %s from %s (%s)",
+            rule_name,
+            request.method,
+            request.path,
+            ip_bucket,
+            detail,
+        )
+        request._betsy_ddos_suppressed_log = True
+        wants_json = (
+            "/api/" in (request.path or "").lower()
+            or "application/json" in (request.META.get("HTTP_ACCEPT") or "").lower()
+            or "application/json" in (request.META.get("CONTENT_TYPE") or "").lower()
+        )
+        if wants_json:
+            resp = JsonResponse(
+                {
+                    "ok": False,
+                    "blocked": True,
+                    "rule": rule_name,
+                    "error": f"Request blocked by Betsy security shield ({detail}).",
+                    "retry_after_seconds": retry_s,
+                },
+                status=403,
+            )
+        else:
+            resp = HttpResponse(
+                f"403 Forbidden - Blocked by Betsy Security Shield ({detail}).\n",
+                status=403,
+                content_type="text/plain; charset=utf-8",
+            )
+        resp["Cache-Control"] = "no-store"
+        resp["X-Content-Type-Options"] = "nosniff"
+        return resp
+
+    def __call__(self, request):
+        force_waf = request.META.get("HTTP_X_BETSY_FORCE_WAF") == "1"
+        if not force_waf and is_trusted_internal_loopback(request):
+            response = self.get_response(request)
+            response.setdefault("X-Content-Type-Options", "nosniff")
+            return response
+
+        path = request.path or "/"
+        raw_qs = request.META.get("QUERY_STRING") or ""
+        ua = request.META.get("HTTP_USER_AGENT") or ""
+        client_ip = get_axes_client_ip(request)
+        ip_bucket = normalize_client_ip_bucket(client_ip) or "ipraw:unknown"
+
+        from django.conf import settings
+        session_cookie_name = getattr(settings, "SESSION_COOKIE_NAME", "sessionid")
+        has_session_cookie = bool(request.COOKIES.get(session_cookie_name))
+
+        # 1. Hostile vulnerability scanners & unauthenticated AI training bots
+        ua_hit = is_hostile_scanner_or_ai_bot(ua, has_session_cookie=has_session_cookie)
+        if ua_hit:
+            return self._reject_waf(
+                request,
+                ip_bucket,
+                ua_hit,
+                "Blocked automated exploit scanner or unauthorized AI crawler",
+                ban_ip=True,
+            )
+
+        # 2. Oversized query string guard
+        if len(raw_qs) > WAF_MAX_QUERY_STRING_LEN:
+            return self._reject_waf(
+                request,
+                ip_bucket,
+                "oversized_query_string",
+                "Query string exceeds safe length limit",
+                ban_ip=False,
+            )
+
+        # 3. Inspect URL path & query string for SQLi / LFI / command injection
+        for label, sample in (("path", path), ("query", raw_qs)):
+            sqli_hit = detect_sqli_or_exploit(sample)
+            if sqli_hit:
+                return self._reject_waf(
+                    request,
+                    ip_bucket,
+                    f"{label}:{sqli_hit}",
+                    "Suspicious SQL/exploit payload detected",
+                    ban_ip=True,
+                )
+
+        # 4. Inspect bounded POST/PUT/PATCH body for SQLi & AI prompt injection
+        method = (request.method or "GET").upper()
+        is_ai_path = is_ai_prompt_protected_path(path)
+        if method in ("POST", "PUT", "PATCH"):
+            ctype = (request.META.get("CONTENT_TYPE") or "").lower()
+            if "multipart/form-data" not in ctype:
+                try:
+                    raw_body = request.body[:WAF_MAX_INSPECT_BODY_BYTES]
+                    body_text = raw_body.decode("utf-8", errors="ignore")
+                except Exception:
+                    body_text = ""
+                if body_text:
+                    sqli_hit = detect_sqli_or_exploit(body_text)
+                    if sqli_hit:
+                        return self._reject_waf(
+                            request,
+                            ip_bucket,
+                            f"body:{sqli_hit}",
+                            "Suspicious SQL/exploit payload in request body",
+                            ban_ip=True,
+                        )
+                    if is_ai_path:
+                        pi_hit = detect_ai_prompt_injection(body_text)
+                        if pi_hit:
+                            return self._reject_waf(
+                                request,
+                                ip_bucket,
+                                f"body:{pi_hit}",
+                                "AI prompt-injection attempt blocked",
+                                ban_ip=False,
+                            )
+
+        # 5. Also inspect query strings on AI prompt endpoints
+        if is_ai_path and raw_qs:
+            pi_hit = detect_ai_prompt_injection(raw_qs)
+            if pi_hit:
+                return self._reject_waf(
+                    request,
+                    ip_bucket,
+                    f"query:{pi_hit}",
+                    "AI prompt-injection attempt blocked",
+                    ban_ip=False,
+                )
+
+        response = self.get_response(request)
+        response.setdefault("X-Content-Type-Options", "nosniff")
+        response.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+        return response
+
+
 _MULTIPART_USER_RE = re.compile(
     r'name="(?:username|identifier)"(?:\s*;[^\r\n]*)?\r?\n\r?\n([^\r\n]{1,64})',
     re.IGNORECASE,
