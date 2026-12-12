@@ -24,28 +24,35 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # SECURITY WARNING: keep the secret key used in production secret!
 PUBLIC_PREVIEW = os.environ.get('DJANGO_PUBLIC_PREVIEW') == '1'
+IS_MODAL = bool(os.environ.get('MODAL_ENVIRONMENT') or os.environ.get('MODAL_TASK_ID'))
+IS_PRODUCTION = (
+    PUBLIC_PREVIEW
+    or IS_MODAL
+    or os.environ.get('BETSY_ENV', '').strip().lower() in ('prod', 'production')
+)
 SECRET_KEY = (
     os.environ.get('DJANGO_SECRET_KEY')
     or (
         secrets.token_urlsafe(50)
-        if PUBLIC_PREVIEW
+        if IS_PRODUCTION
         else 'django-insecure-lurqzi01mosog8mnyuj65@f3wtsv2th0wcvsljjd20x*evpg9r'
     )
 )
 
 # SECURITY WARNING: don't run with debug turned on in production!
 _env_debug = os.environ.get('DJANGO_DEBUG')
-DEBUG = (not PUBLIC_PREVIEW) if _env_debug is None else (_env_debug == '1')
+DEBUG = (not IS_PRODUCTION) if _env_debug is None else (_env_debug == '1')
 ALLOWED_HOSTS = [
     'localhost',
     '127.0.0.1',
     '[::1]',
     'testserver',
     'betsy',
-    '20.29.84.45',
     'betsy.gpt-bet.com',
     '.gpt-bet.com',
 ]
+if IS_MODAL:
+    ALLOWED_HOSTS.append('.modal.run')
 for _extra_host in os.environ.get('DJANGO_ALLOWED_HOSTS', '').split(','):
     _extra_host = _extra_host.strip()
     if _extra_host and _extra_host not in ALLOWED_HOSTS:
@@ -55,10 +62,13 @@ CSRF_TRUSTED_ORIGINS = [
     'https://betsy.gpt-bet.com',
     'https://*.gpt-bet.com',
     'http://betsy:8001',
-    'http://20.29.84.45:8001',
-    'http://20.29.84.45',
-    'https://20.29.84.45',
 ]
+if IS_MODAL:
+    CSRF_TRUSTED_ORIGINS.append('https://*.modal.run')
+for _extra_origin in os.environ.get('DJANGO_CSRF_TRUSTED_ORIGINS', '').split(','):
+    _extra_origin = _extra_origin.strip()
+    if _extra_origin and _extra_origin not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(_extra_origin)
 
 # Cap request payload memory and form field count to prevent oversized-POST / hash-collision DDoS
 DATA_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024  # 2 MB
@@ -67,6 +77,12 @@ DATA_UPLOAD_MAX_NUMBER_FIELDS = 250
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 USE_X_FORWARDED_HOST = True
 USE_X_FORWARDED_PORT = True
+
+if IS_PRODUCTION:
+    SESSION_COOKIE_SECURE = os.environ.get('DJANGO_COOKIE_SECURE', '1') == '1'
+    CSRF_COOKIE_SECURE = os.environ.get('DJANGO_COOKIE_SECURE', '1') == '1'
+    SESSION_COOKIE_HTTPONLY = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
 
 SESSION_COOKIE_DOMAIN = os.environ.get('SESSION_COOKIE_DOMAIN', None)
 CSRF_COOKIE_DOMAIN = os.environ.get('CSRF_COOKIE_DOMAIN', None)
@@ -89,6 +105,7 @@ MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'sports.middleware.DDoSProtectionMiddleware',
+    'sports.middleware.WafSqlAndAiShieldMiddleware',
     'django.middleware.csp.ContentSecurityPolicyMiddleware',
     'sports.middleware.CrossSubdomainSessionMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -138,14 +155,74 @@ WSGI_APPLICATION = 'myproject.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-DATABASES = {
-    'default': {
+def _build_default_db_config() -> dict:
+    from urllib.parse import parse_qs, urlparse
+    import shlex
+
+    cfg = {
         'ENGINE': 'django.db.backends.postgresql_psycopg2',
-        'NAME': 'sports',
-        'USER': 'postgres',
+        'NAME': os.environ.get('DB_NAME', os.environ.get('PGDATABASE', 'sports')),
+        'USER': os.environ.get('DB_USER', os.environ.get('PGUSER', 'postgres')),
+        'PASSWORD': os.environ.get('DB_PASSWORD', os.environ.get('PGPASSWORD', '')),
         'HOST': os.environ.get('DB_HOST', os.environ.get('PGHOST', 'localhost')),
         'PORT': os.environ.get('DB_PORT', os.environ.get('PGPORT', '5432')),
+        'CONN_MAX_AGE': int(os.environ.get('DB_CONN_MAX_AGE', '60')),
+        'OPTIONS': {},
     }
+
+    raw_dsn = (os.environ.get('DATABASE_URL') or os.environ.get('SPORTS_DB_DSN') or '').strip()
+    if raw_dsn.startswith(('postgres://', 'postgresql://')):
+        parsed = urlparse(raw_dsn)
+        if parsed.path and parsed.path.lstrip('/'):
+            cfg['NAME'] = parsed.path.lstrip('/')
+        if parsed.username:
+            cfg['USER'] = parsed.username
+        if parsed.password is not None:
+            cfg['PASSWORD'] = parsed.password
+        if parsed.hostname:
+            cfg['HOST'] = parsed.hostname
+        if parsed.port:
+            cfg['PORT'] = str(parsed.port)
+        qs = parse_qs(parsed.query)
+        if 'sslmode' in qs and qs['sslmode']:
+            cfg['OPTIONS']['sslmode'] = qs['sslmode'][0]
+    elif raw_dsn and '=' in raw_dsn:
+        try:
+            for token in shlex.split(raw_dsn):
+                if '=' not in token:
+                    continue
+                k, v = token.split('=', 1)
+                k = k.strip().lower()
+                if k == 'dbname':
+                    cfg['NAME'] = v
+                elif k == 'user':
+                    cfg['USER'] = v
+                elif k == 'password':
+                    cfg['PASSWORD'] = v
+                elif k == 'host':
+                    cfg['HOST'] = v
+                elif k == 'port':
+                    cfg['PORT'] = v
+                elif k == 'sslmode':
+                    cfg['OPTIONS']['sslmode'] = v
+        except Exception:
+            pass
+
+    env_ssl = (os.environ.get('DB_SSLMODE') or os.environ.get('PGSSLMODE') or '').strip()
+    if env_ssl:
+        cfg['OPTIONS']['sslmode'] = env_ssl
+    elif cfg['HOST'] not in ('localhost', '127.0.0.1', '::1', '') and 'sslmode' not in cfg['OPTIONS']:
+        cfg['OPTIONS']['sslmode'] = 'require'
+
+    if not cfg['PASSWORD']:
+        cfg.pop('PASSWORD', None)
+    if not cfg['OPTIONS']:
+        cfg.pop('OPTIONS', None)
+    return cfg
+
+
+DATABASES = {
+    'default': _build_default_db_config(),
 }
 
 
