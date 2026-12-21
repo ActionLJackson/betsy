@@ -193,6 +193,83 @@ class TestModalBetsyConfig(unittest.TestCase):
         self.assertNotIn("pikkit_splits", IMAGE_IGNORE_PATTERNS)
         self.assertNotIn("pikkit_splits/**", IMAGE_IGNORE_PATTERNS)
 
+    def test_polymarket_autobetter_strategy_and_guardrails(self):
+        import polymarket_autobetter as pa
+
+        # 1. Decision tree AI rules: >=6.0 PLAY, <4.0 FADE, [4.0, 6.0) SKIP
+        act, side, _ = pa.evaluate_signal_action("home", "spread", 6.5)
+        self.assertEqual((act, side), ("PLAY", "home"))
+
+        act, side, _ = pa.evaluate_signal_action("home", "spread", 3.4)
+        self.assertEqual((act, side), ("FADE", "away"))
+
+        act, side, _ = pa.evaluate_signal_action("over", "total", 3.9)
+        self.assertEqual((act, side), ("FADE", "under"))
+
+        act, side, _ = pa.evaluate_signal_action("away", "moneyline", 5.2)
+        self.assertEqual((act, side), ("SKIP", None))
+
+        # 2. Stake sizing & JD 3u+ / Dr. Chao 2u boost + $50 hard ceiling
+        stake, mult, reasons = pa.compute_stake_usd(25.0, action="PLAY", jd_agrees_3u=False, chao_agrees=False)
+        self.assertEqual((stake, mult, reasons), (25.0, 1.0, []))
+
+        stake, mult, reasons = pa.compute_stake_usd(25.0, action="PLAY", jd_agrees_3u=True, chao_agrees=False)
+        self.assertEqual((stake, mult), (50.0, 2.0))
+        self.assertTrue(any("JD" in r for r in reasons))
+
+        stake, mult, reasons = pa.compute_stake_usd(25.0, action="PLAY", jd_agrees_3u=False, chao_agrees=True)
+        self.assertEqual((stake, mult), (50.0, 2.0))
+        self.assertTrue(any("Chao" in r for r in reasons))
+
+        # Even if tampered base unit is $999, hard cap clamps strictly to $50
+        stake_capped, _, _ = pa.compute_stake_usd(999.0, action="PLAY", jd_agrees_3u=True)
+        self.assertEqual(stake_capped, pa.HARD_MAX_SINGLE_ORDER_USD)
+
+        # Fades never get 2u boost
+        stake_fade, mult_fade, _ = pa.compute_stake_usd(25.0, action="FADE", jd_agrees_3u=True)
+        self.assertEqual((stake_fade, mult_fade), (25.0, 1.0))
+
+        # 3. Expert unit parser
+        self.assertEqual(pa.parse_expert_units("Bruins ML (-120) - 3 units"), 3.0)
+        self.assertEqual(pa.parse_expert_units("McDavid Over 3.5 SOG (3.5u)"), 3.5)
+        self.assertEqual(pa.parse_expert_units("3-star play: Chiefs -3"), 3.0)
+
+        # 4. Quote validation (price bounds, spread, depth, best-price benchmark)
+        good_q = pa.PolymarketOrderQuote(
+            token_id="123456789012345",
+            market_type="moneyline",
+            side="home",
+            best_bid=0.51,
+            best_ask=0.53,
+            spread=0.02,
+            ask_depth_usd=250.0,
+        )
+        ok, _ = pa.validate_quote_for_execution(good_q, 25.0, benchmark_prob=0.52)
+        self.assertTrue(ok)
+
+        # Overpriced Polymarket ask (>4% worse than DK benchmark) rejected
+        bad_price_q = pa.PolymarketOrderQuote(
+            token_id="123456789012345",
+            market_type="moneyline",
+            side="home",
+            best_bid=0.59,
+            best_ask=0.61,
+            spread=0.02,
+            ask_depth_usd=250.0,
+        )
+        ok, reason = pa.validate_quote_for_execution(bad_price_q, 25.0, benchmark_prob=0.52)
+        self.assertFalse(ok)
+        self.assertIn("worse than sportsbook benchmark", reason)
+
+        # Live trading refused when POLY_LIVE_TRADING != 1
+        old_live = os.environ.pop("POLY_LIVE_TRADING", None)
+        try:
+            with self.assertRaises(RuntimeError):
+                pa.submit_polymarket_limit_order(token_id="123456789012345", limit_price=0.50, stake_usd=25.0)
+        finally:
+            if old_live is not None:
+                os.environ["POLY_LIVE_TRADING"] = old_live
+
     def test_godaddy_dns_cname_plan_deletes_stale_a_and_adds_txt(self):
         ops = build_dns_plan(
             domain="gpt-bet.com",

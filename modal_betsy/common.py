@@ -107,7 +107,7 @@ def load_modal_python_packages(requirements_path: Path | None = None) -> list[st
                 continue
             pkgs.append(line)
     # Ensure core runtime dependencies are always present
-    required_floor = ("psycopg2-binary", "gunicorn", "whitenoise", "django-axes")
+    required_floor = ("psycopg2-binary", "gunicorn", "whitenoise", "django-axes", "py-clob-client")
     present_names = {
         p.split(">=")[0].split("==")[0].split("<=")[0].split("<")[0].split(">")[0].split("[")[0].strip().lower()
         for p in pkgs

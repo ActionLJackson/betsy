@@ -406,6 +406,24 @@ def job_live_edge_scanners(dry_run: bool = False) -> dict:
     }
 
 
+@app.function(
+    image=worker_image,
+    secrets=[betsy_secret],
+    volumes=_WORKER_VOLUMES,
+    timeout=240,
+    max_containers=1,
+)
+def job_polymarket_autobet(dry_run: bool = False, window_minutes: int = 120) -> dict:
+    """
+    Deterministic Polymarket CLOB auto-better ($25 base 1u, $50 2u JD/Chao boost,
+    DT AI >= 6.0 PLAY / < 4.0 FADE, defaults to PAPER mode unless POLY_LIVE_TRADING=1).
+    """
+    args = ["--window-minutes", str(window_minutes)]
+    if dry_run:
+        args.append("--dry-run")
+    return run_repo_script("polymarket_autobetter.py", args=args, timeout_sec=180)
+
+
 # ===========================================================================
 # 4. HOURLY MAINTENANCE WORKER
 # ===========================================================================
@@ -500,6 +518,7 @@ def cron_periodic_scanners(dry_run: bool = False) -> dict:
         "starting_soon_alerts": job_starting_soon_alerts.spawn(dry_run=dry_run).object_id,
         "prop_and_ref_scanners": job_prop_and_ref_scanners.spawn(dry_run=dry_run).object_id,
         "live_edge_scanners": job_live_edge_scanners.spawn(dry_run=dry_run).object_id,
+        "polymarket_autobet": job_polymarket_autobet.spawn(dry_run=dry_run).object_id,
     }
     print(f"✅ [cron_periodic_scanners] Spawned {len(spawned)} isolated scanner workers.", flush=True)
     return spawned
@@ -723,6 +742,7 @@ _JOB_REGISTRY = {
     "alerts": job_starting_soon_alerts,
     "prop_scanners": job_prop_and_ref_scanners,
     "live_scanners": job_live_edge_scanners,
+    "polymarket_autobet": job_polymarket_autobet,
     "pikkit_backfill": job_pikkit_backfill,
     "portal": job_tailscale_portal,
     "git_server": job_git_server,
@@ -747,6 +767,7 @@ _DRY_RUN_CAPABLE = frozenset({
     "alerts",
     "prop_scanners",
     "live_scanners",
+    "polymarket_autobet",
     "pikkit_backfill",
 })
 
@@ -768,14 +789,36 @@ def main(
         with tempfile.NamedTemporaryFile(prefix="betsy_local_", suffix=".bundle", delete=False) as tmp:
             bundle_path = Path(tmp.name)
         try:
+            rev_range = f"refs/heads/{branch}"
+            if not force:
+                try:
+                    remote_st = job_git_status.remote(branch=branch)
+                    remote_sha = (remote_st or {}).get("head_sha")
+                    if remote_sha:
+                        local_head = subprocess.check_output(
+                            ["git", "-C", str(REPO_ROOT), "rev-parse", f"refs/heads/{branch}"],
+                            text=True,
+                        ).strip()
+                        if local_head == remote_sha:
+                            print(f"✅ Modal Git repo is already up-to-date at {remote_sha[:10]}.", flush=True)
+                            return
+                        chk = subprocess.run(
+                            ["git", "-C", str(REPO_ROOT), "merge-base", "--is-ancestor", remote_sha, local_head],
+                            capture_output=True,
+                            check=False,
+                        )
+                        if chk.returncode == 0:
+                            rev_range = f"{remote_sha}..refs/heads/{branch}"
+                except Exception:
+                    pass
             subprocess.run(
-                ["git", "-C", str(REPO_ROOT), "bundle", "create", str(bundle_path), f"refs/heads/{branch}"],
+                ["git", "-C", str(REPO_ROOT), "bundle", "create", str(bundle_path), rev_range],
                 check=True,
             )
             bundle_bytes = bundle_path.read_bytes()
             print(
-                f"📦 Created bundle for '{branch}' ({len(bundle_bytes) / (1024 * 1024):.2f} MiB); "
-                "pushing to Modal Volume `betsy-git-repos`...",
+                f"📦 Created {'incremental ' if '..' in rev_range else ''}bundle for '{branch}' "
+                f"({len(bundle_bytes) / 1024:.1f} KiB); pushing to Modal Volume `betsy-git-repos`...",
                 flush=True,
             )
             res = job_git_receive_bundle.remote(bundle_bytes, branch=branch, force=force)
