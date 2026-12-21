@@ -107,9 +107,7 @@ CHANNEL_ID_MAP = {
     "vsin-nhl-ai-sorted": VSIN_AI_SORTED_CHANNEL_ID,
     "vsin-ai-sorted": VSIN_AI_SORTED_CHANNEL_ID,
     "vsin_ai_sorted": VSIN_AI_SORTED_CHANNEL_ID,
-    "sicsports": "C0BTU54LMME",
-    "sic": "C0BTU54LMME",
-    "sicscore": "C0BTU54LMME",
+    **({k: os.getenv("GOATS_CHANNEL_ID", "").strip() for k in ("goats", "goat", "sicsports", "sic", "sicscore", "sicpicks")} if os.getenv("GOATS_CHANNEL_ID", "").strip() else {}),
     "euro": "C0CBNUS854N",
     "eur": "C0CBNUS854N",
     "euroleague": "C0CBNUS854N",
@@ -1883,6 +1881,8 @@ def _discover_and_join_channel(client, raw_channel: str):
         alias_set = {"propawinnabaego", "propawinnabago", "propaloooza", "propalooza"}
     elif target in {"betsy-watchfrog", "betsy_watchfrog", "watchfrog"}:
         alias_set = {"betsy-watchfrog", "betsy_watchfrog", "watchfrog"}
+    elif target in {"goats", "goat", "sicscore", "sic", "sicsports", "sicpicks"}:
+        alias_set = {"goats"}
     for types_str in ("public_channel,private_channel", "public_channel"):
         try:
             cursor = None
@@ -1914,6 +1914,17 @@ def _discover_and_join_channel(client, raw_channel: str):
             break
         except Exception:
             break
+    if alias_set == {"goats"}:
+        try:
+            created = client.conversations_create(name="goats", is_private=True)
+            cid = (created.get("channel") or {}).get("id")
+            if cid:
+                for al in ("goats", "goat", "sicscore", "sic", "sicsports", "sicpicks"):
+                    CHANNEL_ID_MAP[al] = cid
+                    _save_cached_channel_id(al, cid)
+                return cid
+        except Exception:
+            pass
     return None
 
 

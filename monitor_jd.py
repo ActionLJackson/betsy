@@ -58,6 +58,7 @@ os.environ["RUN_ALL_CRON"] = "0"
 DB_DSN = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
 TARGET_URL = "https://vsin.com/nhl"
 DEFAULT_CHANNEL = "vsin-nhl-ai-sorted"
+GOATS_CHANNEL = os.environ.get("GOATS_SLACK_CHANNEL", "goats")
 VSIN_AI_SORTED_CHANNEL_ID = "C0C5KRJ2SGK"
 BETSY_CHANNEL = "betsy"
 STATE_FILE = REPO_DIR / "sent_jd_pick_alerts.json"
@@ -3009,6 +3010,29 @@ def run_jd_monitor(
             "updated_at": dt.datetime.now(ZoneInfo("America/New_York")).isoformat(),
         }
         save_state(state)
+
+    # Discreet divider + jump-over link to hockey inside private #goats channel when JD drops picks
+    if picks:
+        state.setdefault("goats_crossposts", {})
+        goats_key = f"{target_date}:{len(picks)}"
+        existing_goats_ts = state["goats_crossposts"].get(goats_key)
+        if not existing_goats_ts or force_post:
+            goats_msg = "\n".join([
+                "──────────────────────────────",
+                f"🏒 *JD NHL Picks are LIVE* ({len(picks)} play(s) — {target_date})",
+                f"• Jump over to hockey: <#{VSIN_AI_SORTED_CHANNEL_ID}|vsin-nhl-ai-sorted>",
+                f"• Full NHL Board: <{BASE_WEB_URL}/betsy/?sport=NHL|📊 View Full NHL Board>",
+                "──────────────────────────────",
+            ])
+            ok_g, goats_ts = post_to_slack_cmd(
+                goats_msg,
+                channel=GOATS_CHANNEL,
+                is_alert=False,
+                dry_run=dry_run,
+            )
+            if ok_g and not dry_run:
+                state["goats_crossposts"][goats_key] = goats_ts or "posted"
+                save_state(state)
 
     return len(picks)
 

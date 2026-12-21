@@ -471,7 +471,7 @@ def format_slack_message(post: dict) -> str:
     return msg
 
 
-def post_post_to_slack(post: dict, channel: str = "sicsports", dry_run: bool = False) -> bool:
+def post_post_to_slack(post: dict, channel: str = os.environ.get("GOATS_SLACK_CHANNEL", "goats"), dry_run: bool = False) -> bool:
     """Posts a formatted SICScore post to Slack via post_slack.py."""
     message = format_slack_message(post)
     print(f"\n[sicscore] Posting to Slack #{channel} (dry_run={dry_run}):")
@@ -1118,7 +1118,7 @@ def discover_already_posted_sic_posts(posts: list[dict], channel: str = "sicspor
     return posted
 
 
-def run_sicscore_picks_monitor(channel: str = "sicsports", dry_run: bool = False, force: bool = False) -> dict:
+def run_sicscore_picks_monitor(channel: str = os.environ.get("GOATS_SLACK_CHANNEL", "goats"), dry_run: bool = False, force: bool = False) -> dict:
     """
     Main orchestrator for SICScore picks monitoring.
     """
@@ -1205,7 +1205,7 @@ def run_sicscore_picks_monitor(channel: str = "sicsports", dry_run: bool = False
 
 def main():
     parser = argparse.ArgumentParser(description="Monitor SICScore CFB/NFL official plays and post to Slack.")
-    parser.add_argument("--channel", type=str, default="sicsports", help="Slack channel (default: sicsports).")
+    parser.add_argument("--channel", type=str, default=os.environ.get("GOATS_SLACK_CHANNEL", "goats"), help="Slack channel (default: goats).")
     parser.add_argument("--dry-run", action="store_true", help="Parse without posting to Slack or updating DB.")
     parser.add_argument("--force", action="store_true", help="Force notification even if already seen.")
     parser.add_argument("--port", type=int, default=9222, help="Chrome debugger port (default: 9222).")

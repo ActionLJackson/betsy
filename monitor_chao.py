@@ -42,8 +42,8 @@ os.environ["RUN_ALL_CRON"] = "0"
 
 DB_DSN = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
 STATE_FILE = REPO_DIR / "sent_chao_pick_alerts.json"
-SICSCORE_CHANNEL = "sicscore"
-SICSCORE_CHANNEL_ID = "C0BTU54LMME"
+SICSCORE_CHANNEL = os.environ.get("GOATS_SLACK_CHANNEL", "goats")
+SICSCORE_CHANNEL_ID = os.environ.get("GOATS_CHANNEL_ID", "").strip()
 BETSY_CHANNEL = "betsy"
 BETSY_CHANNEL_ID = "CJ6HJ8GAD"
 
@@ -174,8 +174,8 @@ def resolve_missing_links_and_threads(cur, target_date: str | None = None) -> No
     if missing_ts_rows:
         try:
             from backfill_slack_claude_scores import get_slack_client
-            client = get_slack_client(SICSCORE_CHANNEL_ID)
-            if client:
+            client = get_slack_client(SICSCORE_CHANNEL_ID) if SICSCORE_CHANNEL_ID else None
+            if client and SICSCORE_CHANNEL_ID:
                 resp = client.conversations_history(channel=SICSCORE_CHANNEL_ID, limit=50)
                 messages = resp.get("messages", [])
                 for mid, vsingameid, sport, pick_text, prop, sd_id, slack_ts, created_at in missing_ts_rows:
