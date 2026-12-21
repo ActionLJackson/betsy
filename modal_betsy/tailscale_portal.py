@@ -211,6 +211,7 @@ class TailscaleDjangoPortal:
                 "dns_name": dns_name,
                 "tailscale_ips": ips,
                 "backend_state": data.get("BackendState"),
+                "cert_domains": data.get("CertDomains") or [],
             }
         except Exception:
             return {}
@@ -265,6 +266,9 @@ class TailscaleDjangoPortal:
         env["DJANGO_SETTINGS_MODULE"] = "myproject.settings"
         env["PYTHONPATH"] = f"{active_repo_dir}:{django_dir}"
 
+        pre_status = self._read_tailscale_status()
+        has_cert_domains = bool(pre_status.get("cert_domains"))
+
         self._run_ts(["serve", "reset"], timeout=10)
         https_enabled = True
         scheme = "https"
@@ -272,21 +276,46 @@ class TailscaleDjangoPortal:
         git_port_suffix = f":{TAILSCALE_GIT_HTTPS_PORT}"
 
         if self.enable_django:
-            serve_https = subprocess.run(
-                build_tailscale_serve_command(https=True, socket_path=self.socket_path, target_port=GUNICORN_BIND_PORT),
-                capture_output=True,
-                text=True,
-                timeout=20,
-                check=False,
-            )
-            if serve_https.returncode != 0:
+            https_ok = False
+            if has_cert_domains:
+                try:
+                    serve_https = subprocess.run(
+                        build_tailscale_serve_command(
+                            https=True,
+                            socket_path=self.socket_path,
+                            target_port=GUNICORN_BIND_PORT,
+                        ),
+                        stdin=subprocess.DEVNULL,
+                        capture_output=True,
+                        text=True,
+                        timeout=15,
+                        check=False,
+                    )
+                    https_ok = serve_https.returncode == 0
+                except subprocess.TimeoutExpired:
+                    print(
+                        "⚠️ [tailscale_portal] Timed out enabling Tailscale HTTPS Serve; "
+                        "falling back to private WireGuard HTTP on port 8001.",
+                        flush=True,
+                    )
+                    https_ok = False
+
+            if not https_ok:
                 https_enabled = False
-                print(
-                    "⚠️ [tailscale_portal] Tailscale HTTPS Serve not enabled on tailnet yet "
-                    "(enable MagicDNS + HTTPS Certificates in Tailscale Admin -> DNS for port 443 HTTPS). "
-                    "Falling back to private WireGuard HTTP on port 8001.",
-                    flush=True,
-                )
+                if not has_cert_domains:
+                    print(
+                        "⚠️ [tailscale_portal] Tailscale HTTPS Certificates not enabled on tailnet yet "
+                        "(CertDomains is empty; enable HTTPS Certificates in Tailscale Admin -> DNS for port 443 HTTPS). "
+                        "Falling back to private WireGuard HTTP on port 8001.",
+                        flush=True,
+                    )
+                else:
+                    print(
+                        "⚠️ [tailscale_portal] Tailscale HTTPS Serve not enabled on tailnet yet "
+                        "(enable MagicDNS + HTTPS Certificates in Tailscale Admin -> DNS for port 443 HTTPS). "
+                        "Falling back to private WireGuard HTTP on port 8001.",
+                        flush=True,
+                    )
                 serve_http = subprocess.run(
                     build_tailscale_serve_command(
                         https=False,
@@ -294,6 +323,7 @@ class TailscaleDjangoPortal:
                         target_port=GUNICORN_BIND_PORT,
                         http_port=GUNICORN_BIND_PORT,
                     ),
+                    stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,
                     timeout=20,
@@ -348,20 +378,27 @@ class TailscaleDjangoPortal:
             self.git_server.start()
 
             git_https_port = None if not self.enable_django else TAILSCALE_GIT_HTTPS_PORT
-            serve_git = subprocess.run(
-                build_tailscale_serve_command(
-                    https=https_enabled,
-                    socket_path=self.socket_path,
-                    target_port=GIT_BIND_PORT,
-                    https_port=git_https_port,
-                    http_port=GIT_BIND_PORT,
-                ),
-                capture_output=True,
-                text=True,
-                timeout=20,
-                check=False,
-            )
-            if serve_git.returncode != 0 and https_enabled:
+            git_serve_ok = False
+            try:
+                serve_git = subprocess.run(
+                    build_tailscale_serve_command(
+                        https=https_enabled,
+                        socket_path=self.socket_path,
+                        target_port=GIT_BIND_PORT,
+                        https_port=git_https_port,
+                        http_port=GIT_BIND_PORT,
+                    ),
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                    check=False,
+                )
+                git_serve_ok = serve_git.returncode == 0
+            except subprocess.TimeoutExpired:
+                git_serve_ok = False
+
+            if not git_serve_ok and https_enabled:
                 git_scheme = "http"
                 git_port_suffix = f":{GIT_BIND_PORT}"
                 subprocess.run(
@@ -371,6 +408,7 @@ class TailscaleDjangoPortal:
                         target_port=GIT_BIND_PORT,
                         http_port=GIT_BIND_PORT,
                     ),
+                    stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,
                     timeout=20,

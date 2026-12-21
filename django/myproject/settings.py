@@ -78,6 +78,8 @@ if IS_MODAL or TAILSCALE_ONLY:
         CSRF_TRUSTED_ORIGINS.extend([
             'http://*.ts.net:8001',
             f'http://{TAILSCALE_HOSTNAME}:8001',
+            'http://betsy.gpt-bet.com:8001',
+            'http://betsy.gpt-bet.com',
         ])
 if IS_MODAL and ALLOW_MODAL_PUBLIC_HOST:
     CSRF_TRUSTED_ORIGINS.append('https://*.modal.run')
