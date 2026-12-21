@@ -71,6 +71,8 @@ CSRF_TRUSTED_ORIGINS = [
     'https://betsy.gpt-bet.com',
     'https://*.gpt-bet.com',
     'http://betsy:8001',
+    'http://localhost:8001',
+    'http://127.0.0.1:8001',
 ]
 if IS_MODAL or TAILSCALE_ONLY:
     CSRF_TRUSTED_ORIGINS.append('https://*.ts.net')

@@ -67,6 +67,7 @@ MARKER_FILE_DEFAULT = "/tmp/betsy_dk_circa_tabs_bootstrap_last_date.txt"
 BOOTSTRAP_LOCK_FILE = "/tmp/betsy_bootstrap_tabs_running.lock"
 OTHER_SECTION_LABELS = {"main sports", "other leagues", "other", "soccer", "tennis"}
 EXCLUDED_SPORTS = {"BOX", "BOXING", "CBASE", "NAS", "NASCAR", "F1", "GOLF", "PGA", "LIV"}
+DEFAULT_MAX_LEAGUE_TABS = max(0, int(os.environ.get("BOOTSTRAP_MAX_LEAGUE_TABS", "2")))
 
 
 def classify_tab_url(url: str):
@@ -266,6 +267,7 @@ def bootstrap_tabs(
     sleep_max: float = 18.0,
     dk_min_games: int = 6,
     circa_min_games: int = 6,
+    max_league_tabs: int = DEFAULT_MAX_LEAGUE_TABS,
     dry_run: bool = False,
     quiet: bool = False,
     force: bool = False,
@@ -574,18 +576,28 @@ def bootstrap_tabs(
                 today_games = stats.get("games_by_date", {}).get(today_str, 0)
 
             processed_leagues.add((source, sport, league))
-            if should_keep_league_tab_open(
+            wants_open = should_keep_league_tab_open(
                 source=source,
                 today_games=today_games,
                 sport=sport,
                 dk_min_games=dk_min_games,
                 circa_min_games=circa_min_games,
-            ):
+            )
+            if wants_open and len(tabs_kept_open) < max_league_tabs:
                 protected_handles.append(handle)
                 tabs_kept_open.append(url)
-                print(f"  📌 [Keep Open] {source} {sport} (league={league}): {today_games} games today (>5) -> {url}", flush=True)
+                print(
+                    f"  📌 [Keep Open {len(tabs_kept_open)}/{max_league_tabs}] {source} {sport} "
+                    f"(league={league}): {today_games} games today (>5) -> {url}",
+                    flush=True,
+                )
             else:
-                print(f"  🔒 [Close -> Line History] {source} {sport} (league={league}): {today_games} games today -> {url}", flush=True)
+                reason = (
+                    f"tab cap {max_league_tabs} reached"
+                    if wants_open
+                    else f"{today_games} games today"
+                )
+                print(f"  🔒 [Close -> Line History] {source} {sport} (league={league}): {reason} -> {url}", flush=True)
                 if not dry_run:
                     safe_close_current_tab(driver, protected_handles)
                 tabs_closed.append(url)
@@ -685,7 +697,7 @@ def bootstrap_tabs(
                         cached_html = gzip.open(league_gz_path, "rt", encoding="utf-8", errors="ignore").read()
                         c_stats = parse_tab_splits(BeautifulSoup(cached_html, "html.parser"), source, cur, dry_run=True, quiet=True)
                         c_today = c_stats.get("games_by_date", {}).get(today_str, 0)
-                        if should_keep_league_tab_open(
+                        if len(tabs_kept_open) < max_league_tabs and should_keep_league_tab_open(
                             source=source,
                             today_games=c_today,
                             sport=sport_code,
@@ -757,7 +769,7 @@ def bootstrap_tabs(
                 else:
                     print(f"    ⚠️ No betting splits table found on {target_url}")
 
-                keep_open = (not dry_run) and should_keep_league_tab_open(
+                wants_open = should_keep_league_tab_open(
                     source=source,
                     today_games=today_games,
                     sport=sport_code,
@@ -765,22 +777,30 @@ def bootstrap_tabs(
                     dk_min_games=dk_min_games,
                     circa_min_games=circa_min_games,
                 )
+                keep_open = (not dry_run) and wants_open and len(tabs_kept_open) < max_league_tabs
                 if keep_open:
                     protected_handles.append(worker_handle)
                     tabs_kept_open.append(target_url)
                     worker_handle = None
                     print(
-                        f"    📌 [KEEP OPEN] {source} {sport_code} (league={league_id}): "
+                        f"    📌 [KEEP OPEN {len(tabs_kept_open)}/{max_league_tabs}] {source} {sport_code} (league={league_id}): "
                         f"{today_games} games today (>5), all dates={dates_summary} — keeping tab open.",
                         flush=True,
                     )
                 else:
                     tabs_closed.append(target_url)
-                    print(
-                        f"    ✅ [SEEDED -> LINE HISTORY] {source} {sport_code} (league={league_id}): "
-                        f"{today_games} games today ({today_str}), all dates={dates_summary} — will poll via splits_history.php.",
-                        flush=True,
-                    )
+                    if wants_open and not dry_run:
+                        print(
+                            f"    ✅ [SEEDED -> LINE HISTORY (cap {max_league_tabs} full)] {source} {sport_code} (league={league_id}): "
+                            f"{today_games} games today ({today_str}), all dates={dates_summary} — will poll via splits_history.php respecting enforce_vsin_rate_limit.",
+                            flush=True,
+                        )
+                    else:
+                        print(
+                            f"    ✅ [SEEDED -> LINE HISTORY] {source} {sport_code} (league={league_id}): "
+                            f"{today_games} games today ({today_str}), all dates={dates_summary} — will poll via splits_history.php.",
+                            flush=True,
+                        )
         except Exception as exc:
             print(f"  ⚠️ Error in {source} other-leagues seeding loop: {exc}", flush=True)
         finally:
@@ -854,6 +874,12 @@ def main():
     parser.add_argument("--no-vpn-rotate", action="store_true", help="Do not rotate Proton VPN server before bootstrapping tabs (default).")
     parser.add_argument("--dk-min-games", type=int, default=6, help="Minimum games scheduled today to keep a DK Soccer/Tennis tab open (default: 6 = strictly > 5).")
     parser.add_argument("--circa-min-games", type=int, default=6, help="Minimum games scheduled today to keep a CIRCA Soccer/Tennis tab open (default: 6 = strictly > 5).")
+    parser.add_argument(
+        "--max-league-tabs",
+        type=int,
+        default=DEFAULT_MAX_LEAGUE_TABS,
+        help=f"Maximum extra league tabs kept open beyond the 2 main DK/Circa tabs (default: {DEFAULT_MAX_LEAGUE_TABS}).",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Inspect and parse DOM without modifying DB or leaving new tabs open.")
     parser.add_argument("--quiet", action="store_true", help="Suppress individual matchup printouts.")
     parser.add_argument("--force", action="store_true", help="Bypass overnight break and daily completion marker.")
@@ -883,6 +909,7 @@ def main():
             sleep_max=args.sleep_max,
             dk_min_games=args.dk_min_games,
             circa_min_games=args.circa_min_games,
+            max_league_tabs=max(0, args.max_league_tabs),
             dry_run=args.dry_run,
             quiet=args.quiet,
             force=args.force,

@@ -87,15 +87,16 @@ def build_tailscale_up_command(
     authkey: str,
     hostname: str = DEFAULT_TAILSCALE_HOSTNAME,
     socket_path: str = TAILSCALE_SOCKET,
+    enable_ssh: bool = False,
 ) -> list[str]:
-    """Joins the private tailnet with SSH and subnet routes explicitly disabled."""
+    """Joins the private tailnet with subnet routes disabled and opt-in Tailscale SSH."""
     return [
         "tailscale",
         f"--socket={socket_path}",
         "up",
         f"--authkey={authkey}",
         f"--hostname={hostname}",
-        "--ssh=false",
+        f"--ssh={'true' if enable_ssh else 'false'}",
         "--accept-routes=false",
     ]
 
@@ -144,6 +145,7 @@ class TailscaleDjangoPortal:
         socket_path: str = TAILSCALE_SOCKET,
         enable_django: bool = True,
         enable_git_server: bool = True,
+        enable_ssh: bool | None = None,
     ) -> None:
         self.hostname = (
             (hostname or os.environ.get("TAILSCALE_HOSTNAME") or DEFAULT_TAILSCALE_HOSTNAME).strip()
@@ -152,6 +154,11 @@ class TailscaleDjangoPortal:
         self.socket_path = socket_path
         self.enable_django = enable_django
         self.enable_git_server = enable_git_server
+        self.enable_ssh = (
+            os.environ.get("TAILSCALE_ENABLE_SSH", "1").strip().lower() in ("1", "true", "yes")
+            if enable_ssh is None
+            else bool(enable_ssh)
+        )
         self.tailscaled_proc: subprocess.Popen | None = None
         self.gunicorn_proc: subprocess.Popen | None = None
         self.git_server: GitSmartHTTPServer | None = None
@@ -160,6 +167,7 @@ class TailscaleDjangoPortal:
             "running": False,
             "hostname": self.hostname,
             "public_exposure": False,
+            "ssh_enabled": False,
         }
 
     def _run_ts(self, args: list[str], timeout: int = 30) -> subprocess.CompletedProcess:
@@ -240,13 +248,40 @@ class TailscaleDjangoPortal:
         self._wait_for_socket()
 
         # 2. Authenticate to private tailnet (never log the authkey)
+        ssh_enabled = False
         up_proc = subprocess.run(
-            build_tailscale_up_command(authkey, hostname=self.hostname, socket_path=self.socket_path),
+            build_tailscale_up_command(
+                authkey,
+                hostname=self.hostname,
+                socket_path=self.socket_path,
+                enable_ssh=self.enable_ssh,
+            ),
             capture_output=True,
             text=True,
             timeout=30,
             check=False,
         )
+        if up_proc.returncode == 0:
+            ssh_enabled = bool(self.enable_ssh)
+        elif self.enable_ssh:
+            err_ssh = (up_proc.stderr or up_proc.stdout or "tailscale up --ssh failed").replace(authkey, "***")
+            print(
+                f"⚠️ [tailscale_portal] tailscale up --ssh=true failed (exit={up_proc.returncode}): "
+                f"{err_ssh.strip()}; retrying with --ssh=false.",
+                flush=True,
+            )
+            up_proc = subprocess.run(
+                build_tailscale_up_command(
+                    authkey,
+                    hostname=self.hostname,
+                    socket_path=self.socket_path,
+                    enable_ssh=False,
+                ),
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
         if up_proc.returncode != 0:
             err = (up_proc.stderr or up_proc.stdout or "tailscale up failed").replace(authkey, "***")
             self.stop()
@@ -436,17 +471,26 @@ class TailscaleDjangoPortal:
             if self.git_server is not None
             else None
         )
+        ts_ips = ts_status.get("tailscale_ips", [])
+        ssh_target = dns_name or (ts_ips[0] if ts_ips else "")
+        ssh_forward_cmd = (
+            f"ssh -N -L {GUNICORN_BIND_PORT}:127.0.0.1:{GUNICORN_BIND_PORT} root@{ssh_target}"
+            if (ssh_enabled and ssh_target)
+            else None
+        )
         self.started_at = time.time()
         self.info = {
             "running": True,
             "public_exposure": False,
             "hostname": self.hostname,
             "dns_name": dns_name,
-            "tailscale_ips": ts_status.get("tailscale_ips", []),
+            "tailscale_ips": ts_ips,
             "scheme": scheme,
             "portal_url": portal_url,
             "git_url": git_url,
             "git_sha": active_git_sha,
+            "ssh_enabled": ssh_enabled,
+            "ssh_forward_cmd": ssh_forward_cmd,
             "gunicorn_bind": f"{GUNICORN_BIND_HOST}:{GUNICORN_BIND_PORT}" if self.enable_django else None,
             "git_bind": f"{GIT_BIND_HOST}:{GIT_BIND_PORT}" if self.git_server is not None else None,
         }
@@ -454,7 +498,8 @@ class TailscaleDjangoPortal:
             f"✅ [tailscale_portal] Private Tailscale services ready (ZERO public internet exposure):\n"
             f"   Django Portal: {portal_url or 'disabled'}\n"
             f"   Private Git:   {git_url or 'disabled'}\n"
-            f"   Tailscale IPs: {ts_status.get('tailscale_ips', [])}",
+            f"   SSH Forward:   {ssh_forward_cmd or 'disabled'}\n"
+            f"   Tailscale IPs: {ts_ips}",
             flush=True,
         )
         return self.info

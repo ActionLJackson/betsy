@@ -89,14 +89,25 @@ def fetch_latest_somich_article_http(include_commentary: bool = True, last_url: 
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
     })
-    cookie_pkl = REPO_DIR / "vsin_cookies.pkl"
-    if cookie_pkl.is_file():
-        try:
-            for c in pickle.loads(cookie_pkl.read_bytes()):
-                if isinstance(c, dict) and c.get("name") and c.get("value"):
-                    sess.cookies.set(c["name"], c["value"], domain=c.get("domain", ".vsin.com"))
-        except Exception as exc:
-            print(f"[monitor_somich] Cookie load note: {exc}")
+    loaded_via_pool = False
+    try:
+        from vsin_cookie_pool import apply_vsin_cookies_to_session
+
+        loaded_via_pool = bool(
+            apply_vsin_cookies_to_session(sess, REPO_DIR, rotate=True, caller="monitor_somich")
+        )
+    except Exception:
+        loaded_via_pool = False
+
+    if not loaded_via_pool:
+        cookie_pkl = REPO_DIR / "vsin_cookies.pkl"
+        if cookie_pkl.is_file():
+            try:
+                for c in pickle.loads(cookie_pkl.read_bytes()):
+                    if isinstance(c, dict) and c.get("name") and c.get("value"):
+                        sess.cookies.set(c["name"], c["value"], domain=c.get("domain", ".vsin.com"))
+            except Exception as exc:
+                print(f"[monitor_somich] Cookie load note: {exc}")
 
     try:
         enforce_vsin_rate_limit(min_interval=10.0, caller="monitor_somich.py (http-list)")

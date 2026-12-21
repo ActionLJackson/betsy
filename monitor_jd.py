@@ -544,14 +544,25 @@ def fetch_latest_jd_article_http(include_commentary: bool = True) -> dict | None
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
     })
-    cookie_pkl = REPO_DIR / "vsin_cookies.pkl"
-    if cookie_pkl.is_file():
-        try:
-            for c in pickle.loads(cookie_pkl.read_bytes()):
-                if isinstance(c, dict) and c.get("name") and c.get("value"):
-                    sess.cookies.set(c["name"], c["value"], domain=c.get("domain", ".vsin.com"))
-        except Exception:
-            pass
+    loaded_via_pool = False
+    try:
+        from vsin_cookie_pool import apply_vsin_cookies_to_session
+
+        loaded_via_pool = bool(
+            apply_vsin_cookies_to_session(sess, REPO_DIR, rotate=True, caller="monitor_jd")
+        )
+    except Exception:
+        loaded_via_pool = False
+
+    if not loaded_via_pool:
+        cookie_pkl = REPO_DIR / "vsin_cookies.pkl"
+        if cookie_pkl.is_file():
+            try:
+                for c in pickle.loads(cookie_pkl.read_bytes()):
+                    if isinstance(c, dict) and c.get("name") and c.get("value"):
+                        sess.cookies.set(c["name"], c["value"], domain=c.get("domain", ".vsin.com"))
+            except Exception:
+                pass
 
     try:
         enforce_vsin_rate_limit(min_interval=10.0, caller="monitor_jd.py (http-list)")

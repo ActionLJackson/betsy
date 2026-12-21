@@ -153,6 +153,15 @@ def build_vsin_http_session() -> requests.Session:
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
     })
+    try:
+        from vsin_cookie_pool import apply_vsin_cookies_to_session
+
+        slot = apply_vsin_cookies_to_session(s, REPO_DIR, rotate=True, caller="vsin_blogs")
+        if slot:
+            return s
+    except Exception as exc:
+        print(f"[vsin_blogs] Cookie pool fallback note: {exc}")
+
     cookie_pkl = REPO_DIR / "vsin_cookies.pkl"
     if cookie_pkl.is_file():
         try:

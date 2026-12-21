@@ -25,13 +25,23 @@ GIT_BRANCH = os.environ.get("MODAL_BETSY_GIT_BRANCH", "master3")
 LIVE_CHECKOUT_DIR = Path("/tmp/betsy_live")
 STATE_VOLUME_MOUNT = Path("/vol/state")
 AGENT_AUTH_MOUNT = Path("/vol/agent-auth")
-_STATE_COOKIE_FILES = ("vsin_cookies.pkl", "vsin_cookies.json")
+_STATE_COOKIE_FILES = (
+    "vsin_cookies.pkl",
+    "vsin_cookies.json",
+    "vsin_cookies_alt.pkl",
+    "vsin_cookies_alt.json",
+    "julian_cookies.pkl",
+    "julian_cookies.json",
+    "pickalerts_cookies.pkl",
+    "pickalerts_cookies.json",
+)
 _STATE_MUTABLE_FILES = (
     "sent_jd_pick_alerts.json",
     "sent_vsin_blogs_state.json",
     "last_jd_link.html",
     "last_somich_link.html",
     "last_blog_link.txt",
+    "vsin_cookie_rotation.json",
 )
 _DEFAULT_GIT_VOLUME = None
 _DEFAULT_STATE_VOLUME = None
