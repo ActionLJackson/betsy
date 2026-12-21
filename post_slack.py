@@ -533,7 +533,7 @@ def parse_alert_line(line):
     rest = line_match.group("rest")
 
     DELIMITER_LOOKAHEAD = (
-        r"(?=\s+(?:rotation number:|threshold:|comments:|comment:|matchup:|live_score:|pregame_line:|live_odds:|shooting_luck:|starter_rotation:|telemetry:|pregame_ai:|pregame_action:|knn_10:|record:|bovada_url:|original_url:|underdog_url:|volume:|spread cash:|total cash:|cash:|"
+        r"(?=\s+(?:rotation number:|threshold:|comments:|comment:|matchup:|live_score:|pregame_line:|live_odds:|shooting_luck:|starter_rotation:|telemetry:|pregame_ai:|pregame_action:|knn_10:|record:|board_url:|bovada_url:|original_url:|underdog_url:|volume:|spread cash:|total cash:|cash:|"
         r"pk_move:|avg_cash:|avg_tickets:|avg_cash_side:|avg_tickets_side:|avg_cash_total:|avg_tickets_total:|"
         r"ai_score:|ai_summary:|url:|vsin:|pg%:|dk%:|\*?-?\d+(?:\.\d+)?%?\*?\s*(?:pg_gap|dk_gap|circa_gap|pg_gap_ml|dk_gap_ml|circa_gap_ml)|"
         r"open:|close:|ratio:|max bet:|average bet:)|$)"
@@ -617,6 +617,7 @@ def parse_alert_line(line):
         "super_ai_score": r"\b(?:super_ai_score|super_grok_fable_score|super_grok_fable_avg_score|super_score):\s*(?P<value>\S+)",
         "ai_summary": r"\bai_summary:\s*(?P<value>[\s\S]+?)" + DELIMITER_LOOKAHEAD,
         "url": r"\burl:\s*(?P<value>https?://\S+)",
+        "board_url": r"\bboard_url:\s*(?P<value>https?://\S+)",
         "bovada_url": r"\bbovada_url:\s*(?P<value>https?://\S+)",
         "covers_url": r"\bcovers_url:\s*(?P<value>https?://\S+)",
         "original_url": r"\boriginal_url:\s*(?P<value>https?://\S+)",
@@ -1338,8 +1339,9 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
         "c0c5krj2sgk",
     )
 
+    _bbase = os.environ.get("BETSY_BASE_URL", "https://betsy.gpt-bet.com").rstrip("/")
     if is_in_vsin_ai_sorted or pick.get("underdog_url"):
-        raw_url = pick.get("url") or "https://betsy.gpt-bet.com/betsy/vsin/"
+        raw_url = pick.get("url") or f"{_bbase}/betsy/vsin/"
         base_no_hash = raw_url.split("#", 1)[0]
         argon_url = raw_url if "#" in raw_url else f"{base_no_hash}#handicap-conversation-section"
 
@@ -1347,7 +1349,7 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
         if not underdog_url:
             m_vsin = re.search(r"/vsin/(\d+)/analysis", base_no_hash)
             if m_vsin:
-                underdog_url = f"https://betsy.gpt-bet.com/betsy/underdog-bet/{m_vsin.group(1)}/"
+                underdog_url = f"{_bbase}/betsy/underdog-bet/{m_vsin.group(1)}/"
             else:
                 underdog_url = get_underdog_sport_fallback_url(pick.get("sport"))
 
@@ -1371,7 +1373,7 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
             "action_id": f"open_underdog_{mid}",
         })
     elif is_live_in_play or is_live_betting_opportunity or is_in_betsy_live or pick.get("original_url"):
-        raw_url = pick.get("url") or "https://betsy.gpt-bet.com/betsy/"
+        raw_url = pick.get("url") or f"{_bbase}/betsy/"
         live_url = raw_url if "#" in raw_url else f"{raw_url}#live-in-play-section"
 
         elements.append({
@@ -1411,6 +1413,16 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
             "url": covers_url,
             "action_id": f"open_covers_{mid}",
         })
+
+    _sp_up = (pick.get("sport") or "").strip().upper()
+    _board_btn_url = pick.get("board_url") or (f"{_bbase}/betsy/?sport={_sp_up}" if _sp_up else f"{_bbase}/betsy/")
+    _board_btn_label = f"📊 Full {_sp_up} Board" if _sp_up else "📊 Full Board"
+    elements.append({
+        "type": "button",
+        "text": {"type": "plain_text", "text": _board_btn_label, "emoji": True},
+        "url": _board_btn_url,
+        "action_id": f"open_sport_board_{mid}",
+    })
 
     # Only show "Post to #sport" clone button if we're diverting the alert to #betsy-knn for verification
     sport_str = (pick.get("sport") or "").upper()

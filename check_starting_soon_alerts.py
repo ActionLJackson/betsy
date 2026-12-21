@@ -1185,16 +1185,17 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 
                 instruction_str = format_alert_pick_instruction(p_mkey, p_pick, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
 
+                _bbase = os.environ.get("BETSY_BASE_URL", "https://betsy.gpt-bet.com").rstrip("/")
                 if is_tennis_play:
-                    detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#tennis-decision-tree|{p_badge}>"
+                    detail_str = f"<{_bbase}/betsy/decision-tree/glossary#tennis-decision-tree|{p_badge}>"
                 elif is_nba_pre_play:
-                    detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#nba-preseason-decision-tree|{p_badge}>"
+                    detail_str = f"<{_bbase}/betsy/decision-tree/glossary#nba-preseason-decision-tree|{p_badge}>"
                 elif is_euro_play:
-                    detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#euro-decision-tree|{p_badge}>"
+                    detail_str = f"<{_bbase}/betsy/decision-tree/glossary#euro-decision-tree|{p_badge}>"
                 elif is_pp_play:
-                    detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#playerprops-decision-tree|{p_badge}>"
+                    detail_str = f"<{_bbase}/betsy/decision-tree/glossary#playerprops-decision-tree|{p_badge}>"
                 else:
-                    detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#decision-trees|{p_badge}>"
+                    detail_str = f"<{_bbase}/betsy/decision-tree/glossary#decision-trees|{p_badge}>"
 
                 triggers.append({
                     "type": "decision_tree",
@@ -1236,8 +1237,9 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             home_only_note = " [🏠 Home-Only]" if cp.get("is_home_only") else ""
             lm_suffix = f" • {comp_lm_lbl}" if comp_lm_lbl else ""
             win_pct_suffix = f" ({cp_win_pct})" if cp_win_pct else ""
+            _bbase = os.environ.get("BETSY_BASE_URL", "https://betsy.gpt-bet.com").rstrip("/")
             detail_str = (
-                f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#board-legend|"
+                f"<{_bbase}/betsy/decision-tree/glossary#board-legend|"
                 f"Composite [B {cp_pre_ai}] ≥ {cp_thresh} {sport_prefix} Floor{win_pct_suffix}>"
                 f"{routed_note} ({cp_src} sources{home_only_note}){lm_suffix}"
             )
@@ -1558,7 +1560,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                             )
 
                 if snapshot:
-                    analysis_url = f"https://betsy.gpt-bet.com/betsy/analysis/{snapshot.pk}"
+                    _bbase = os.environ.get("BETSY_BASE_URL", "https://betsy.gpt-bet.com").rstrip("/")
+                    analysis_url = f"{_bbase}/betsy/analysis/{snapshot.pk}"
                     attempts = latest_attempts(snapshot)
                     for provider in active_game_providers():
                         if provider == "grok" and is_grok_disabled():
@@ -1755,6 +1758,10 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 msg_parts.append(f"ai_summary: {summary_text}")
             if analysis_url:
                 msg_parts.append(f"url: {analysis_url}")
+            _bbase_msg = os.environ.get("BETSY_BASE_URL", "https://betsy.gpt-bet.com").rstrip("/")
+            _sp_code = (sport_prefix or "").strip().upper()
+            _board_url = f"{_bbase_msg}/betsy/?sport={_sp_code}" if _sp_code else f"{_bbase_msg}/betsy/"
+            msg_parts.append(f"board_url: {_board_url}")
             bovada_url = ""
             try:
                 from update_live_scores import resolve_bovada_matchup

@@ -654,7 +654,8 @@ def has_pick_game_started(pick_item: dict, now_ny: dt.datetime | None = None) ->
     return False
 
 
-def build_chao_pick_alert_message(pick_item: dict, alignment: dict, base_url: str = "https://betsy.gpt-bet.com") -> str:
+def build_chao_pick_alert_message(pick_item: dict, alignment: dict, base_url: str | None = None) -> str:
+    base_url = (base_url or os.environ.get("BETSY_BASE_URL", "https://betsy.gpt-bet.com")).rstrip("/")
     """
     Formats a single linked Dr. Chao pick as a Betsy Block Kit alert payload string
     for `post_slack.py --alert --reply-to <thread_ts> <msg> sicscore`.
@@ -740,6 +741,8 @@ def build_chao_pick_alert_message(pick_item: dict, alignment: dict, base_url: st
         msg_parts.append(f"ai_summary: {pick_item['ai_summary'].strip()}")
     if analysis_url:
         msg_parts.append(f"url: {analysis_url}")
+    board_url = f"{base_url}/betsy/?sport={sport}" if sport else f"{base_url}/betsy/"
+    msg_parts.append(f"board_url: {board_url}")
 
     return " ".join(part for part in msg_parts if part).strip()
 

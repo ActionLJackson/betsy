@@ -20,9 +20,11 @@ APP_NAME = os.environ.get("MODAL_BETSY_APP_NAME", "betsy-daily-routine")
 SECRET_NAME = os.environ.get("MODAL_BETSY_SECRET_NAME", "betsy-secrets")
 VOLUME_NAME = os.environ.get("MODAL_BETSY_VOLUME_NAME", "betsy-state")
 GIT_VOLUME_NAME = os.environ.get("MODAL_BETSY_GIT_VOLUME_NAME", "betsy-git-repos")
+AGENT_AUTH_VOLUME_NAME = os.environ.get("MODAL_BETSY_AGENT_AUTH_VOLUME_NAME", "betsy-app-agent-auth")
 GIT_BRANCH = os.environ.get("MODAL_BETSY_GIT_BRANCH", "master3")
 LIVE_CHECKOUT_DIR = Path("/tmp/betsy_live")
 STATE_VOLUME_MOUNT = Path("/vol/state")
+AGENT_AUTH_MOUNT = Path("/vol/agent-auth")
 _STATE_COOKIE_FILES = ("vsin_cookies.pkl", "vsin_cookies.json")
 _STATE_MUTABLE_FILES = (
     "sent_jd_pick_alerts.json",
@@ -33,6 +35,7 @@ _STATE_MUTABLE_FILES = (
 )
 _DEFAULT_GIT_VOLUME = None
 _DEFAULT_STATE_VOLUME = None
+_DEFAULT_AGENT_AUTH_VOLUME = None
 
 
 def register_git_volume(vol) -> None:
@@ -45,6 +48,12 @@ def register_state_volume(vol) -> None:
     """Registers the Modal State Volume so cookies and dedup state sync across containers."""
     global _DEFAULT_STATE_VOLUME
     _DEFAULT_STATE_VOLUME = vol
+
+
+def register_agent_auth_volume(vol) -> None:
+    """Registers the Modal Agent Auth Volume for persistent Codex and Antigravity/Gemini CLI creds."""
+    global _DEFAULT_AGENT_AUTH_VOLUME
+    _DEFAULT_AGENT_AUTH_VOLUME = vol
 
 # Packages from requirements.txt that require local desktop browsers and are unnecessary
 # in stateless HTTP/API Modal containers.
@@ -142,7 +151,13 @@ def build_base_image():
     packages = load_modal_python_packages()
     return (
         modal.Image.debian_slim(python_version="3.12")
-        .apt_install("git", "libpq-dev", "libxml2", "libxslt1.1", "ca-certificates", "curl")
+        .apt_install("git", "gnupg", "libpq-dev", "libxml2", "libxslt1.1", "ca-certificates", "curl")
+        .run_commands(
+            "curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs",
+            "npm install -g @openai/codex@latest",
+            "curl -fsSL https://antigravity.google/cli/install.sh | bash && ln -sf /root/.local/bin/agy /usr/local/bin/agy",
+            "codex --version && agy --version",
+        )
         .pip_install(*packages)
         .env({
             "PYTHONUNBUFFERED": "1",
@@ -156,6 +171,7 @@ def build_base_image():
             "CLOUDFLARE_PAUSED": "1",
             "OLLAMA_PAUSED": "1",
             "ALLM_PAUSED": "1",
+            "AGY_BIN": "/usr/local/bin/agy",
         })
         .add_local_dir(
             str(REPO_ROOT),
@@ -274,8 +290,49 @@ def resolve_active_repo_dir(
     return fallback, None
 
 
+def sync_agent_auth(agent_auth_volume=None) -> list[str]:
+    """Reloads `/vol/agent-auth` (when mounted) and symlinks Codex/Antigravity/Gemini dirs into $HOME."""
+    vol = agent_auth_volume if agent_auth_volume is not None else _DEFAULT_AGENT_AUTH_VOLUME
+    if not AGENT_AUTH_MOUNT.is_dir():
+        return []
+    try:
+        if vol is not None:
+            vol.reload()
+    except Exception as exc:
+        print(f"⚠️ [modal_betsy] Agent auth volume reload warning: {exc}", flush=True)
+    home = Path.home()
+    mappings = (
+        ("codex", home / ".codex"),
+        ("antigravity", home / ".antigravity"),
+        ("config_antigravity", home / ".config" / "antigravity"),
+        ("gemini", home / ".gemini"),
+    )
+    linked: list[str] = []
+    for src_name, target in mappings:
+        src = AGENT_AUTH_MOUNT / src_name
+        if not src.is_dir():
+            continue
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.is_symlink():
+                if target.resolve() == src.resolve():
+                    linked.append(src_name)
+                    continue
+                target.unlink()
+            elif target.is_dir():
+                if any(target.iterdir()):
+                    continue
+                target.rmdir()
+            os.symlink(str(src), str(target))
+            linked.append(src_name)
+        except Exception as exc:
+            print(f"⚠️ [modal_betsy] Failed linking agent auth {src_name} -> {target}: {exc}", flush=True)
+    return linked
+
+
 def sync_state_before(repo_dir: Path, state_volume=None) -> list[str]:
     """Reloads `/vol/state` (when mounted) and copies cookies + dedup state files into `repo_dir`."""
+    sync_agent_auth()
     vol = state_volume if state_volume is not None else _DEFAULT_STATE_VOLUME
     if not STATE_VOLUME_MOUNT.is_dir():
         return []
@@ -351,7 +408,18 @@ def run_repo_script(
     env = ensure_db_dsn_env(dict(os.environ))
     env["PYTHONUNBUFFERED"] = "1"
     env["PYTHONPATH"] = f"{repo_dir}:{repo_dir / 'django'}:{env.get('PYTHONPATH', '')}".rstrip(":")
+    env["PATH"] = f"/usr/local/bin:/root/.local/bin:{env.get('PATH', '')}"
+    env.setdefault("AGY_BIN", "/usr/local/bin/agy")
     env["BETSY_VENV_REEXEC"] = "1"  # Modal container python already has all dependencies
+    if not (env.get("BETSY_BASE_URL") or "").strip():
+        base_url_file = STATE_VOLUME_MOUNT / "betsy_base_url.txt"
+        if base_url_file.is_file():
+            try:
+                saved_url = base_url_file.read_text(encoding="utf-8").strip().rstrip("/")
+                if saved_url:
+                    env["BETSY_BASE_URL"] = saved_url
+            except Exception:
+                pass
 
     if require_db and not (env.get("SPORTS_DB_DSN") or env.get("DATABASE_URL") or env.get("PGHOST")):
         msg = (

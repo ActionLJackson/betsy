@@ -2337,6 +2337,7 @@ def build_jd_pick_alert_message(
     if pick_item.get("ai_summary"):
         msg_parts.append(f"ai_summary: {pick_item['ai_summary'].strip()}")
     msg_parts.append(f"url: {analysis_url}")
+    msg_parts.append(f"board_url: {base_url}/betsy/?sport=NHL")
     msg_parts.append(f"bovada_url: {bovada_url}")
     msg_parts.append(f"underdog_url: {underdog_url}")
 
@@ -2515,7 +2516,7 @@ def format_jd_ranked_summary_message(
             f"   • 🤖 *Gemini 4 Neon:* {gem_str} | *OpenAI:* `{oai_str}` | *Composite:* `{avg_str}`{inj_str}"
         )
         lines.append(
-            f"   • 🔗 <{analysis_link}|💬 Read Analysis & Continue Talking to Models>  |  <{bovada_link}|🎰 Bet $250 on Bovada>  |  <{underdog_link}|🐶 Add to Underdog>{other_line}"
+            f"   • 🔗 <{analysis_link}|💬 Read Analysis & Continue Talking to Models>  |  <{base_url}/betsy/?sport=NHL|📊 Full NHL Board>  |  <{bovada_link}|🎰 Bet $250 on Bovada>  |  <{underdog_link}|🐶 Add to Underdog>{other_line}"
         )
         lines.append("")
 

@@ -216,7 +216,7 @@ class TailscaleDjangoPortal:
         except Exception:
             return {}
 
-    def start(self, *, git_volume=None) -> dict[str, Any]:
+    def start(self, *, git_volume=None, state_volume=None) -> dict[str, Any]:
         authkey = (os.environ.get("TAILSCALE_AUTHKEY") or "").strip()
         if not authkey:
             msg = (
@@ -422,7 +422,15 @@ class TailscaleDjangoPortal:
 
         ts_status = self._read_tailscale_status()
         dns_name = ts_status.get("dns_name") or self.hostname
-        portal_url = f"{scheme}://{dns_name}{django_port_suffix}/betsy/" if self.enable_django else None
+        base_url = f"{scheme}://{dns_name}{django_port_suffix}"
+        portal_url = f"{base_url}/betsy/" if self.enable_django else None
+        if self.enable_django and Path("/vol/state").is_dir():
+            try:
+                Path("/vol/state/betsy_base_url.txt").write_text(base_url, encoding="utf-8")
+                if state_volume is not None:
+                    state_volume.commit()
+            except Exception as exc:
+                print(f"⚠️ [tailscale_portal] Warning saving betsy_base_url.txt: {exc}", flush=True)
         git_url = (
             f"{git_scheme}://{dns_name}{git_port_suffix}/{DEFAULT_REPO_NAME}"
             if self.git_server is not None

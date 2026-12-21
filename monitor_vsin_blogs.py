@@ -863,6 +863,8 @@ def post_blog_results_to_slack(
         bovada_url = f"{BASE_WEB_URL}/betsy/bovada-bet/{sd_id}/?stake=250" if sd_id else article_url
         underdog_url = f"{BASE_WEB_URL}/betsy/underdog-bet/{item['mid']}/"
 
+        sport_u = (sport_label or "").strip().upper()
+        board_url = f"{BASE_WEB_URL}/betsy/?sport={sport_u}" if sport_u else f"{BASE_WEB_URL}/betsy/"
         card_msg = "\n".join([
             f"{icon} {expert_name.upper()} BLOG PLAY ({sport_label}): Take {item['pick_text']} in {item['matchup']}",
             f"threshold: {expert_name} ({sport_label} Blog) • {verdict} | {' | '.join(model_parts) or 'AI Evaluated'}",
@@ -870,6 +872,7 @@ def post_blog_results_to_slack(
             f"matchup: {item['matchup']}",
             f"ai_score: {comp_str}",
             f"url: {analysis_url}",
+            f"board_url: {board_url}",
             f"bovada_url: {bovada_url}",
             f"underdog_url: {underdog_url}",
         ])
@@ -886,9 +889,11 @@ def post_blog_results_to_slack(
 
     # 3. Ranked Best-to-Worst AI summary message for the article
     ranked = sorted(scored_picks, key=lambda x: (x.get("composite") if x.get("composite") is not None else -1.0), reverse=True)
+    sport_u_sum = (sport_label or "").strip().upper()
+    board_url_sum = f"{BASE_WEB_URL}/betsy/?sport={sport_u_sum}" if sport_u_sum else f"{BASE_WEB_URL}/betsy/"
     sum_lines = [
         f"{icon}📊 *{expert_name.upper()} {sport_label} BLOG — AI RANKED BEST-TO-WORST*",
-        f"• *Article*: <{article_url}|{article_title}>",
+        f"• *Article*: <{article_url}|{article_title}>  |  <{board_url_sum}|📊 Full {sport_u_sum or 'All'} Board>",
     ]
     for idx, r in enumerate(ranked, start=1):
         c_val = r.get("composite")

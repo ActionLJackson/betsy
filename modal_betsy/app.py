@@ -47,6 +47,7 @@ from pathlib import Path
 import modal
 
 from modal_betsy.common import (
+    AGENT_AUTH_VOLUME_NAME,
     APP_NAME,
     GIT_BRANCH,
     GIT_VOLUME_NAME,
@@ -55,6 +56,7 @@ from modal_betsy.common import (
     VOLUME_NAME,
     build_base_image,
     build_tailscale_web_image,
+    register_agent_auth_volume,
     register_git_volume,
     register_state_volume,
     run_repo_script,
@@ -67,11 +69,14 @@ tailscale_web_image = build_tailscale_web_image()
 betsy_secret = modal.Secret.from_name(SECRET_NAME)
 state_volume = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
 git_volume = modal.Volume.from_name(GIT_VOLUME_NAME, create_if_missing=True)
+agent_auth_volume = modal.Volume.from_name(AGENT_AUTH_VOLUME_NAME, create_if_missing=True)
 register_state_volume(state_volume)
 register_git_volume(git_volume)
+register_agent_auth_volume(agent_auth_volume)
 _WORKER_VOLUMES = {
     "/vol/state": state_volume,
     "/vol/git": git_volume,
+    "/vol/agent-auth": agent_auth_volume,
 }
 
 _TAILSCALE_ALWAYS_ON = (
@@ -669,7 +674,7 @@ class TailscalePortal:
         from modal_betsy.tailscale_portal import TailscaleDjangoPortal
 
         self._portal = TailscaleDjangoPortal(enable_django=True, enable_git_server=True)
-        self._info = self._portal.start(git_volume=git_volume)
+        self._info = self._portal.start(git_volume=git_volume, state_volume=state_volume)
 
     @modal.method()
     def status(self) -> dict:
@@ -705,7 +710,7 @@ def job_tailscale_portal(minutes: int = 120, hostname: str = "") -> dict:
         enable_django=True,
         enable_git_server=True,
     )
-    info = portal.start(git_volume=git_volume)
+    info = portal.start(git_volume=git_volume, state_volume=state_volume)
     if not info.get("running"):
         return info
 
