@@ -59,7 +59,7 @@ modal deploy modal_betsy/app.py --profile joeyi711
 
 ### Open the private Django portal on demand (after a Slack alert):
 ```bash
-modal run modal_betsy/app.py --profile joeyi711 --job portal --minutes 120
+MODAL_PROFILE=joeyi711 .venv/bin/modal run modal_betsy/app.py --job portal --minutes 120
 ```
 Modal prints your private URL (e.g. `https://betsy-modal.<your-tailnet>.ts.net/betsy/`). Open it from your Mac or iPhone while Tailscale is on; press `Ctrl-C` (or let the timer expire) to tear it down and log out of Tailscale.
 
@@ -68,7 +68,7 @@ Modal prints your private URL (e.g. `https://betsy-modal.<your-tailnet>.ts.net/b
 MODAL_TAILSCALE_ALWAYS_ON=1 modal deploy modal_betsy/app.py --profile joeyi711
 
 # Check portal status & MagicDNS URL anytime:
-modal run modal_betsy/app.py --profile joeyi711 --job portal_status
+MODAL_PROFILE=joeyi711 .venv/bin/modal run modal_betsy/app.py --job portal_status
 ```
 
 ### Push Code to Your Private Modal Git Server (Auto-Syncs All Workers!)
@@ -78,7 +78,7 @@ Every Modal worker mounts `betsy-git-repos` at `/vol/git` and checks out the lat
 ```bash
 bash modal_betsy/push_to_modal_git.sh master3
 # Check remote HEAD on Modal:
-.venv/bin/modal run modal_betsy/app.py --profile joeyi711 --job git_status
+MODAL_PROFILE=joeyi711 .venv/bin/modal run modal_betsy/app.py --job git_status
 ```
 
 **Option B — Standard `git push` over Private Tailscale (`git-http-backend`):**

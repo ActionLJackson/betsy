@@ -17,4 +17,4 @@ fi
 
 cd "$REPO_DIR"
 echo "📦 Pushing local branch '${BRANCH}' to private Modal Git server (profile=${PROFILE})..."
-exec "$MODAL_BIN" run modal_betsy/app.py --profile "$PROFILE" --job git_push --branch "$BRANCH"
+exec env MODAL_PROFILE="$PROFILE" "$MODAL_BIN" run modal_betsy/app.py --job git_push --branch "$BRANCH"
