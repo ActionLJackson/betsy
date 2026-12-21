@@ -18,6 +18,16 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 APP_NAME = os.environ.get("MODAL_BETSY_APP_NAME", "betsy-daily-routine")
 SECRET_NAME = os.environ.get("MODAL_BETSY_SECRET_NAME", "betsy-secrets")
 VOLUME_NAME = os.environ.get("MODAL_BETSY_VOLUME_NAME", "betsy-state")
+GIT_VOLUME_NAME = os.environ.get("MODAL_BETSY_GIT_VOLUME_NAME", "betsy-git-repos")
+GIT_BRANCH = os.environ.get("MODAL_BETSY_GIT_BRANCH", "master3")
+LIVE_CHECKOUT_DIR = Path("/tmp/betsy_live")
+_DEFAULT_GIT_VOLUME = None
+
+
+def register_git_volume(vol) -> None:
+    """Registers the Modal Git Volume so every worker reloads it before running scripts."""
+    global _DEFAULT_GIT_VOLUME
+    _DEFAULT_GIT_VOLUME = vol
 
 # Packages from requirements.txt that require local desktop browsers and are unnecessary
 # in stateless HTTP/API Modal containers.
@@ -64,8 +74,6 @@ IMAGE_IGNORE_PATTERNS: list[str] = [
     "data_lake/**",
     "todays_splits",
     "todays_splits/**",
-    "pikkit_splits",
-    "pikkit_splits/**",
     "pikkit/pikkit_splits",
     "pikkit/pikkit_splits/**",
     "notebooks",
@@ -117,7 +125,7 @@ def build_base_image():
     packages = load_modal_python_packages()
     return (
         modal.Image.debian_slim(python_version="3.12")
-        .apt_install("libpq-dev", "libxml2", "libxslt1.1", "ca-certificates", "curl")
+        .apt_install("git", "libpq-dev", "libxml2", "libxslt1.1", "ca-certificates", "curl")
         .pip_install(*packages)
         .env({
             "PYTHONUNBUFFERED": "1",
@@ -146,6 +154,19 @@ def build_web_image():
     return build_base_image().run_commands(
         "cd /app/django && DJANGO_SECRET_KEY=build-only-collectstatic-key DJANGO_DEBUG=0 "
         "python manage.py collectstatic --noinput"
+    )
+
+
+def build_tailscale_web_image():
+    """
+    Builds the private Tailscale-only Django web image.
+    Installs Tailscale for userspace networking (`tailscaled --tun=userspace-networking` +
+    `tailscale serve`) so Betsy Django is reachable ONLY on your private Tailnet with zero
+    public Modal web endpoints.
+    """
+    return build_web_image().run_commands(
+        "curl -fsSL https://tailscale.com/install.sh | sh",
+        "tailscale version",
     )
 
 
@@ -199,18 +220,57 @@ def ensure_db_dsn_env(env: dict[str, str]) -> dict[str, str]:
     return out
 
 
+def resolve_active_repo_dir(
+    *,
+    git_volume=None,
+    branch: str = GIT_BRANCH,
+) -> tuple[Path, str | None]:
+    """
+    Resolves the active Betsy codebase directory inside a Modal container.
+    If the private Modal Git Volume (`/vol/git/betsy.git`) is mounted and seeded with
+    `branch`, reloads the volume and checks out the latest commit to `/tmp/betsy_live`
+    so every worker automatically runs the latest pushed code without rebuilding images.
+    Falls back cleanly to `/app` (or local `REPO_ROOT`) if unseeded.
+    """
+    fallback = Path("/app") if Path("/app").is_dir() else REPO_ROOT
+    bare_repo = Path("/vol/git/betsy.git")
+    if not bare_repo.is_dir():
+        return fallback, None
+
+    vol = git_volume if git_volume is not None else _DEFAULT_GIT_VOLUME
+    try:
+        if vol is not None:
+            vol.reload()
+        if not (bare_repo / "HEAD").is_file():
+            return fallback, None
+        from modal_betsy.git_server import checkout_branch_to_dir
+
+        checkout_dir, sha = checkout_branch_to_dir(
+            LIVE_CHECKOUT_DIR,
+            repo_path=bare_repo,
+            branch=branch,
+        )
+        if sha and checkout_dir.is_dir():
+            return checkout_dir, sha
+    except Exception as exc:
+        print(f"⚠️ [modal_betsy] Git volume sync warning (falling back to {fallback}): {exc}", flush=True)
+    return fallback, None
+
+
 def run_repo_script(
     script_rel_path: str,
     args: Sequence[str] = (),
     timeout_sec: int = 240,
     heartbeat_keys: Sequence[str] = (),
     require_db: bool = True,
+    git_volume=None,
 ) -> dict:
     """
-    Runs a Betsy repo Python script inside `/app` with strict timeout, streamed logs,
-    and optional `sports.source_feed_status` heartbeat recording.
+    Runs a Betsy repo Python script inside the latest `/vol/git/betsy.git` checkout
+    (falling back to `/app`) with strict timeout, streamed logs, and optional
+    `sports.source_feed_status` heartbeat recording.
     """
-    repo_dir = Path("/app") if Path("/app").is_dir() else REPO_ROOT
+    repo_dir, active_sha = resolve_active_repo_dir(git_volume=git_volume)
     script_path = repo_dir / script_rel_path
     if not script_path.is_file():
         return {
@@ -223,7 +283,7 @@ def run_repo_script(
 
     env = ensure_db_dsn_env(dict(os.environ))
     env["PYTHONUNBUFFERED"] = "1"
-    env["PYTHONPATH"] = f"{repo_dir}:{env.get('PYTHONPATH', '')}".rstrip(":")
+    env["PYTHONPATH"] = f"{repo_dir}:{repo_dir / 'django'}:{env.get('PYTHONPATH', '')}".rstrip(":")
     env["BETSY_VENV_REEXEC"] = "1"  # Modal container python already has all dependencies
 
     if require_db and not (env.get("SPORTS_DB_DSN") or env.get("DATABASE_URL") or env.get("PGHOST")):
@@ -242,7 +302,8 @@ def run_repo_script(
 
     cmd = [sys.executable, "-u", str(script_path), *[str(a) for a in args]]
     started = time.monotonic()
-    print(f"🚀 [modal_betsy] Running: {' '.join(cmd)} (timeout={timeout_sec}s)", flush=True)
+    sha_tag = f" [git:{active_sha[:10]}]" if active_sha else ""
+    print(f"🚀 [modal_betsy]{sha_tag} Running: {' '.join(cmd)} (timeout={timeout_sec}s)", flush=True)
 
     try:
         proc = subprocess.run(

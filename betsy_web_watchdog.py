@@ -148,13 +148,17 @@ def get_sql_latency_and_db_metrics() -> dict:
     conn = None
     try:
         t0 = time.perf_counter()
-        conn = psycopg2.connect(
-            dbname=os.getenv("POSTGRES_DB", "sports"),
-            user=os.getenv("POSTGRES_USER", "postgres"),
-            host=os.getenv("POSTGRES_HOST", "localhost"),
-            port=int(os.getenv("POSTGRES_PORT", 5432)),
-            connect_timeout=5,
-        )
+        raw_dsn = (os.getenv("SPORTS_DB_DSN") or os.getenv("DATABASE_URL") or "").strip()
+        if raw_dsn:
+            conn = psycopg2.connect(raw_dsn, connect_timeout=5)
+        else:
+            conn = psycopg2.connect(
+                dbname=os.getenv("POSTGRES_DB", "sports"),
+                user=os.getenv("POSTGRES_USER", "postgres"),
+                host=os.getenv("POSTGRES_HOST", "localhost"),
+                port=int(os.getenv("POSTGRES_PORT", 5432)),
+                connect_timeout=5,
+            )
         data["connect_latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
         cur = conn.cursor(cursor_factory=psycopg2.extras.DictCursor)
         data["status"] = "ok"

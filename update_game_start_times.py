@@ -36,7 +36,11 @@ except ImportError:
     HAS_CURL_CFFI = False
     import requests as cffi_requests
 
-DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
+DB_DSN = (
+    os.environ.get("SPORTS_DB_DSN")
+    or os.environ.get("DATABASE_URL")
+    or "dbname='sports' user='postgres' host='localhost' port='5432'"
+)
 
 MLB_MAP = {
     'NYM': 'New York Mets', 'ATL': 'Atlanta Braves', 'PHI': 'Philadelphia Phillies',

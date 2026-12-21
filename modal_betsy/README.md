@@ -1,88 +1,96 @@
-# Betsy on Modal — Modular Daily Routine + Hardened Gunicorn Web Server
+# Betsy on Modal — Zero-Internet-Exposure Workers + Private Tailscale Django Portal
 
-This package deploys Betsy cleanly onto Modal (`joeyi711`) so **every part of the daily routine runs in its own isolated container** and the **Django + Gunicorn web server runs ephemerally with zero SSH attack surface**, full TLS, and multi-layer DDoS / SQLi / AI prompt-injection protection.
-
----
-
-## 1. Incident Recovery Checklist (Compromised Azure VM)
-
-Before cutting over DNS or uploading secrets to Modal:
-1. **Do NOT reuse credentials that lived on the compromised Azure VM (`20.29.84.45`)**:
-   - Rotate PostgreSQL password (and move/restore `sports` DB onto a clean managed PostgreSQL host like Neon, Supabase, or a fresh Azure Flexible Server / RDS with `sslmode=require`).
-   - Rotate `DJANGO_SECRET_KEY` (handled automatically by `modal_betsy/create_secret.sh`).
-   - Rotate Slack Bot Token, OpenAI/Gemini/Anthropic API keys, GitHub/Azure DevOps PATs, and Pikkit tokens.
-   - Rotate all Betsy admin user passwords and clear active sessions (`python django/manage.py clearsessions`).
-2. **Protect `master3` on GitHub**:
-   - Enable Branch Protection on `master3` (disallow force-push / history rewrites, require signed commits or PRs).
-   - Revoke any deploy keys or SSH keys that were on the Azure VM.
+This package deploys Betsy onto Modal (`joeyi711`) with **ZERO public internet exposure**:
+* Every daily routine feed & alert scanner runs in its own isolated serverless container and posts alerts to Slack.
+* **No `@modal.web_server`, no `@modal.fastapi_endpoint`, no Cloudflare, no public `.modal.run` URL, and no public DNS.**
+* When you want to dig deeper into the Django site, Betsy runs Gunicorn bound strictly to `127.0.0.1:8001` inside Modal and publishes it **exclusively to your private Tailscale tailnet** via `tailscale serve` (never `funnel`).
 
 ---
 
-## 2. Architecture Overview
+## 1. Architecture Overview
 
-| Layer | Modal Primitive | Schedule / Concurrency | Responsibility |
+| Layer | Modal Primitive | Schedule / Exposure | Responsibility |
 |---|---|---|---|
-| **Morning Seeding** | `cron_morning_seeding` | `7:00 AM ET` daily | Fans out `job_covers_morning`, `job_action_network_morning`, `job_pikkit_today`, `job_morning_grading`, `job_morning_housekeeping`, then `job_morning_reports` |
-| **15-Min Data Feeds** | `cron_periodic_feeds` | `*/15 * * * *` ET | Fans out 10 isolated workers (`job_live_scores`, `job_covers_periodic`, `job_action_network_periodic`, `job_sbd_monitor`, `job_playerprops`, `job_sicscore`, `job_covers_referees`, `job_dk_props`, `job_pikkit_refresh`, `job_chao_monitor`) |
-| **15-Min Scanners** | `cron_periodic_scanners` | `:04, :19, :34, :49` ET | Fans out `job_starting_soon_alerts`, `job_prop_and_ref_scanners`, `job_live_edge_scanners` after feeds finish |
-| **Hourly Backfill** | `cron_hourly_maintenance` | `:30` every hour ET | Runs `job_pikkit_backfill` for unlinked upcoming games |
-| **Web Hosting** | `web_server` (`@modal.web_server(8001)`) | 0–5 containers (set `MODAL_WEB_MIN_CONTAINERS=1` for zero cold start) | Hardened Gunicorn + Django (`DDoSProtectionMiddleware`, `WafSqlAndAiShieldMiddleware`, `IntelligentLoginBanMiddleware`, `django-axes`) |
+| **Morning Seeding** | `cron_morning_seeding` | `7:00 AM ET` daily · **Private** | Fans out `job_covers_morning`, `job_action_network_morning`, `job_pikkit_today`, `job_morning_grading`, `job_morning_housekeeping`, then `job_morning_reports` |
+| **15-Min Data Feeds** | `cron_periodic_feeds` | `*/15 * * * *` ET · **Private** | Fans out 10 isolated workers (`job_live_scores`, `job_covers_periodic`, `job_action_network_periodic`, `job_sbd_monitor`, `job_playerprops`, `job_sicscore`, `job_covers_referees`, `job_dk_props`, `job_pikkit_refresh`, `job_chao_monitor`) |
+| **15-Min Scanners** | `cron_periodic_scanners` | `:04, :19, :34, :49` ET · **Private** | Fans out `job_starting_soon_alerts`, `job_prop_and_ref_scanners`, `job_live_edge_scanners` after feeds finish |
+| **Hourly Backfill** | `cron_hourly_maintenance` | `:30` every hour ET · **Private** | Runs `job_pikkit_backfill` for unlinked upcoming games |
+| **On-Demand Django + Git Portal** | `job_tailscale_portal` | On-demand CLI · **Tailnet-Only ($0 idle)** | Spins up loopback Gunicorn (`:8001` -> Tailnet `:443`) + Private Git Smart HTTP (`:8002` -> Tailnet `:8443`), then logs out cleanly |
+| **Always-On Django + Git Portal** | `TailscalePortal` (`@app.cls`) | Optional `MODAL_TAILSCALE_ALWAYS_ON=1` · **Tailnet-Only** | Keeps 1 private Tailnet container warm (`0.5 CPU / 1 GiB`, fits inside Modal's $30/mo Starter free credits) serving both Django and Private Git |
+| **Private Modal Git Server** | `betsy-git-repos` Volume + `job_git_receive_bundle` + `job_git_server` | Persistent Volume (`/vol/git/betsy.git`) · **Private** | Stores your bare `master3` repo on Modal; every worker reloads `/vol/git/betsy.git` automatically before running |
 
-> **Why 4 cron dispatchers?** Modal Starter limits accounts to 5 deployed cron jobs. Dispatchers fan out `.spawn()` calls so you still get **16 fully independent isolated workers** (own timeouts, retries, `max_containers=1` overlap guards, and per-job logs in Modal).
-
-> **What still needs a residential/local Chrome browser (not Modal)?**
-> VSiN/DK/Circa browser scraping (`bootstrap_dk_circa_tabs.py`, `update_dk_circa_browser.py`, `get_rxforum.py`) depends on a logged-in Chrome profile + CAPTCHA guard, and anything shelling out to local `agy` CLI stays on a clean local Mac Mini worker.
-
----
-
-## 3. Deploy to Modal (`joeyi711`)
-
-```bash
-# 1. Authenticate Modal CLI locally (opens browser already logged into joeyi711)
-pip install modal
-modal token new
-
-# 2. Create git-ignored .env.modal with freshly rotated secrets & TLS Postgres DSN
-#    Then upload to Modal Secret `betsy-secrets`:
-bash modal_betsy/create_secret.sh .env.modal
-
-# 3. Deploy all 16 workers, 4 cron schedules, and the Gunicorn web server
-modal deploy modal_betsy/app.py
-
-# 4. Smoke-test one worker before cutover
-modal run modal_betsy/app.py --job covers_periodic --dry-run
-```
-
-For zero cold starts on the web UI (keeps 1 warm container online):
-```bash
-MODAL_WEB_MIN_CONTAINERS=1 modal deploy modal_betsy/app.py
-```
+> **Why zero internet exposure?**
+> * Zero public Modal HTTP endpoints (`modal app info betsy-daily-routine` shows **0 Web Functions**).
+> * Gunicorn binds strictly to `127.0.0.1:8001`.
+> * `tailscaled` runs in `--tun=userspace-networking --state=mem:` with `--ssh=false --accept-routes=false`.
+> * `tailscale serve` (never `funnel`) encrypts all traffic over WireGuard and only allows devices authenticated to your Tailnet.
 
 ---
 
-## 4. Point GoDaddy DNS (`betsy.gpt-bet.com`) to Modal Gunicorn
+## 2. One-Time Tailscale Setup (2 Minutes)
 
-1. **Enable Custom Domain on deploy**:
+1. **Install Tailscale** on your Mac (`brew install --cask tailscale` or App Store) and iPhone (App Store) and sign in.
+2. **Enable MagicDNS + HTTPS Certificates** (for clean `https://betsy-modal.<your-tailnet>.ts.net` URLs):
+   * Open Tailscale Admin Console -> **DNS** -> enable **MagicDNS** and **HTTPS Certificates**.
+3. **Create a Reusable + Ephemeral Auth Key**:
+   * Open Tailscale Admin Console -> **Settings -> Keys -> Generate auth key**.
+   * Check **Reusable** and **Ephemeral** (ephemeral auto-cleans the node when the container stops).
+   * Copy the `tskey-auth-...` key.
+4. **Add `TAILSCALE_AUTHKEY` (and Slack tokens) to `.env.modal` and sync `betsy-secrets`**:
    ```bash
-   ENABLE_MODAL_CUSTOM_DOMAIN=1 MODAL_CUSTOM_DOMAINS=betsy.gpt-bet.com \
-     MODAL_WEB_MIN_CONTAINERS=1 modal deploy modal_betsy/app.py
-   ```
-   Modal will output the exact CNAME target (and TXT ownership verification record, if required) for `betsy.gpt-bet.com`.
+   # In .env.modal (git-ignored, chmod 600):
+   TAILSCALE_AUTHKEY="tskey-auth-..."
+   TAILSCALE_HOSTNAME="betsy-modal"
+   # Optional: point Slack alert links to your private MagicDNS URL:
+   # BETSY_BASE_URL="https://betsy-modal.<your-tailnet>.ts.net"
+   # PICKALERTS_SLACK_TOKEN="xoxb-..."
 
-2. **Update GoDaddy DNS** (either automatically with `modal_betsy/godaddy_dns.py` or manually in GoDaddy DNS Manager):
-   ```bash
-   # Dry-run first (safe):
-   python3 modal_betsy/godaddy_dns.py \
-     --domain gpt-bet.com \
-     --name betsy \
-     --cname <modal-cname-target>
-
-   # Apply live (removes any old A record pointing at 20.29.84.45 and sets CNAME):
-   GODADDY_API_KEY=... GODADDY_API_SECRET=... \
-   python3 modal_betsy/godaddy_dns.py \
-     --domain gpt-bet.com \
-     --name betsy \
-     --cname <modal-cname-target> \
-     --apply
+   bash modal_betsy/create_secret.sh .env.modal
    ```
-   > **Recommended Extra Edge Layer**: If you want L3/L4 network DDoS + Managed WAF in front of Modal's Gunicorn, proxy `betsy.gpt-bet.com` through Cloudflare (Full Strict SSL) pointing CNAME -> Modal's endpoint.
+
+---
+
+## 3. Deploy & Use (`joeyi711`)
+
+### Deploy workers with ZERO public endpoints (on-demand portal = $0 idle):
+```bash
+modal deploy modal_betsy/app.py --profile joeyi711
+```
+
+### Open the private Django portal on demand (after a Slack alert):
+```bash
+modal run modal_betsy/app.py --profile joeyi711 --job portal --minutes 120
+```
+Modal prints your private URL (e.g. `https://betsy-modal.<your-tailnet>.ts.net/betsy/`). Open it from your Mac or iPhone while Tailscale is on; press `Ctrl-C` (or let the timer expire) to tear it down and log out of Tailscale.
+
+### Optional: Always-On Private Tailscale Portal (1-tap Slack links on Mac & iPhone):
+```bash
+MODAL_TAILSCALE_ALWAYS_ON=1 modal deploy modal_betsy/app.py --profile joeyi711
+
+# Check portal status & MagicDNS URL anytime:
+modal run modal_betsy/app.py --profile joeyi711 --job portal_status
+```
+
+### Push Code to Your Private Modal Git Server (Auto-Syncs All Workers!)
+Every Modal worker mounts `betsy-git-repos` at `/vol/git` and checks out the latest `master3` from `/vol/git/betsy.git` automatically before running — no GitHub, no Azure DevOps, and no image rebuild required for code-only updates.
+
+**Option A — Push via Modal CLI (works immediately, even without Tailscale):**
+```bash
+bash modal_betsy/push_to_modal_git.sh master3
+# Check remote HEAD on Modal:
+.venv/bin/modal run modal_betsy/app.py --profile joeyi711 --job git_status
+```
+
+**Option B — Standard `git push` over Private Tailscale (`git-http-backend`):**
+When `TailscalePortal` (or `--job git_server`) is running on your Tailnet:
+```bash
+git remote add modal https://betsy:<BETSY_GIT_TOKEN>@betsy-modal.<your-tailnet>.ts.net:8443/betsy.git
+git push modal master3
+```
+*(Set `BETSY_GIT_TOKEN` in `.env.modal` and run `bash modal_betsy/create_secret.sh .env.modal` to require HTTP Basic Auth on top of Tailscale WireGuard.)*
+
+### Verify Zero Public Exposure Anytime:
+```bash
+modal app info betsy-daily-routine --profile joeyi711
+# Confirm NO function says "Web Function" or shows a *.modal.run URL.
+```

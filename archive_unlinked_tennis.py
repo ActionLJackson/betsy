@@ -8,13 +8,19 @@ Games with a pk_id remain in sports.data where live scoring and finalization are
 """
 
 import argparse
+import os
 import sys
 import psycopg2
 import psycopg2.extras
 
 
 def get_db_connection():
-    return psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
+    dsn = (
+        os.environ.get("SPORTS_DB_DSN")
+        or os.environ.get("DATABASE_URL")
+        or "dbname='sports' user='postgres' host='localhost' port='5432'"
+    )
+    return psycopg2.connect(dsn)
 
 
 def ensure_tennis_table(conn):

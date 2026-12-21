@@ -1733,7 +1733,10 @@ class HttpsRedirectMiddleware:
         )
         if not is_https:
             explicit_http = forwarded_proto == "http" or '"scheme":"http"' in cf_visitor
-            if explicit_http or hostname not in self.LOCAL_EXEMPT_HOSTS:
+            allow_ts_http = os.environ.get("TAILSCALE_ALLOW_HTTP", "0").strip().lower() in ("1", "true", "yes")
+            ts_host = os.environ.get("TAILSCALE_HOSTNAME", "betsy-modal").strip().lower()
+            is_tailnet_host = allow_ts_http and (hostname.endswith(".ts.net") or hostname == ts_host)
+            if not is_tailnet_host and (explicit_http or hostname not in self.LOCAL_EXEMPT_HOSTS):
                 https_url = f"https://{host_header}{request.get_full_path()}"
                 return HttpResponseRedirect(https_url)
 

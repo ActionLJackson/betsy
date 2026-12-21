@@ -2,7 +2,7 @@
 modal_betsy/app.py
 ==================
 Modular Modal application splitting Betsy's daily routine into isolated serverless
-functions + a hardened Gunicorn Django web server.
+functions + a ZERO-PUBLIC-EXPOSURE private Tailscale-only Django portal.
 
 Architecture:
   - 4 Cron Dispatchers (stays comfortably under Modal Starter's 5-cron limit):
@@ -12,14 +12,24 @@ Architecture:
       4. cron_hourly_maintenance  (:30 every hour)    -> targeted Pikkit backfill for unlinked upcoming games
   - 16 Dedicated Isolated Worker Functions (each owns one job, with its own timeout,
     container isolation, logs, and `max_containers=1` anti-overlap guard)
-  - 1 Hardened Gunicorn Web Server (`web_server` on port 8001) running Django with
-    DDoSProtectionMiddleware + WafSqlAndAiShieldMiddleware + IntelligentLoginBanMiddleware
-    and optional Custom Domain TLS (`betsy.gpt-bet.com`) via GoDaddy CNAME.
+  - ZERO Public Web Endpoints (no `@modal.web_server`, no `@modal.fastapi_endpoint`,
+    no Cloudflare, no public `.modal.run` URL):
+      * `TailscalePortal` (`@app.cls`): Optional always-on private Tailscale container
+        (`MODAL_TAILSCALE_ALWAYS_ON=1` -> `min_containers=1`) serving Django exclusively
+        over your WireGuard tailnet via `tailscale serve`.
+      * `job_tailscale_portal`: On-demand private Tailscale portal (`$0 idle` when off).
+        Launch whenever you want to dig deeper into a Slack alert:
+          modal run modal_betsy/app.py --job portal --minutes 120
 
-Deploy:
+Deploy (zero public endpoints):
     modal deploy modal_betsy/app.py
 
-Run any individual worker on demand:
+Deploy with always-on private Tailscale portal (~$12-20/mo, within Modal $30 free credits):
+    MODAL_TAILSCALE_ALWAYS_ON=1 modal deploy modal_betsy/app.py
+
+Run any individual worker or on-demand portal:
+    modal run modal_betsy/app.py --job portal --minutes 120
+    modal run modal_betsy/app.py --job portal_status
     modal run modal_betsy/app.py --job covers_periodic
     modal run modal_betsy/app.py --job morning
     modal run modal_betsy/app.py --job feeds
@@ -30,42 +40,43 @@ from __future__ import annotations
 
 import os
 import subprocess
-import sys
+import tempfile
+import time
+from pathlib import Path
 
 import modal
 
 from modal_betsy.common import (
     APP_NAME,
+    GIT_BRANCH,
+    GIT_VOLUME_NAME,
+    REPO_ROOT,
     SECRET_NAME,
     VOLUME_NAME,
     build_base_image,
-    build_web_image,
-    ensure_db_dsn_env,
+    build_tailscale_web_image,
+    register_git_volume,
     run_repo_script,
 )
 
 app = modal.App(APP_NAME)
 worker_image = build_base_image()
-web_image = build_web_image()
+tailscale_web_image = build_tailscale_web_image()
 
 betsy_secret = modal.Secret.from_name(SECRET_NAME)
 state_volume = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
+git_volume = modal.Volume.from_name(GIT_VOLUME_NAME, create_if_missing=True)
+register_git_volume(git_volume)
+_WORKER_VOLUMES = {
+    "/vol/state": state_volume,
+    "/vol/git": git_volume,
+}
 
-_ENABLE_CUSTOM_DOMAIN = os.environ.get("ENABLE_MODAL_CUSTOM_DOMAIN", "0").strip().lower() in (
-    "1",
-    "true",
-    "yes",
+_TAILSCALE_ALWAYS_ON = (
+    1
+    if os.environ.get("MODAL_TAILSCALE_ALWAYS_ON", "0").strip().lower() in ("1", "true", "yes")
+    else 0
 )
-_CUSTOM_DOMAINS = (
-    [
-        d.strip()
-        for d in os.environ.get("MODAL_CUSTOM_DOMAINS", "betsy.gpt-bet.com").split(",")
-        if d.strip()
-    ]
-    if _ENABLE_CUSTOM_DOMAIN
-    else None
-)
-_WEB_MIN_CONTAINERS = int(os.environ.get("MODAL_WEB_MIN_CONTAINERS", "0"))
 
 # ===========================================================================
 # 1. MORNING SEEDING, GRADING, HOUSEKEEPING & REPORTS WORKERS (7:00 AM ET)
@@ -75,7 +86,7 @@ _WEB_MIN_CONTAINERS = int(os.environ.get("MODAL_WEB_MIN_CONTAINERS", "0"))
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=300,
     max_containers=1,
     retries=1,
@@ -91,7 +102,7 @@ def job_covers_morning(dry_run: bool = False) -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=300,
     max_containers=1,
     retries=1,
@@ -107,7 +118,7 @@ def job_action_network_morning(dry_run: bool = False) -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=660,
     max_containers=1,
 )
@@ -122,7 +133,7 @@ def job_pikkit_today(dry_run: bool = False) -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=360,
     max_containers=1,
 )
@@ -155,7 +166,7 @@ def job_morning_grading(dry_run: bool = False) -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=300,
     max_containers=1,
 )
@@ -173,7 +184,7 @@ def job_morning_housekeeping() -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=360,
     max_containers=1,
 )
@@ -197,7 +208,7 @@ def job_morning_reports(dry_run: bool = False) -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=300,
     max_containers=1,
 )
@@ -212,7 +223,7 @@ def job_live_scores(dry_run: bool = False) -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
 )
@@ -227,7 +238,7 @@ def job_covers_periodic(dry_run: bool = False) -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
 )
@@ -242,7 +253,7 @@ def job_action_network_periodic(dry_run: bool = False) -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
 )
@@ -259,7 +270,7 @@ def job_sbd_monitor() -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
 )
@@ -276,7 +287,7 @@ def job_playerprops() -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
 )
@@ -288,7 +299,7 @@ def job_sicscore() -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
 )
@@ -300,7 +311,7 @@ def job_covers_referees() -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
 )
@@ -315,7 +326,7 @@ def job_dk_props(dry_run: bool = False) -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=660,
     max_containers=1,
 )
@@ -332,7 +343,7 @@ def job_pikkit_refresh() -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=420,
     max_containers=1,
 )
@@ -352,7 +363,7 @@ def job_chao_monitor(dry_run: bool = False) -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=360,
     max_containers=1,
 )
@@ -365,7 +376,7 @@ def job_starting_soon_alerts(dry_run: bool = False) -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=300,
     max_containers=1,
 )
@@ -382,7 +393,7 @@ def job_prop_and_ref_scanners(dry_run: bool = False) -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
 )
@@ -403,7 +414,7 @@ def job_live_edge_scanners(dry_run: bool = False) -> dict:
 @app.function(
     image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
+    volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
 )
@@ -508,66 +519,184 @@ def cron_hourly_maintenance(dry_run: bool = False) -> dict:
 
 
 # ===========================================================================
-# 6. HARDENED GUNICORN WEB SERVER (STATELESS EPHEMERAL CONTAINERS, ZERO SSH)
+# 6. PRIVATE TAILSCALE-ONLY DJANGO PORTAL (ZERO PUBLIC INTERNET EXPOSURE)
+# ===========================================================================
+
+
+@app.cls(
+    image=tailscale_web_image,
+    secrets=[betsy_secret],
+    volumes=_WORKER_VOLUMES,
+    cpu=0.5,
+    memory=1024,
+    min_containers=_TAILSCALE_ALWAYS_ON,
+    max_containers=1,
+    scaledown_window=300,
+)
+class TailscalePortal:
+    """
+    Private Tailscale-only Django portal with ZERO public Modal endpoints.
+    Deploy with `MODAL_TAILSCALE_ALWAYS_ON=1 modal deploy modal_betsy/app.py`
+    to keep 1 private Tailnet container always reachable for 1-tap Slack links.
+    """
+
+    @modal.enter()
+    def start_portal(self):
+        from modal_betsy.tailscale_portal import TailscaleDjangoPortal
+
+        self._portal = TailscaleDjangoPortal(enable_django=True, enable_git_server=True)
+        self._info = self._portal.start(git_volume=git_volume)
+
+    @modal.method()
+    def status(self) -> dict:
+        healthy = bool(getattr(self, "_portal", None) and self._portal.is_healthy())
+        return {**getattr(self, "_info", {}), "healthy": healthy}
+
+    @modal.exit()
+    def stop_portal(self):
+        portal = getattr(self, "_portal", None)
+        if portal is not None:
+            portal.stop()
+
+
+@app.function(
+    image=tailscale_web_image,
+    secrets=[betsy_secret],
+    volumes=_WORKER_VOLUMES,
+    cpu=0.5,
+    memory=1024,
+    timeout=86400,
+    max_containers=1,
+)
+def job_tailscale_portal(minutes: int = 120, hostname: str = "") -> dict:
+    """
+    On-demand private Tailscale Django + Git portal ($0 idle when stopped, ZERO public URL).
+    Run via: `modal run modal_betsy/app.py --job portal --minutes 120`
+    """
+    from modal_betsy.tailscale_portal import TailscaleDjangoPortal
+
+    clamped_minutes = max(1, min(int(minutes), 1435))
+    portal = TailscaleDjangoPortal(
+        hostname=hostname or None,
+        enable_django=True,
+        enable_git_server=True,
+    )
+    info = portal.start(git_volume=git_volume)
+    if not info.get("running"):
+        return info
+
+    deadline = time.monotonic() + (clamped_minutes * 60)
+    print(
+        f"🕒 [tailscale_portal] Private portal open for up to {clamped_minutes} min "
+        f"(Ctrl-C to close early and disconnect from Tailscale).",
+        flush=True,
+    )
+    try:
+        while time.monotonic() < deadline:
+            if not portal.is_healthy():
+                info["stopped_reason"] = "process_exited"
+                break
+            time.sleep(5)
+        else:
+            info["stopped_reason"] = "duration_elapsed"
+    finally:
+        portal.stop()
+        print("🔒 [tailscale_portal] Portal closed and logged out of Tailscale.", flush=True)
+    return info
+
+
+# ===========================================================================
+# 7. PRIVATE MODAL GIT SERVER & VOLUME SYNC (ZERO PUBLIC INTERNET EXPOSURE)
 # ===========================================================================
 
 
 @app.function(
-    image=web_image,
+    image=worker_image,
     secrets=[betsy_secret],
-    volumes={"/vol/state": state_volume},
-    cpu=2.0,
-    memory=2048,
-    min_containers=_WEB_MIN_CONTAINERS,
-    max_containers=5,
-    scaledown_window=300,
+    volumes=_WORKER_VOLUMES,
+    timeout=300,
+    max_containers=1,
 )
-@modal.concurrent(max_inputs=64)
-@modal.web_server(
-    8001,
-    startup_timeout=45.0,
-    custom_domains=_CUSTOM_DOMAINS,
-)
-def web_server():
+def job_git_receive_bundle(bundle_bytes: bytes, branch: str = GIT_BRANCH, force: bool = False) -> dict:
     """
-    Runs Betsy Django behind hardened Gunicorn inside ephemeral Modal containers
-    with automatic HTTPS/TLS termination, DDoSProtectionMiddleware,
-    WafSqlAndAiShieldMiddleware (SQLi + AI prompt-injection + exploit bot blocking),
-    and IntelligentLoginBanMiddleware + django-axes.
+    Receives a git bundle over Modal's authenticated gRPC API, updates `/vol/git/betsy.git`
+    on the persistent `betsy-git-repos` Modal Volume, and commits the volume so all workers
+    immediately see the new commits.
     """
-    env = ensure_db_dsn_env(dict(os.environ))
-    env["BETSY_ENV"] = "production"
-    env["DJANGO_DEBUG"] = "0"
-    env["DISABLE_VSIN_BACKGROUND_CRON"] = "1"
-    env["DJANGO_SETTINGS_MODULE"] = "myproject.settings"
-    env["PYTHONPATH"] = "/app:/app/django"
+    from modal_betsy.git_server import apply_git_bundle
 
-    cmd = [
-        sys.executable,
-        "-m",
-        "gunicorn",
-        "myproject.wsgi:application",
-        "--chdir", "/app/django",
-        "--bind", "0.0.0.0:8001",
-        "--workers", os.environ.get("GUNICORN_WORKERS", "3"),
-        "--threads", os.environ.get("GUNICORN_THREADS", "4"),
-        "--worker-class", "gthread",
-        "--timeout", "60",
-        "--graceful-timeout", "25",
-        "--keep-alive", "5",
-        "--max-requests", "1000",
-        "--max-requests-jitter", "100",
-        "--limit-request-line", "4094",
-        "--limit-request-fields", "80",
-        "--limit-request-field_size", "8190",
-        "--access-logfile", "-",
-        "--error-logfile", "-",
-    ]
-    subprocess.Popen(cmd, cwd="/app/django", env=env)
+    git_volume.reload()
+    status = apply_git_bundle(bundle_bytes, branch=branch, force=force)
+    git_volume.commit()
+    print(
+        f"✅ [modal-git] Updated /vol/git/betsy.git ({branch} -> {status.get('short_sha')}: "
+        f"{status.get('subject')}) and committed Modal Volume.",
+        flush=True,
+    )
+    return status
+
+
+@app.function(
+    image=worker_image,
+    volumes=_WORKER_VOLUMES,
+    timeout=60,
+)
+def job_git_status(branch: str = GIT_BRANCH) -> dict:
+    """Returns current HEAD commit metadata for `/vol/git/betsy.git` on Modal Volume."""
+    from modal_betsy.git_server import get_repo_status
+
+    git_volume.reload()
+    return get_repo_status(branch=branch)
+
+
+@app.function(
+    image=tailscale_web_image,
+    secrets=[betsy_secret],
+    volumes=_WORKER_VOLUMES,
+    cpu=0.25,
+    memory=512,
+    timeout=86400,
+    max_containers=1,
+)
+def job_git_server(minutes: int = 120, hostname: str = "betsy-git") -> dict:
+    """
+    Dedicated on-demand Tailscale-only Git Smart HTTP server (ZERO public internet exposure).
+    Run via: `modal run modal_betsy/app.py --job git_server --minutes 120`
+    """
+    from modal_betsy.tailscale_portal import TailscaleDjangoPortal
+
+    clamped_minutes = max(1, min(int(minutes), 1435))
+    portal = TailscaleDjangoPortal(
+        hostname=hostname or "betsy-git",
+        enable_django=False,
+        enable_git_server=True,
+    )
+    info = portal.start(git_volume=git_volume)
+    if not info.get("running"):
+        return info
+
+    deadline = time.monotonic() + (clamped_minutes * 60)
+    print(
+        f"🕒 [modal-git] Private Tailscale Git server open for up to {clamped_minutes} min "
+        f"(Ctrl-C to stop).",
+        flush=True,
+    )
+    try:
+        while time.monotonic() < deadline:
+            if not portal.is_healthy():
+                info["stopped_reason"] = "process_exited"
+                break
+            time.sleep(5)
+        else:
+            info["stopped_reason"] = "duration_elapsed"
+    finally:
+        portal.stop()
+        print("🔒 [modal-git] Git server closed and logged out of Tailscale.", flush=True)
+    return info
 
 
 # ===========================================================================
-# 7. ON-DEMAND CLI ENTRYPOINT
+# 8. ON-DEMAND CLI ENTRYPOINT
 # ===========================================================================
 
 _JOB_REGISTRY = {
@@ -595,6 +724,9 @@ _JOB_REGISTRY = {
     "prop_scanners": job_prop_and_ref_scanners,
     "live_scanners": job_live_edge_scanners,
     "pikkit_backfill": job_pikkit_backfill,
+    "portal": job_tailscale_portal,
+    "git_server": job_git_server,
+    "git_status": job_git_status,
 }
 
 _DRY_RUN_CAPABLE = frozenset({
@@ -620,13 +752,49 @@ _DRY_RUN_CAPABLE = frozenset({
 
 
 @app.local_entrypoint()
-def main(job: str = "feeds", dry_run: bool = False):
-    """Run any Betsy Modal job or dispatcher immediately from the CLI."""
+def main(
+    job: str = "feeds",
+    dry_run: bool = False,
+    minutes: int = 120,
+    hostname: str = "",
+    branch: str = GIT_BRANCH,
+    force: bool = False,
+):
+    """Run any Betsy Modal job, private Tailscale portal, or private Modal Git command."""
+    if job == "portal_status":
+        print(TailscalePortal().status.remote())
+        return
+    if job == "git_push":
+        with tempfile.NamedTemporaryFile(prefix="betsy_local_", suffix=".bundle", delete=False) as tmp:
+            bundle_path = Path(tmp.name)
+        try:
+            subprocess.run(
+                ["git", "-C", str(REPO_ROOT), "bundle", "create", str(bundle_path), f"refs/heads/{branch}"],
+                check=True,
+            )
+            bundle_bytes = bundle_path.read_bytes()
+            print(
+                f"📦 Created bundle for '{branch}' ({len(bundle_bytes) / (1024 * 1024):.2f} MiB); "
+                "pushing to Modal Volume `betsy-git-repos`...",
+                flush=True,
+            )
+            res = job_git_receive_bundle.remote(bundle_bytes, branch=branch, force=force)
+            print(res)
+        finally:
+            bundle_path.unlink(missing_ok=True)
+        return
+
     fn = _JOB_REGISTRY.get(job)
     if fn is None:
-        valid = ", ".join(sorted(_JOB_REGISTRY.keys()))
+        valid = ", ".join(sorted(list(_JOB_REGISTRY.keys()) + ["portal_status", "git_push"]))
         raise ValueError(f"Unknown job '{job}'. Valid choices: {valid}")
-    if job in _DRY_RUN_CAPABLE:
+    if job == "portal":
+        result = fn.remote(minutes=minutes, hostname=hostname)
+    elif job == "git_server":
+        result = fn.remote(minutes=minutes, hostname=hostname or "betsy-git")
+    elif job == "git_status":
+        result = fn.remote(branch=branch)
+    elif job in _DRY_RUN_CAPABLE:
         result = fn.remote(dry_run=dry_run)
     else:
         result = fn.remote()

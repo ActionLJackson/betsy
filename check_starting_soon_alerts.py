@@ -75,7 +75,12 @@ except Exception:
     from types import ModuleType
     from unittest.mock import MagicMock
 
-    real_conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
+    _fallback_dsn = (
+        os.environ.get("SPORTS_DB_DSN")
+        or os.environ.get("DATABASE_URL")
+        or "dbname='sports' user='postgres' host='localhost' port='5432'"
+    )
+    real_conn = psycopg2.connect(_fallback_dsn)
     connection = real_conn
     django_mod = ModuleType('django')
     django_db = ModuleType('django.db')

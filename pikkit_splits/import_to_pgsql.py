@@ -598,7 +598,12 @@ def main():
     parser.add_argument("--sport", required=True, help="Sport abbreviation (e.g. mlb, nba, nhl)")
     args = parser.parse_args()
     try:
-        conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
+        dsn = (
+            os.environ.get("SPORTS_DB_DSN")
+            or os.environ.get("DATABASE_URL")
+            or "dbname='sports' user='postgres' host='localhost' port='5432'"
+        )
+        conn = psycopg2.connect(dsn)
         conn.autocommit = True
         cur = conn.cursor()
     except Exception as e:

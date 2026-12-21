@@ -78,7 +78,120 @@ class TestModalBetsyConfig(unittest.TestCase):
         self.assertIn("feeds", betsy_modal_app._JOB_REGISTRY)
         self.assertIn("scanners", betsy_modal_app._JOB_REGISTRY)
         self.assertIn("hourly", betsy_modal_app._JOB_REGISTRY)
-        self.assertTrue(hasattr(betsy_modal_app, "web_server"))
+        self.assertIn("portal", betsy_modal_app._JOB_REGISTRY)
+        self.assertTrue(hasattr(betsy_modal_app, "TailscalePortal"))
+        self.assertTrue(hasattr(betsy_modal_app, "job_tailscale_portal"))
+        self.assertFalse(hasattr(betsy_modal_app, "web_server"))
+
+    def test_modal_app_has_zero_public_web_endpoints(self):
+        app_path = REPO_ROOT / "modal_betsy" / "app.py"
+        tree = ast.parse(app_path.read_text(encoding="utf-8"), filename=str(app_path))
+        forbidden_decorators = {"web_server", "fastapi_endpoint", "asgi_app", "wsgi_app", "web_endpoint"}
+        found_public: list[str] = []
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                for dec in node.decorator_list:
+                    func = dec.func if isinstance(dec, ast.Call) else dec
+                    if isinstance(func, ast.Attribute) and func.attr in forbidden_decorators:
+                        found_public.append(f"{node.name}:@{func.attr}")
+                    elif isinstance(func, ast.Name) and func.id in forbidden_decorators:
+                        found_public.append(f"{node.name}:@{func.id}")
+        self.assertEqual(found_public, [], f"Found forbidden public Modal web endpoints: {found_public}")
+
+    def test_tailscale_portal_security_invariants(self):
+        from modal_betsy.tailscale_portal import (
+            build_gunicorn_command,
+            build_tailscale_serve_command,
+            build_tailscale_up_command,
+            build_tailscaled_command,
+        )
+
+        g_cmd = build_gunicorn_command()
+        self.assertIn("127.0.0.1:8001", g_cmd)
+        self.assertNotIn("0.0.0.0:8001", g_cmd)
+
+        ts_daemon = build_tailscaled_command()
+        self.assertIn("--tun=userspace-networking", ts_daemon)
+        self.assertIn("--state=mem:", ts_daemon)
+
+        ts_up = build_tailscale_up_command("tskey-auth-dummy", hostname="betsy-modal")
+        self.assertIn("--ssh=false", ts_up)
+        self.assertIn("--accept-routes=false", ts_up)
+        self.assertNotIn("funnel", ts_up)
+
+        ts_serve_https = build_tailscale_serve_command(https=True)
+        self.assertIn("serve", ts_serve_https)
+        self.assertNotIn("funnel", ts_serve_https)
+        self.assertIn("http://127.0.0.1:8001", ts_serve_https)
+
+        ts_serve_http = build_tailscale_serve_command(https=False)
+        self.assertIn("serve", ts_serve_http)
+        self.assertNotIn("funnel", ts_serve_http)
+        self.assertIn("--http=8001", ts_serve_http)
+
+    def test_private_modal_git_server_and_bundle_workflow(self):
+        import base64
+        import subprocess
+        import tempfile
+        from modal_betsy.git_server import (
+            GitSmartHTTPServer,
+            apply_git_bundle,
+            checkout_branch_to_dir,
+            ensure_bare_repo,
+            get_repo_status,
+            verify_basic_auth,
+        )
+
+        # Must reject non-loopback bind addresses
+        with self.assertRaises(ValueError):
+            GitSmartHTTPServer(bind_host="0.0.0.0")
+
+        # Basic auth checks
+        good_hdr = "Basic " + base64.b64encode(b"betsy:super-secret-token").decode("ascii")
+        bad_hdr = "Basic " + base64.b64encode(b"betsy:wrong").decode("ascii")
+        self.assertTrue(verify_basic_auth(good_hdr, "super-secret-token"))
+        self.assertFalse(verify_basic_auth(bad_hdr, "super-secret-token"))
+        self.assertFalse(verify_basic_auth(None, "super-secret-token"))
+
+        # End-to-end bare repo + bundle push + worker checkout in temp dir
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            src_repo = td_path / "src"
+            src_repo.mkdir()
+            subprocess.run(["git", "init", "-b", "master3", str(src_repo)], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(src_repo), "config", "user.email", "test@example.com"], check=True)
+            subprocess.run(["git", "-C", str(src_repo), "config", "user.name", "Test"], check=True)
+            (src_repo / "hello.py").write_text("print('hi')\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(src_repo), "add", "hello.py"], check=True)
+            subprocess.run(
+                ["git", "-C", str(src_repo), "-c", "commit.gpgsign=false", "commit", "-m", "initial test"],
+                check=True,
+                capture_output=True,
+            )
+
+            bundle_file = td_path / "push.bundle"
+            subprocess.run(
+                ["git", "-C", str(src_repo), "bundle", "create", str(bundle_file), "refs/heads/master3"],
+                check=True,
+                capture_output=True,
+            )
+
+            bare = ensure_bare_repo(td_path / "betsy.git")
+            st = apply_git_bundle(bundle_file.read_bytes(), repo_path=bare, branch="master3")
+            self.assertTrue(st["initialized"])
+            self.assertTrue(st["has_branch"])
+            self.assertEqual(st["subject"], "initial test")
+
+            st2 = get_repo_status(bare, branch="master3")
+            self.assertEqual(st2["head_sha"], st["head_sha"])
+
+            checkout_dir, sha = checkout_branch_to_dir(td_path / "worker_live", repo_path=bare, branch="master3")
+            self.assertEqual(sha, st["head_sha"])
+            self.assertEqual((checkout_dir / "hello.py").read_text(encoding="utf-8"), "print('hi')\n")
+
+    def test_pikkit_splits_python_module_not_ignored(self):
+        self.assertNotIn("pikkit_splits", IMAGE_IGNORE_PATTERNS)
+        self.assertNotIn("pikkit_splits/**", IMAGE_IGNORE_PATTERNS)
 
     def test_godaddy_dns_cname_plan_deletes_stale_a_and_adds_txt(self):
         ops = build_dns_plan(
@@ -232,6 +345,7 @@ class TestWafAndSecurityHardening(unittest.TestCase):
 
         self.assertIn("sports.middleware.WafSqlAndAiShieldMiddleware", dj_settings.MIDDLEWARE)
         self.assertNotIn("20.29.84.45", dj_settings.ALLOWED_HOSTS)
+        self.assertNotIn(".modal.run", dj_settings.ALLOWED_HOSTS)
 
         old_url = os.environ.get("DATABASE_URL")
         old_dsn = os.environ.get("SPORTS_DB_DSN")

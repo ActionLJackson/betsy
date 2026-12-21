@@ -25,9 +25,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # SECURITY WARNING: keep the secret key used in production secret!
 PUBLIC_PREVIEW = os.environ.get('DJANGO_PUBLIC_PREVIEW') == '1'
 IS_MODAL = bool(os.environ.get('MODAL_ENVIRONMENT') or os.environ.get('MODAL_TASK_ID'))
+TAILSCALE_ONLY = os.environ.get('BETSY_TAILSCALE_ONLY', '0').strip().lower() in ('1', 'true', 'yes')
+TAILSCALE_HOSTNAME = os.environ.get('TAILSCALE_HOSTNAME', 'betsy-modal').strip() or 'betsy-modal'
+TAILSCALE_ALLOW_HTTP = os.environ.get('TAILSCALE_ALLOW_HTTP', '0').strip().lower() in ('1', 'true', 'yes')
+ALLOW_MODAL_PUBLIC_HOST = os.environ.get('ALLOW_MODAL_PUBLIC_HOST', '0').strip().lower() in ('1', 'true', 'yes')
 IS_PRODUCTION = (
     PUBLIC_PREVIEW
     or IS_MODAL
+    or TAILSCALE_ONLY
     or os.environ.get('BETSY_ENV', '').strip().lower() in ('prod', 'production')
 )
 SECRET_KEY = (
@@ -51,7 +56,11 @@ ALLOWED_HOSTS = [
     'betsy.gpt-bet.com',
     '.gpt-bet.com',
 ]
-if IS_MODAL:
+if IS_MODAL or TAILSCALE_ONLY:
+    for _ts_host in ('.ts.net', TAILSCALE_HOSTNAME):
+        if _ts_host and _ts_host not in ALLOWED_HOSTS:
+            ALLOWED_HOSTS.append(_ts_host)
+if IS_MODAL and ALLOW_MODAL_PUBLIC_HOST:
     ALLOWED_HOSTS.append('.modal.run')
 for _extra_host in os.environ.get('DJANGO_ALLOWED_HOSTS', '').split(','):
     _extra_host = _extra_host.strip()
@@ -63,7 +72,14 @@ CSRF_TRUSTED_ORIGINS = [
     'https://*.gpt-bet.com',
     'http://betsy:8001',
 ]
-if IS_MODAL:
+if IS_MODAL or TAILSCALE_ONLY:
+    CSRF_TRUSTED_ORIGINS.append('https://*.ts.net')
+    if TAILSCALE_ALLOW_HTTP:
+        CSRF_TRUSTED_ORIGINS.extend([
+            'http://*.ts.net:8001',
+            f'http://{TAILSCALE_HOSTNAME}:8001',
+        ])
+if IS_MODAL and ALLOW_MODAL_PUBLIC_HOST:
     CSRF_TRUSTED_ORIGINS.append('https://*.modal.run')
 for _extra_origin in os.environ.get('DJANGO_CSRF_TRUSTED_ORIGINS', '').split(','):
     _extra_origin = _extra_origin.strip()
@@ -127,7 +143,7 @@ SECURE_CSP = {
     "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
     "img-src": ["'self'", "data:", "https://a.espncdn.com"],
     "font-src": ["'self'", "https://fonts.gstatic.com", "data:"],
-    "connect-src": ["'self'", "https://*.gpt-bet.com"],
+    "connect-src": ["'self'", "https://*.gpt-bet.com", "https://*.ts.net"],
     "frame-ancestors": ["'self'"],
 }
 

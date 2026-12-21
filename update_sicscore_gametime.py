@@ -44,7 +44,11 @@ from dotenv import load_dotenv
 
 REPO_DIR = Path(__file__).resolve().parent
 COOKIES_FILE = REPO_DIR / "sicscore_cookies.json"
-DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
+DB_DSN = (
+    os.environ.get("SPORTS_DB_DSN")
+    or os.environ.get("DATABASE_URL")
+    or "dbname='sports' user='postgres' host='localhost' port='5432'"
+)
 
 # NFL Team Mapping
 NFL_TEAM_CODE_TO_NAMES = {
