@@ -41,7 +41,7 @@ from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert
 from download_splits_history import is_circa_sport, scrape_latest_split
 
 
-DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
+DB_DSN = os.environ.get("SPORTS_DB_DSN") or os.environ.get("DATABASE_URL") or "dbname='sports' user='postgres' host='localhost' port='5432'"
 
 MLB_MAP = {
     'NYM': 'New York Mets', 'ATL': 'Atlanta Braves', 'PHI': 'Philadelphia Phillies',

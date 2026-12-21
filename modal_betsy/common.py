@@ -8,6 +8,7 @@ for Betsy's isolated daily-routine workers and hardened Gunicorn web server.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -21,13 +22,29 @@ VOLUME_NAME = os.environ.get("MODAL_BETSY_VOLUME_NAME", "betsy-state")
 GIT_VOLUME_NAME = os.environ.get("MODAL_BETSY_GIT_VOLUME_NAME", "betsy-git-repos")
 GIT_BRANCH = os.environ.get("MODAL_BETSY_GIT_BRANCH", "master3")
 LIVE_CHECKOUT_DIR = Path("/tmp/betsy_live")
+STATE_VOLUME_MOUNT = Path("/vol/state")
+_STATE_COOKIE_FILES = ("vsin_cookies.pkl", "vsin_cookies.json")
+_STATE_MUTABLE_FILES = (
+    "sent_jd_pick_alerts.json",
+    "sent_vsin_blogs_state.json",
+    "last_jd_link.html",
+    "last_somich_link.html",
+    "last_blog_link.txt",
+)
 _DEFAULT_GIT_VOLUME = None
+_DEFAULT_STATE_VOLUME = None
 
 
 def register_git_volume(vol) -> None:
     """Registers the Modal Git Volume so every worker reloads it before running scripts."""
     global _DEFAULT_GIT_VOLUME
     _DEFAULT_GIT_VOLUME = vol
+
+
+def register_state_volume(vol) -> None:
+    """Registers the Modal State Volume so cookies and dedup state sync across containers."""
+    global _DEFAULT_STATE_VOLUME
+    _DEFAULT_STATE_VOLUME = vol
 
 # Packages from requirements.txt that require local desktop browsers and are unnecessary
 # in stateless HTTP/API Modal containers.
@@ -257,6 +274,53 @@ def resolve_active_repo_dir(
     return fallback, None
 
 
+def sync_state_before(repo_dir: Path, state_volume=None) -> list[str]:
+    """Reloads `/vol/state` (when mounted) and copies cookies + dedup state files into `repo_dir`."""
+    vol = state_volume if state_volume is not None else _DEFAULT_STATE_VOLUME
+    if not STATE_VOLUME_MOUNT.is_dir():
+        return []
+    try:
+        if vol is not None:
+            vol.reload()
+    except Exception as exc:
+        print(f"⚠️ [modal_betsy] State volume reload warning: {exc}", flush=True)
+    copied: list[str] = []
+    for fname in (*_STATE_COOKIE_FILES, *_STATE_MUTABLE_FILES):
+        src = STATE_VOLUME_MOUNT / fname
+        if src.is_file():
+            try:
+                dst = repo_dir / fname
+                shutil.copy2(src, dst)
+                copied.append(fname)
+            except Exception as exc:
+                print(f"⚠️ [modal_betsy] Failed copying {fname} from /vol/state: {exc}", flush=True)
+    return copied
+
+
+def sync_state_after(repo_dir: Path, state_volume=None) -> list[str]:
+    """Copies updated mutable dedup/cursor state files back to `/vol/state` and commits volume."""
+    vol = state_volume if state_volume is not None else _DEFAULT_STATE_VOLUME
+    if not STATE_VOLUME_MOUNT.is_dir():
+        return []
+    updated: list[str] = []
+    for fname in _STATE_MUTABLE_FILES:
+        src = repo_dir / fname
+        if src.is_file():
+            dst = STATE_VOLUME_MOUNT / fname
+            try:
+                if not dst.is_file() or src.read_bytes() != dst.read_bytes():
+                    shutil.copy2(src, dst)
+                    updated.append(fname)
+            except Exception as exc:
+                print(f"⚠️ [modal_betsy] Failed persisting {fname} to /vol/state: {exc}", flush=True)
+    if updated and vol is not None:
+        try:
+            vol.commit()
+        except Exception as exc:
+            print(f"⚠️ [modal_betsy] State volume commit warning: {exc}", flush=True)
+    return updated
+
+
 def run_repo_script(
     script_rel_path: str,
     args: Sequence[str] = (),
@@ -264,6 +328,7 @@ def run_repo_script(
     heartbeat_keys: Sequence[str] = (),
     require_db: bool = True,
     git_volume=None,
+    commit_state: bool = False,
 ) -> dict:
     """
     Runs a Betsy repo Python script inside the latest `/vol/git/betsy.git` checkout
@@ -280,6 +345,8 @@ def run_repo_script(
             "returncode": -1,
             "duration_s": 0.0,
         }
+
+    sync_state_before(repo_dir)
 
     env = ensure_db_dsn_env(dict(os.environ))
     env["PYTHONUNBUFFERED"] = "1"
@@ -351,3 +418,6 @@ def run_repo_script(
             "error": f"Timeout after {timeout_sec}s",
             "tail": str(exc.stdout or "")[-800:],
         }
+    finally:
+        if commit_state:
+            sync_state_after(repo_dir)

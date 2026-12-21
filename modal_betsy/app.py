@@ -56,6 +56,7 @@ from modal_betsy.common import (
     build_base_image,
     build_tailscale_web_image,
     register_git_volume,
+    register_state_volume,
     run_repo_script,
 )
 
@@ -66,6 +67,7 @@ tailscale_web_image = build_tailscale_web_image()
 betsy_secret = modal.Secret.from_name(SECRET_NAME)
 state_volume = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
 git_volume = modal.Volume.from_name(GIT_VOLUME_NAME, create_if_missing=True)
+register_state_volume(state_volume)
 register_git_volume(git_volume)
 _WORKER_VOLUMES = {
     "/vol/state": state_volume,
@@ -224,7 +226,7 @@ def job_live_scores(dry_run: bool = False) -> dict:
     image=worker_image,
     secrets=[betsy_secret],
     volumes=_WORKER_VOLUMES,
-    timeout=240,
+    timeout=300,
     max_containers=1,
 )
 def job_covers_periodic(dry_run: bool = False) -> dict:
@@ -232,7 +234,7 @@ def job_covers_periodic(dry_run: bool = False) -> dict:
     args = ["--days", "4"]
     if dry_run:
         args.append("--dry-run")
-    return run_repo_script("update_covers.py", args=args, timeout_sec=200, heartbeat_keys=("covers",))
+    return run_repo_script("update_covers.py", args=args, timeout_sec=260, heartbeat_keys=("covers",))
 
 
 @app.function(
@@ -355,6 +357,28 @@ def job_chao_monitor(dry_run: bool = False) -> dict:
     return run_repo_script("monitor_chao.py", args=args, timeout_sec=360)
 
 
+@app.function(
+    image=worker_image,
+    secrets=[betsy_secret],
+    volumes=_WORKER_VOLUMES,
+    timeout=420,
+    max_containers=1,
+)
+def job_vsin_blogs(only: str = "all", force: bool = False, dry_run: bool = False) -> dict:
+    """Runs VSiN capper blog monitors (JD NHL, Zach Cohen NBA, Nigel Seeley Soccer, Mike Somich Horse Racing) using saved vsin_cookies.pkl."""
+    args = ["--only", only]
+    if force:
+        args.append("--force")
+    if dry_run:
+        args.append("--dry-run")
+    return run_repo_script(
+        "monitor_vsin_blogs.py",
+        args=args,
+        timeout_sec=360,
+        commit_state=(not dry_run),
+    )
+
+
 # ===========================================================================
 # 3. ALERT & LIVE EDGE SCANNER WORKERS (OFFSET +4m AFTER FEEDS)
 # ===========================================================================
@@ -449,8 +473,75 @@ def job_pikkit_backfill(dry_run: bool = False) -> dict:
     return run_repo_script("pikkit_backfill_search.py", args=args, timeout_sec=200)
 
 
+@app.function(
+    image=worker_image,
+    secrets=[betsy_secret],
+    volumes=_WORKER_VOLUMES,
+    timeout=900,
+    max_containers=1,
+)
+def job_overnight_backfill(days: int = 7, dry_run: bool = False) -> dict:
+    """Quiet 3:00 AM ET overnight recovery: backfills missing scores, grades, Covers, Action Network, and Pikkit links."""
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
+    today_et = datetime.now(ZoneInfo("America/New_York")).date()
+    min_date = (today_et - timedelta(days=days)).isoformat()
+    max_date = (today_et - timedelta(days=1)).isoformat()
+
+    results: dict = {}
+    cov_args = ["--days", str(days)] + (["--dry-run"] if dry_run else [])
+    results["missing_covers_and_scores"] = run_repo_script(
+        "backfill_missing_covers.py", args=cov_args, timeout_sec=300
+    )
+
+    if dry_run:
+        results["covers_consensus"] = {"ok": True, "skipped": True, "reason": "dry_run"}
+        results["action_network"] = {"ok": True, "skipped": True, "reason": "dry_run"}
+    else:
+        results["covers_consensus"] = run_repo_script(
+            "backfill_covers_consensus.py",
+            args=[
+                "--min-date", min_date,
+                "--max-date", max_date,
+                "--sleep-min", "1.5",
+                "--sleep-max", "2.5",
+                "--max-tasks", "25",
+            ],
+            timeout_sec=240,
+        )
+        results["action_network"] = run_repo_script(
+            "backfill_action_network.py",
+            args=[
+                "--min-date", min_date,
+                "--max-date", max_date,
+                "--sleep-min", "1.0",
+                "--sleep-max", "2.0",
+                "--max-tasks", "25",
+            ],
+            timeout_sec=240,
+        )
+
+    pikkit_results = {}
+    for offset in (1, 2, 3):
+        day_str = (today_et - timedelta(days=offset)).isoformat()
+        pk_args = [
+            "--date", day_str,
+            "--include-final",
+            "--delay", "8.0",
+            "--limit", "10",
+        ]
+        if dry_run:
+            pk_args.append("--dry-run")
+        pikkit_results[day_str] = run_repo_script(
+            "pikkit_backfill_search.py", args=pk_args, timeout_sec=180
+        )
+    results["pikkit_recent_days"] = pikkit_results
+    return results
+
+
 # ===========================================================================
-# 5. SCHEDULED CRON DISPATCHERS (4 CRONS TOTAL — FITS MODAL STARTER'S 5-CRON CAP)
+# 5. SCHEDULED CRON DISPATCHERS (5 CRONS TOTAL — FITS MODAL STARTER'S 5-CRON CAP)
 # ===========================================================================
 
 
@@ -488,7 +579,7 @@ def cron_morning_seeding(dry_run: bool = False) -> dict:
     max_containers=1,
 )
 def cron_periodic_feeds(dry_run: bool = False) -> dict:
-    """Every 15 min ET: Spawns all 10 data-feed workers concurrently in isolated containers."""
+    """Every 15 min ET: Spawns all 11 data-feed workers concurrently in isolated containers."""
     spawned = {
         "live_scores": job_live_scores.spawn(dry_run=dry_run).object_id,
         "covers_periodic": job_covers_periodic.spawn(dry_run=dry_run).object_id,
@@ -500,6 +591,7 @@ def cron_periodic_feeds(dry_run: bool = False) -> dict:
         "dk_props": job_dk_props.spawn(dry_run=dry_run).object_id,
         "pikkit_refresh": job_pikkit_refresh.spawn().object_id,
         "chao_monitor": job_chao_monitor.spawn(dry_run=dry_run).object_id,
+        "vsin_blogs": job_vsin_blogs.spawn(dry_run=dry_run).object_id,
     }
     print(f"✅ [cron_periodic_feeds] Spawned {len(spawned)} isolated Modal workers.", flush=True)
     return spawned
@@ -535,6 +627,19 @@ def cron_hourly_maintenance(dry_run: bool = False) -> dict:
     """Hourly at :30 ET: Backfills unlinked upcoming major-sport games on Pikkit."""
     call = job_pikkit_backfill.spawn(dry_run=dry_run)
     return {"pikkit_backfill": call.object_id}
+
+
+@app.function(
+    image=worker_image,
+    secrets=[betsy_secret],
+    schedule=modal.Cron("0 3 * * *", timezone="America/New_York"),
+    timeout=120,
+    max_containers=1,
+)
+def cron_overnight_backfill(dry_run: bool = False) -> dict:
+    """Daily at 3:00 AM ET: Quietly backfills missing scores, grades, and splits from the past 7 days."""
+    call = job_overnight_backfill.spawn(days=7, dry_run=dry_run)
+    return {"overnight_backfill": call.object_id}
 
 
 # ===========================================================================
@@ -723,6 +828,7 @@ _JOB_REGISTRY = {
     "feeds": cron_periodic_feeds,
     "scanners": cron_periodic_scanners,
     "hourly": cron_hourly_maintenance,
+    "overnight": cron_overnight_backfill,
     "covers_morning": job_covers_morning,
     "action_morning": job_action_network_morning,
     "pikkit_today": job_pikkit_today,
@@ -739,11 +845,13 @@ _JOB_REGISTRY = {
     "dk_props": job_dk_props,
     "pikkit_refresh": job_pikkit_refresh,
     "chao": job_chao_monitor,
+    "vsin_blogs": job_vsin_blogs,
     "alerts": job_starting_soon_alerts,
     "prop_scanners": job_prop_and_ref_scanners,
     "live_scanners": job_live_edge_scanners,
     "polymarket_autobet": job_polymarket_autobet,
     "pikkit_backfill": job_pikkit_backfill,
+    "overnight_backfill": job_overnight_backfill,
     "portal": job_tailscale_portal,
     "git_server": job_git_server,
     "git_status": job_git_status,
@@ -754,6 +862,7 @@ _DRY_RUN_CAPABLE = frozenset({
     "feeds",
     "scanners",
     "hourly",
+    "overnight",
     "covers_morning",
     "action_morning",
     "pikkit_today",
@@ -764,11 +873,13 @@ _DRY_RUN_CAPABLE = frozenset({
     "action_periodic",
     "dk_props",
     "chao",
+    "vsin_blogs",
     "alerts",
     "prop_scanners",
     "live_scanners",
     "polymarket_autobet",
     "pikkit_backfill",
+    "overnight_backfill",
 })
 
 
