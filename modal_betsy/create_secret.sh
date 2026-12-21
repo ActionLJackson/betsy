@@ -67,6 +67,12 @@ if [ "$HAS_DJANGO_SECRET" -eq 0 ]; then
   echo "🔐 Generated a fresh 50-byte DJANGO_SECRET_KEY."
 fi
 
-echo "🚀 Uploading ${#ARGS[@]} keys to Modal secret '${SECRET_NAME}'..."
-modal secret create --force "${SECRET_NAME}" "${ARGS[@]}"
+MODAL_BIN="${REPO_DIR}/.venv/bin/modal"
+if [ ! -x "$MODAL_BIN" ]; then
+  MODAL_BIN="$(command -v modal)"
+fi
+PROFILE="${MODAL_PROFILE:-joeyi711}"
+
+echo "🚀 Uploading ${#ARGS[@]} keys to Modal secret '${SECRET_NAME}' (profile=${PROFILE}, HTTPS via ~/.modal.toml — no SSH/IP)..."
+MODAL_PROFILE="${PROFILE}" "${MODAL_BIN}" secret create --force "${SECRET_NAME}" "${ARGS[@]}"
 echo "✅ Modal secret '${SECRET_NAME}' is ready."
