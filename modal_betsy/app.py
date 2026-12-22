@@ -5,12 +5,13 @@ Modular Modal application splitting Betsy's daily routine into isolated serverle
 functions + a ZERO-PUBLIC-EXPOSURE private Tailscale-only Django portal.
 
 Architecture:
-  - 4 Cron Dispatchers (stays comfortably under Modal Starter's 5-cron limit):
+  - 5 Cron Dispatchers (uses Modal Starter's 5-cron cap):
       1. cron_morning_seeding     (7:00 AM ET)        -> fans out morning seeding, grading, housekeeping, reports
-      2. cron_periodic_feeds      (every 15 min ET)   -> fans out all 10 data-feed workers in parallel
-      3. cron_periodic_scanners   (every 15 min +4m)  -> fans out pre-kickoff & live edge alert scanners
-      4. cron_hourly_maintenance  (:30 every hour)    -> targeted Pikkit backfill for unlinked upcoming games
-  - 16 Dedicated Isolated Worker Functions (each owns one job, with its own timeout,
+      2. cron_periodic_feeds      (every 15 min ET)   -> fans out all 12 data-feed workers in parallel
+      3. cron_periodic_scanners   (every 15 min +4m)  -> fans out pre-kickoff, live edge, prop AI, and Polymarket scanners
+      4. cron_hourly_maintenance  (:30 every hour)    -> Pikkit backfill, hourly Pikkit refresh, and web watchdog
+      5. cron_overnight_backfill  (3:00 AM ET)        -> quiet past-7-day backfill for scores, Covers, Action, and Pikkit
+  - Isolated Worker Functions (each owns one job, with its own timeout,
     container isolation, logs, and `max_containers=1` anti-overlap guard)
   - ZERO Public Web Endpoints (no `@modal.web_server`, no `@modal.fastapi_endpoint`,
     no Cloudflare, no public `.modal.run` URL):
@@ -384,6 +385,21 @@ def job_vsin_blogs(only: str = "all", force: bool = False, dry_run: bool = False
     )
 
 
+@app.function(
+    image=worker_image,
+    secrets=[betsy_secret],
+    volumes=_WORKER_VOLUMES,
+    timeout=240,
+    max_containers=1,
+)
+def job_exchange_orderbooks(dry_run: bool = False) -> dict:
+    """Tracks 2h->T0 multi-exchange orderbooks & sharp sportsbooks into research.*."""
+    args = ["--window-minutes", "125", "--min-cash-usd", "0"]
+    if dry_run:
+        args.append("--dry-run")
+    return run_repo_script("update_exchange_orderbooks.py", args=args, timeout_sec=180)
+
+
 # ===========================================================================
 # 3. ALERT & LIVE EDGE SCANNER WORKERS (OFFSET +4m AFTER FEEDS)
 # ===========================================================================
@@ -453,6 +469,21 @@ def job_polymarket_autobet(dry_run: bool = False, window_minutes: int = 120) -> 
     return run_repo_script("polymarket_autobetter.py", args=args, timeout_sec=180)
 
 
+@app.function(
+    image=worker_image,
+    secrets=[betsy_secret],
+    volumes=_WORKER_VOLUMES,
+    timeout=300,
+    max_containers=1,
+)
+def job_prop_ai_scorer(dry_run: bool = False) -> dict:
+    """Runs OpenAI + Claude AI scoring for upcoming curated player props."""
+    args = ["--sync-only", "--run-ai", "--ai-limit", "3"]
+    if dry_run:
+        args.append("--dry-run")
+    return run_repo_script("update_dk_prop_splits.py", args=args, timeout_sec=240)
+
+
 # ===========================================================================
 # 4. HOURLY MAINTENANCE WORKER
 # ===========================================================================
@@ -482,7 +513,22 @@ def job_pikkit_backfill(dry_run: bool = False) -> dict:
     image=worker_image,
     secrets=[betsy_secret],
     volumes=_WORKER_VOLUMES,
-    timeout=900,
+    timeout=180,
+    max_containers=1,
+)
+def job_web_watchdog(dry_run: bool = False) -> dict:
+    """Runs periodic Betsy web & pipeline health watchdog checks."""
+    args = ["--cron"]
+    if dry_run:
+        args.append("--dry-run")
+    return run_repo_script("betsy_web_watchdog.py", args=args, timeout_sec=120)
+
+
+@app.function(
+    image=worker_image,
+    secrets=[betsy_secret],
+    volumes=_WORKER_VOLUMES,
+    timeout=1200,
     max_containers=1,
 )
 def job_overnight_backfill(days: int = 7, dry_run: bool = False) -> dict:
@@ -534,12 +580,12 @@ def job_overnight_backfill(days: int = 7, dry_run: bool = False) -> dict:
             "--date", day_str,
             "--include-final",
             "--delay", "8.0",
-            "--limit", "10",
+            "--limit", "6",
         ]
         if dry_run:
             pk_args.append("--dry-run")
         pikkit_results[day_str] = run_repo_script(
-            "pikkit_backfill_search.py", args=pk_args, timeout_sec=180
+            "pikkit_backfill_search.py", args=pk_args, timeout_sec=240
         )
     results["pikkit_recent_days"] = pikkit_results
     return results
@@ -584,7 +630,7 @@ def cron_morning_seeding(dry_run: bool = False) -> dict:
     max_containers=1,
 )
 def cron_periodic_feeds(dry_run: bool = False) -> dict:
-    """Every 15 min ET: Spawns all 11 data-feed workers concurrently in isolated containers."""
+    """Every 15 min ET: Spawns all 12 data-feed workers concurrently in isolated containers."""
     spawned = {
         "live_scores": job_live_scores.spawn(dry_run=dry_run).object_id,
         "covers_periodic": job_covers_periodic.spawn(dry_run=dry_run).object_id,
@@ -597,6 +643,7 @@ def cron_periodic_feeds(dry_run: bool = False) -> dict:
         "pikkit_refresh": job_pikkit_refresh.spawn().object_id,
         "chao_monitor": job_chao_monitor.spawn(dry_run=dry_run).object_id,
         "vsin_blogs": job_vsin_blogs.spawn(dry_run=dry_run).object_id,
+        "exchange_orderbooks": job_exchange_orderbooks.spawn(dry_run=dry_run).object_id,
     }
     print(f"✅ [cron_periodic_feeds] Spawned {len(spawned)} isolated Modal workers.", flush=True)
     return spawned
@@ -610,12 +657,13 @@ def cron_periodic_feeds(dry_run: bool = False) -> dict:
     max_containers=1,
 )
 def cron_periodic_scanners(dry_run: bool = False) -> dict:
-    """Every 15 min (+4m offset): Spawns pre-kickoff and live edge scanners after fresh feeds land."""
+    """Every 15 min (+4m offset): Spawns pre-kickoff, live edge, prop AI, and Polymarket scanners after fresh feeds land."""
     spawned = {
         "starting_soon_alerts": job_starting_soon_alerts.spawn(dry_run=dry_run).object_id,
         "prop_and_ref_scanners": job_prop_and_ref_scanners.spawn(dry_run=dry_run).object_id,
         "live_edge_scanners": job_live_edge_scanners.spawn(dry_run=dry_run).object_id,
         "polymarket_autobet": job_polymarket_autobet.spawn(dry_run=dry_run).object_id,
+        "prop_ai_scorer": job_prop_ai_scorer.spawn(dry_run=dry_run).object_id,
     }
     print(f"✅ [cron_periodic_scanners] Spawned {len(spawned)} isolated scanner workers.", flush=True)
     return spawned
@@ -629,9 +677,14 @@ def cron_periodic_scanners(dry_run: bool = False) -> dict:
     max_containers=1,
 )
 def cron_hourly_maintenance(dry_run: bool = False) -> dict:
-    """Hourly at :30 ET: Backfills unlinked upcoming major-sport games on Pikkit."""
-    call = job_pikkit_backfill.spawn(dry_run=dry_run)
-    return {"pikkit_backfill": call.object_id}
+    """Hourly at :30 ET: Backfills unlinked games, refreshes Pikkit today list, and runs web watchdog."""
+    spawned = {
+        "pikkit_backfill": job_pikkit_backfill.spawn(dry_run=dry_run).object_id,
+        "pikkit_today": job_pikkit_today.spawn(dry_run=dry_run).object_id,
+        "web_watchdog": job_web_watchdog.spawn(dry_run=dry_run).object_id,
+    }
+    print(f"✅ [cron_hourly_maintenance] Spawned {len(spawned)} hourly maintenance workers.", flush=True)
+    return spawned
 
 
 @app.function(
@@ -851,11 +904,14 @@ _JOB_REGISTRY = {
     "pikkit_refresh": job_pikkit_refresh,
     "chao": job_chao_monitor,
     "vsin_blogs": job_vsin_blogs,
+    "exchange_orderbooks": job_exchange_orderbooks,
     "alerts": job_starting_soon_alerts,
     "prop_scanners": job_prop_and_ref_scanners,
     "live_scanners": job_live_edge_scanners,
     "polymarket_autobet": job_polymarket_autobet,
+    "prop_ai": job_prop_ai_scorer,
     "pikkit_backfill": job_pikkit_backfill,
+    "web_watchdog": job_web_watchdog,
     "overnight_backfill": job_overnight_backfill,
     "portal": job_tailscale_portal,
     "git_server": job_git_server,
@@ -879,11 +935,14 @@ _DRY_RUN_CAPABLE = frozenset({
     "dk_props",
     "chao",
     "vsin_blogs",
+    "exchange_orderbooks",
     "alerts",
     "prop_scanners",
     "live_scanners",
     "polymarket_autobet",
+    "prop_ai",
     "pikkit_backfill",
+    "web_watchdog",
     "overnight_backfill",
 })
 
