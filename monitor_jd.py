@@ -22,7 +22,7 @@ sicscore_picks.py + monitor_chao.py:
    context into the AI prompt so the AI score decides how good the play is.
 4. Includes any other VSiN cappers who like another play in that same game (`sports_data_id`),
    without requiring those other cappers' plays to be graded by OpenAI.
-5. Posts a summary Block Kit card for each JD pick to `#vsin-nhl-ai-sorted` (`C0C5KRJ2SGK`) with 2 CTA buttons:
+5. Posts a summary Block Kit card for each JD pick to `#hockey` (`C0BTU2YQQ3A`) with 2 CTA buttons:
    - Button 1: `💬 Read Analysis & Continue Talking to Models` (`/betsy/vsin/<mid>/analysis/#handicap-conversation-section`)
    - Button 2: `🐶 Add to Underdog` (`/betsy/underdog-bet/<mid>/`)
 6. Grades JD's picks (and VSiN specialists) immediately throughout the night as games finish
@@ -57,8 +57,9 @@ os.environ["RUN_ALL_CRON"] = "0"
 
 DB_DSN = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
 TARGET_URL = "https://vsin.com/nhl"
-DEFAULT_CHANNEL = "vsin-nhl-ai-sorted"
+DEFAULT_CHANNEL = os.environ.get("JD_SLACK_CHANNEL", "hockey")
 GOATS_CHANNEL = os.environ.get("GOATS_SLACK_CHANNEL", "goats")
+HOCKEY_CHANNEL_ID = os.environ.get("HOCKEY_CHANNEL_ID", "C0BTU2YQQ3A")
 VSIN_AI_SORTED_CHANNEL_ID = "C0C5KRJ2SGK"
 BETSY_CHANNEL = "betsy"
 STATE_FILE = REPO_DIR / "sent_jd_pick_alerts.json"
@@ -3035,7 +3036,7 @@ def run_jd_monitor(
             goats_msg = "\n".join([
                 "──────────────────────────────",
                 f"🏒 *JD NHL Picks are LIVE* ({len(picks)} play(s) — {target_date})",
-                f"• Jump over to hockey: <#{VSIN_AI_SORTED_CHANNEL_ID}|vsin-nhl-ai-sorted>",
+                f"• Jump over to hockey: <#{HOCKEY_CHANNEL_ID}|hockey>",
                 f"• Full NHL Board: <{BASE_WEB_URL}/betsy/?sport=NHL|📊 View Full NHL Board>",
                 "──────────────────────────────",
             ])
@@ -3054,7 +3055,7 @@ def run_jd_monitor(
 
 def main():
     parser = argparse.ArgumentParser(description="VSiN NHL JD Picks Scraper, AI Grader & Immediate Nightly Scorer")
-    parser.add_argument("--channel", type=str, default=DEFAULT_CHANNEL, help="Slack channel to post picks to (default: vsin-nhl-ai-sorted)")
+    parser.add_argument("--channel", type=str, default=DEFAULT_CHANNEL, help="Slack channel to post picks to (default: hockey)")
     parser.add_argument("--date", type=str, default=None, help="Target slate date YYYY-MM-DD")
     parser.add_argument("--md-file", type=str, default=None, help="Process local markdown file (e.g. todays_splits/jd_picks.md) without Chrome")
     parser.add_argument("--providers", type=str, default="openai,gemini", help="AI providers to assess JD picks (default: openai,gemini)")
