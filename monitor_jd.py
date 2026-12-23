@@ -1165,6 +1165,10 @@ def upsert_jd_picks_to_db(
     `sport='NHL'`, linked `sports_data_id`, `slack_message_id`, `source_url`).
     Reuses existing `mid` when `vsingameid` already exists so `mid` links remain stable.
     """
+    try:
+        cur.execute("ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS source_url TEXT;")
+    except Exception:
+        pass
     upserted_mids: list[int] = []
     for p in parsed_picks:
         sd_id = resolve_jd_game_link(cur, p, target_date=target_date)

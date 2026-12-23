@@ -5,6 +5,7 @@ import argparse
 import json
 import re
 import hashlib
+import urllib.request
 from collections import Counter, defaultdict
 from slack_sdk import WebClient
 from slack_sdk.errors import SlackApiError
@@ -269,6 +270,38 @@ def load_dotenv(path):
                 os.environ.setdefault(key, value)
 
 
+_SLACK_TOKEN_HEALTH_CACHE = {}
+_DEAD_SLACK_AUTH_ERRORS = frozenset({
+    "invalid_auth",
+    "account_inactive",
+    "token_revoked",
+    "not_authed",
+    "token_expired",
+})
+
+
+def _is_slack_token_alive(token):
+    if not token:
+        return False
+    if token in _SLACK_TOKEN_HEALTH_CACHE:
+        return _SLACK_TOKEN_HEALTH_CACHE[token]
+    alive = True
+    try:
+        req = urllib.request.Request(
+            "https://slack.com/api/auth.test",
+            method="POST",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
+        if data.get("ok") is False and data.get("error") in _DEAD_SLACK_AUTH_ERRORS:
+            alive = False
+    except Exception:
+        alive = True
+    _SLACK_TOKEN_HEALTH_CACHE[token] = alive
+    return alive
+
+
 def resolve_slack_token(parsed_args):
     provider = parsed_args.slack_provider
     if provider is None and parsed_args.update_score_db_openai:
@@ -278,28 +311,22 @@ def resolve_slack_token(parsed_args):
     if provider is None and parsed_args.update_score_db_claude:
         provider = "claude"
 
-    if provider == "openai":
-        token, source = first_env_value(OPENAI_SLACK_TOKEN_ENVS + ("SLACK_API_TOKEN",))
+    provider_envs = {
+        "openai": OPENAI_SLACK_TOKEN_ENVS + ("SLACK_API_TOKEN",),
+        "gemini": GEMINI_SLACK_TOKEN_ENVS + ("SLACK_API_KEY",),
+        "claude": CLAUDE_SLACK_TOKEN_ENVS + ("SLACK_API_KEY",),
+        "grok": GROK_SLACK_TOKEN_ENVS,
+    }
+    if provider in provider_envs:
+        token, source = first_env_value(provider_envs[provider])
         if token:
-            return token, source
-
-    if provider == "gemini":
-        token, source = first_env_value(GEMINI_SLACK_TOKEN_ENVS + ("SLACK_API_KEY",))
-        if token:
-            return token, source
-
-    if provider == "claude":
-        token, source = first_env_value(CLAUDE_SLACK_TOKEN_ENVS + ("SLACK_API_KEY",))
-        if token:
-            return token, source
-
-    if provider == "grok":
-        token, source = first_env_value(GROK_SLACK_TOKEN_ENVS)
-        if token:
-            return token, source
-
-    if provider in ("openai", "gemini", "claude"):
-        return None, f"{provider.upper()}_SLACK_TOKEN"
+            if _is_slack_token_alive(token):
+                return token, source
+            print(
+                f"[post_slack] Provider token {source} inactive/invalid; "
+                f"falling back to PICKALERTS_SLACK_TOKEN.",
+                flush=True,
+            )
 
     token, source = first_env_value(PICKALERTS_SLACK_TOKEN_ENVS)
     if token:

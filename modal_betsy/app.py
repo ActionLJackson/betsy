@@ -370,7 +370,7 @@ def job_chao_monitor(dry_run: bool = False) -> dict:
     image=worker_image,
     secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
-    timeout=420,
+    timeout=900,
     max_containers=1,
 )
 def job_vsin_blogs(only: str = "all", force: bool = False, dry_run: bool = False) -> dict:
@@ -383,7 +383,7 @@ def job_vsin_blogs(only: str = "all", force: bool = False, dry_run: bool = False
     return run_repo_script(
         "monitor_vsin_blogs.py",
         args=args,
-        timeout_sec=360,
+        timeout_sec=840,
         commit_state=(not dry_run),
     )
 
