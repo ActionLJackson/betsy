@@ -96,7 +96,11 @@ HAS_LOCAL_CODEX=0
 if command -v "$CODEX_BIN" >/dev/null 2>&1 || [ -x "$CODEX_BIN" ]; then
   HAS_LOCAL_CODEX=1
 else
-  echo "Warning: local codex CLI not found; will fail over to betsy remote codex / agy backup."
+  echo "Warning: local codex CLI not found; will fail over to betsy remote codex / API / agy backup."
+fi
+HAS_CODEX_AUTH=0
+if [ -s "$HOME/.codex/auth.json" ] || [ -z "${OPENAI_API_KEY:-}" ]; then
+  HAS_CODEX_AUTH=1
 fi
 
 # Combine prompt and sanitized splits-free context files into a single prompt for codex
@@ -162,7 +166,7 @@ fi
 
 IFS=',' read -r -a MODEL_CANDIDATES <<< "$MODEL_LIST"
 MODEL_USED=""
-if [ "$HAS_LOCAL_CODEX" -eq 1 ]; then
+if [ "$HAS_LOCAL_CODEX" -eq 1 ] && [ "$HAS_CODEX_AUTH" -eq 1 ]; then
 for RAW_MODEL in "${MODEL_CANDIDATES[@]}"; do
   MODEL="${RAW_MODEL#"${RAW_MODEL%%[![:space:]]*}"}"
   MODEL="${MODEL%"${MODEL##*[![:space:]]}"}"
@@ -244,11 +248,18 @@ if [ -z "$MODEL_USED" ] || [ ! -s answer_approval.html ]; then
   if ! command -v "$AGY_BIN" >/dev/null 2>&1 && [ -x "$HOME/.local/bin/agy" ]; then
     AGY_BIN="$HOME/.local/bin/agy"
   fi
+  HAS_AGY_AUTH=0
+  for auth_dir in "$HOME/.antigravity" "$HOME/.config/antigravity" "$HOME/.gemini"; do
+    if [ -d "$auth_dir" ] && [ -n "$(ls -A "$auth_dir" 2>/dev/null)" ]; then
+      HAS_AGY_AUTH=1
+      break
+    fi
+  done
   OPENAI_BACKUP_MODEL="${OPENAI_BACKUP_MODEL:-gemini-4-carbon-high}"
   case "$OPENAI_BACKUP_MODEL" in
     gemini-argon-4*|gemini-4-argon*) OPENAI_BACKUP_MODEL="gemini-4-carbon-high" ;;
   esac
-  if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
+  if { command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; } && { [ "$HAS_AGY_AUTH" -eq 1 ] || [ -z "${OPENAI_API_KEY:-}" ]; }; then
     echo "All OpenAI Codex candidates failed; falling back to agy backup '${OPENAI_BACKUP_MODEL}'..."
     rm -f answer_approval.html
     AGY_BIN="$AGY_BIN" OPENAI_BACKUP_MODEL="$OPENAI_BACKUP_MODEL" COMBINED_PROMPT="$COMBINED_PROMPT" REPO_DIR="$REPO_DIR" "$PYTHON_BIN" -c '
@@ -280,6 +291,53 @@ with lock_path.open("a+", encoding="utf-8") as lf:
         fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
 ' && [ -s answer_approval.html ] && MODEL_USED="Backup: ${OPENAI_BACKUP_MODEL}"
   fi
+fi
+
+if { [ -z "$MODEL_USED" ] || [ ! -s answer_approval.html ]; } && [ -n "${OPENAI_API_KEY:-}" ]; then
+  echo "Using OPENAI_API_KEY direct REST API fallback..."
+  rm -f answer_approval.html tmp_openai_api_model.txt
+  COMBINED_PROMPT="$COMBINED_PROMPT" "$PYTHON_BIN" -c '
+import os, sys, requests
+from pathlib import Path
+
+api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+prompt = os.environ.get("COMBINED_PROMPT", "")
+if not api_key or not prompt:
+    sys.exit(1)
+
+raw_models = [os.environ.get("OPENAI_API_MODEL", "").strip(), "gpt-4.1", "gpt-4o", "gpt-4o-mini"]
+models = []
+for m in raw_models:
+    if m and m not in models:
+        models.append(m)
+
+headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+for model in models:
+    try:
+        resp = requests.post(
+            "https://api.openai.com/v1/chat/completions",
+            headers=headers,
+            json={
+                "model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.2,
+            },
+            timeout=120,
+        )
+        if resp.status_code != 200:
+            print(f"[openai-api] {model} HTTP {resp.status_code}: {resp.text[:250]}", file=sys.stderr)
+            continue
+        data = resp.json()
+        txt = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        if txt.strip():
+            Path("answer_approval.html").write_text(txt.strip() + "\n", encoding="utf-8")
+            Path("tmp_openai_api_model.txt").write_text(model, encoding="utf-8")
+            sys.exit(0)
+    except Exception as exc:
+        print(f"[openai-api] {model} error: {exc}", file=sys.stderr)
+sys.exit(1)
+' && [ -s answer_approval.html ] && MODEL_USED="API ($(cat tmp_openai_api_model.txt 2>/dev/null || echo gpt-4.1))"
+  rm -f tmp_openai_api_model.txt
 fi
 
 if [ -n "$MODEL_USED" ] && [ -s answer_approval.html ]; then

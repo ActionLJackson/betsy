@@ -68,6 +68,9 @@ worker_image = build_base_image()
 tailscale_web_image = build_tailscale_web_image()
 
 betsy_secret = modal.Secret.from_name(SECRET_NAME)
+MODAL_EXTRA_SECRET_NAME = os.environ.get("MODAL_BETSY_EXTRA_SECRET_NAME", "betsy-modal-secrets")
+betsy_modal_secret = modal.Secret.from_name(MODAL_EXTRA_SECRET_NAME)
+_WORKER_SECRETS = [betsy_modal_secret, betsy_secret]
 state_volume = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
 git_volume = modal.Volume.from_name(GIT_VOLUME_NAME, create_if_missing=True)
 agent_auth_volume = modal.Volume.from_name(AGENT_AUTH_VOLUME_NAME, create_if_missing=True)
@@ -93,7 +96,7 @@ _TAILSCALE_ALWAYS_ON = (
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=300,
     max_containers=1,
@@ -109,7 +112,7 @@ def job_covers_morning(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=300,
     max_containers=1,
@@ -125,7 +128,7 @@ def job_action_network_morning(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=660,
     max_containers=1,
@@ -140,7 +143,7 @@ def job_pikkit_today(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=360,
     max_containers=1,
@@ -173,7 +176,7 @@ def job_morning_grading(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=300,
     max_containers=1,
@@ -191,7 +194,7 @@ def job_morning_housekeeping() -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=360,
     max_containers=1,
@@ -215,7 +218,7 @@ def job_morning_reports(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=300,
     max_containers=1,
@@ -230,7 +233,7 @@ def job_live_scores(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=300,
     max_containers=1,
@@ -245,7 +248,7 @@ def job_covers_periodic(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
@@ -260,7 +263,7 @@ def job_action_network_periodic(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
@@ -277,7 +280,7 @@ def job_sbd_monitor() -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
@@ -294,7 +297,7 @@ def job_playerprops() -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
@@ -306,7 +309,7 @@ def job_sicscore() -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
@@ -318,7 +321,7 @@ def job_covers_referees() -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
@@ -333,7 +336,7 @@ def job_dk_props(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=660,
     max_containers=1,
@@ -350,7 +353,7 @@ def job_pikkit_refresh() -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=420,
     max_containers=1,
@@ -365,7 +368,7 @@ def job_chao_monitor(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=420,
     max_containers=1,
@@ -387,7 +390,7 @@ def job_vsin_blogs(only: str = "all", force: bool = False, dry_run: bool = False
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
@@ -400,6 +403,21 @@ def job_exchange_orderbooks(dry_run: bool = False) -> dict:
     return run_repo_script("update_exchange_orderbooks.py", args=args, timeout_sec=180)
 
 
+@app.function(
+    image=worker_image,
+    secrets=_WORKER_SECRETS,
+    volumes=_WORKER_VOLUMES,
+    timeout=240,
+    max_containers=1,
+)
+def job_sharpapi_splits(dry_run: bool = False) -> dict:
+    """Updates SharpAPI odds, juice, and live in-play lines using SHARP_API_KEY."""
+    args = ["--odds-only"]
+    if dry_run:
+        args.append("--dry-run")
+    return run_repo_script("update_sharpapi_splits.py", args=args, timeout_sec=180)
+
+
 # ===========================================================================
 # 3. ALERT & LIVE EDGE SCANNER WORKERS (OFFSET +4m AFTER FEEDS)
 # ===========================================================================
@@ -407,7 +425,7 @@ def job_exchange_orderbooks(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=360,
     max_containers=1,
@@ -420,7 +438,7 @@ def job_starting_soon_alerts(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=300,
     max_containers=1,
@@ -437,7 +455,7 @@ def job_prop_and_ref_scanners(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
@@ -453,7 +471,7 @@ def job_live_edge_scanners(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
@@ -471,7 +489,7 @@ def job_polymarket_autobet(dry_run: bool = False, window_minutes: int = 120) -> 
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=300,
     max_containers=1,
@@ -491,7 +509,7 @@ def job_prop_ai_scorer(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=240,
     max_containers=1,
@@ -511,7 +529,7 @@ def job_pikkit_backfill(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=180,
     max_containers=1,
@@ -526,7 +544,7 @@ def job_web_watchdog(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=1200,
     max_containers=1,
@@ -598,7 +616,7 @@ def job_overnight_backfill(days: int = 7, dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     schedule=modal.Cron("0 7 * * *", timezone="America/New_York"),
     timeout=900,
     max_containers=1,
@@ -624,13 +642,13 @@ def cron_morning_seeding(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     schedule=modal.Cron("*/15 * * * *", timezone="America/New_York"),
     timeout=120,
     max_containers=1,
 )
 def cron_periodic_feeds(dry_run: bool = False) -> dict:
-    """Every 15 min ET: Spawns all 12 data-feed workers concurrently in isolated containers."""
+    """Every 15 min ET: Spawns all 13 data-feed workers concurrently in isolated containers."""
     spawned = {
         "live_scores": job_live_scores.spawn(dry_run=dry_run).object_id,
         "covers_periodic": job_covers_periodic.spawn(dry_run=dry_run).object_id,
@@ -644,6 +662,7 @@ def cron_periodic_feeds(dry_run: bool = False) -> dict:
         "chao_monitor": job_chao_monitor.spawn(dry_run=dry_run).object_id,
         "vsin_blogs": job_vsin_blogs.spawn(dry_run=dry_run).object_id,
         "exchange_orderbooks": job_exchange_orderbooks.spawn(dry_run=dry_run).object_id,
+        "sharpapi_splits": job_sharpapi_splits.spawn(dry_run=dry_run).object_id,
     }
     print(f"✅ [cron_periodic_feeds] Spawned {len(spawned)} isolated Modal workers.", flush=True)
     return spawned
@@ -651,7 +670,7 @@ def cron_periodic_feeds(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     schedule=modal.Cron("4,19,34,49 * * * *", timezone="America/New_York"),
     timeout=120,
     max_containers=1,
@@ -671,7 +690,7 @@ def cron_periodic_scanners(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     schedule=modal.Cron("30 * * * *", timezone="America/New_York"),
     timeout=120,
     max_containers=1,
@@ -689,7 +708,7 @@ def cron_hourly_maintenance(dry_run: bool = False) -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     schedule=modal.Cron("0 3 * * *", timezone="America/New_York"),
     timeout=120,
     max_containers=1,
@@ -707,7 +726,7 @@ def cron_overnight_backfill(dry_run: bool = False) -> dict:
 
 @app.cls(
     image=tailscale_web_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     cpu=0.5,
     memory=1024,
@@ -743,7 +762,7 @@ class TailscalePortal:
 
 @app.function(
     image=tailscale_web_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     cpu=0.5,
     memory=1024,
@@ -794,7 +813,7 @@ def job_tailscale_portal(minutes: int = 120, hostname: str = "") -> dict:
 
 @app.function(
     image=worker_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     timeout=300,
     max_containers=1,
@@ -833,7 +852,7 @@ def job_git_status(branch: str = GIT_BRANCH) -> dict:
 
 @app.function(
     image=tailscale_web_image,
-    secrets=[betsy_secret],
+    secrets=_WORKER_SECRETS,
     volumes=_WORKER_VOLUMES,
     cpu=0.25,
     memory=512,
@@ -905,6 +924,7 @@ _JOB_REGISTRY = {
     "chao": job_chao_monitor,
     "vsin_blogs": job_vsin_blogs,
     "exchange_orderbooks": job_exchange_orderbooks,
+    "sharpapi": job_sharpapi_splits,
     "alerts": job_starting_soon_alerts,
     "prop_scanners": job_prop_and_ref_scanners,
     "live_scanners": job_live_edge_scanners,
@@ -936,6 +956,7 @@ _DRY_RUN_CAPABLE = frozenset({
     "chao",
     "vsin_blogs",
     "exchange_orderbooks",
+    "sharpapi",
     "alerts",
     "prop_scanners",
     "live_scanners",

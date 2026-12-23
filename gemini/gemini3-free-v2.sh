@@ -184,7 +184,16 @@ sys.exit(0)
 PY
 }
 
-if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
+HAS_AGY_AUTH=0
+for auth_dir in "$HOME/.antigravity" "$HOME/.config/antigravity" "$HOME/.gemini"; do
+  if [ -d "$auth_dir" ] && [ -n "$(ls -A "$auth_dir" 2>/dev/null)" ]; then
+    HAS_AGY_AUTH=1
+    break
+  fi
+done
+
+python_exit=1
+if { command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; } && { [ "$HAS_AGY_AUTH" -eq 1 ] || [ -z "${GEMINI_API_KEY:-}" ]; }; then
   echo "Using Antigravity CLI (agy) for Gemini v2 (Fundamental+KNN) analysis..."
   if [ -n "$CUSTOM_PROMPT" ]; then
     COMBINED_PROMPT="$FULL_PROMPT"
@@ -307,14 +316,16 @@ sys.exit(1)
   fi
   echo "$USED_MODEL" > last_model_used.txt
   MODEL_LABEL="agy (${USED_MODEL}, v2 Fundamental+KNN)"
-elif [ -n "$GEMINI_API_KEY" ]; then
+fi
+
+if { [ "${python_exit:-1}" -ne 0 ] || [ ! -s answer_approval.html ]; } && [ -n "${GEMINI_API_KEY:-}" ]; then
   echo "Using GEMINI_API_KEY to call Gemini API directly..."
   "$PYTHON_BIN" ./gemini_call.py "Target Selection: $GAME"$'\n\n'"$FULL_PROMPT" "${LOCAL_FILES[@]}" > answer_approval.html
   python_exit=$?
   MODEL_USED=$(cat last_model_used.txt 2>/dev/null || true)
   MODEL_LABEL="${MODEL_USED:-Direct API} (v2 Fundamental+KNN)"
-else
-  echo "Error: Neither Antigravity CLI (agy) nor GEMINI_API_KEY is configured."
+elif [ "${python_exit:-1}" -ne 0 ] || [ ! -s answer_approval.html ]; then
+  echo "Error: Neither authenticated Antigravity CLI (agy) nor GEMINI_API_KEY succeeded."
   exit 1
 fi
 

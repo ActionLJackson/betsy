@@ -6,6 +6,8 @@ from google import genai
 DEFAULT_MODEL_CANDIDATES = (
     "gemini-4-neon-xhigh",
     "gemini-4-carbon-high",
+    "gemini-2.5-pro",
+    "gemini-2.5-flash",
 )
 
 def parse_csv_env(name):
@@ -25,7 +27,7 @@ def candidate_models():
     explicit = parse_csv_env("GEMINI_MODEL_CANDIDATES")
     configured_default = os.getenv("GEMINI_MODEL", "").strip()
     if explicit:
-        return dedupe([configured_default, *explicit])
+        return dedupe([configured_default, *explicit, *DEFAULT_MODEL_CANDIDATES])
     if configured_default:
         return dedupe([configured_default, *DEFAULT_MODEL_CANDIDATES])
     return list(DEFAULT_MODEL_CANDIDATES)
