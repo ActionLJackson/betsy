@@ -178,6 +178,18 @@ print(sanitize_context_text_for_v2(Path('''$f''').read_text(encoding='utf-8', er
   fi
 done
 
+HAS_AGY_AUTH=0
+for auth_dir in "$HOME/.antigravity" "$HOME/.config/antigravity" "$HOME/.gemini"; do
+  if [ -d "$auth_dir" ] && [ -n "$(ls -A "$auth_dir" 2>/dev/null)" ]; then
+    HAS_AGY_AUTH=1
+    break
+  fi
+done
+if [ "$HAS_AGY_AUTH" -eq 0 ]; then
+  echo "[claude-agy-v2] Skipping unauthenticated agy CLI (no local agy credentials mounted)."
+  exit 1
+fi
+
 MODEL_SUCCESS=0
 MODEL_USED=""
 

@@ -2808,7 +2808,7 @@ def run_jd_monitor(
             channel=channel,
             title=article_title,
             reply_to=None,
-            slack_provider="gemini",
+            slack_provider="pickalerts",
             dry_run=dry_run,
         )
         if ok_art and not dry_run:
@@ -2915,7 +2915,7 @@ def run_jd_monitor(
             channel=channel,
             title=openai_title,
             reply_to=valid_thread_ts,
-            slack_provider="openai",
+            slack_provider="pickalerts",
             dry_run=dry_run,
         )
         if ok_oai and not dry_run:
@@ -2938,7 +2938,7 @@ def run_jd_monitor(
             channel=channel,
             title=gemini_title,
             reply_to=valid_thread_ts,
-            slack_provider="gemini",
+            slack_provider="pickalerts",
             dry_run=dry_run,
         )
         if ok_gem and not dry_run:
